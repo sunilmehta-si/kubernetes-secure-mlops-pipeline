@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-03
+
+Security fixes and Kyverno's new policy types. Argo CD v3.6.3 fixes seven advisories, four high; uv 0.13.10, dnspython
+2.9.2, OpenTelemetry 1.45.2 and the image's libzstd1 fix the rest, each taken before its 14 days because it is a
+security fix. The digest policy and the serving pods' hardening move to ValidatingPolicy and MutatingPolicy ahead of
+Kyverno v1.20, and `smlops versions` names an earlier release that is ready when the newest is not.
+
 ### Security
 - The pipeline image takes Debian's libzstd1 1.5.7+dfsg-1+deb13u1 for CVE-2026-124851 (high: information disclosure
   through an uninitialized buffer), upgraded from the security archive before apt is removed, as zlib1g already is;
