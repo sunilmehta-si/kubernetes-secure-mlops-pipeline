@@ -1097,7 +1097,7 @@ wheels = [
 
 [[package]]
 name = "google-api-core"
-version = "2.43.0"
+version = "2.45.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "google-auth" },
@@ -1107,9 +1107,9 @@ dependencies = [
     { name = "protobuf" },
     { name = "requests" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/bf/1c/83011225511b8a0aeee9633d58d8e6b5d858ea5502e76117bcefb620245d/google_api_core-2.43.0.tar.gz", hash = "sha256:d67355a22d995a009b6c5ca98744ea35fbf4f9c2c006aa0588c0941d1ceb5216", size = 282948, upload-time = "2026-10-22T23:43:15.125Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/30/7f/de31caaf439e7a0936d8434157da0b8b73510ea6b06787a7a2ecb136491e/google_api_core-2.45.0.tar.gz", hash = "sha256:d965b90fc29e1f8cd84a6e4af2154fd008dd6d74b5fd322e02c6b858cfcac355", size = 317649, upload-time = "2026-12-02T19:27:54.588Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/63/5e/ea85dbdb29e05a1dab94be7e4c07e5099b7048074f9ededf7d39636a878a/google_api_core-2.43.0-py3-none-any.whl", hash = "sha256:dd588ae9de5e372be89b87c68b1e1555fe89add1809d623182b773d14f96859a", size = 223488, upload-time = "2026-10-22T23:42:44.924Z" },
+    { url = "https://files.pythonhosted.org/packages/17/20/fe58b0aa1fbf79b9f667e4eeb504ae0350e011f20fe07d27933a7137dbfd/google_api_core-2.45.0-py3-none-any.whl", hash = "sha256:9dd9d05baaa141d95a09eb99b30922fd8de5e43c2a9531cf4b501d1201339188", size = 235605, upload-time = "2026-12-02T19:27:48.555Z" },
 ]
 
 [[package]]
@@ -1439,7 +1439,7 @@ wheels = [
 
 [[package]]
 name = "kfp"
-version = "2.18.0"
+version = "2.18.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "certifi" },
@@ -1454,32 +1454,33 @@ dependencies = [
     { name = "kubernetes" },
     { name = "oauthlib" },
     { name = "protobuf" },
+    { name = "pyasn1" },
     { name = "pyyaml" },
     { name = "requests" },
     { name = "requests-toolbelt" },
     { name = "tabulate" },
     { name = "urllib3" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/d6/8a/ed632db82041b4238ea423ad2dfd0ee4c5c37ac15d46f9a762b0c75ca5a3/kfp-2.18.0.tar.gz", hash = "sha256:8331041be2a8cca9188e5a4c716844afbb163cd0f34983654f40fee50b7dd451", size = 1084643, upload-time = "2026-10-28T01:25:29.04Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/38/9c/5e353c45c3b6f41550b72d02da3a42104e9edcc47c7f596175f2f73a7e0e/kfp-2.18.1.tar.gz", hash = "sha256:332129c6d10a9b0288535340178c1b3e3c82fb5f1445e29f2329c8da3ca1e902", size = 1103025, upload-time = "2026-11-18T14:21:25.875Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/1f/37/4331d305eae12f0761f39564a4ba60aeeeda04faa9e594f137914b94e5c6/kfp-2.18.0-py3-none-any.whl", hash = "sha256:4afaeb45fd923c27a5958eac59c3a06f844441533e1c38c69214209392f7cbca", size = 1207518, upload-time = "2026-10-28T01:25:27.265Z" },
+    { url = "https://files.pythonhosted.org/packages/4e/89/570e39c372fcef49c17601ae9807e71442ab3d045f2bf04c45846f1e8880/kfp-2.18.1-py3-none-any.whl", hash = "sha256:08a6fcb3d9775b1f994c73c94902019c81aa03a8bf96c37f7f72433959628ff1", size = 1226615, upload-time = "2026-11-18T14:21:24.117Z" },
 ]
 
 [[package]]
 name = "kfp-pipeline-spec"
-version = "2.18.0"
+version = "2.18.3"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "protobuf" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/74/c9/034a62e3f8a82121fecfd7d199dfc7866e077a8d72fa3b8e9fbcd4b65ba6/kfp_pipeline_spec-2.18.0.tar.gz", hash = "sha256:7cd354b2ec2217de49e226dd3a70a244270f4ff73d2d5ecce1dc5c7aa5ea37ff", size = 10749, upload-time = "2026-10-28T01:23:37.68Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/6d/f9/0ca21035b73ae077ade6145ed0d109ff5be4652ebdce2a517c04613405a4/kfp_pipeline_spec-2.18.3.tar.gz", hash = "sha256:c839073dddcdd9629f6349c54c78186a8843d4e86c8bb61fca1eda67b0247e16", size = 10963, upload-time = "2026-12-02T21:49:29.861Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/19/14/580a25a38b87b478bc89c3236a04d934d91db68c49b05ff72267b33543b3/kfp_pipeline_spec-2.18.0-py3-none-any.whl", hash = "sha256:ce6f8900ab2213102b5aadb9a39f1f3ab79d5d666d4ce2636eec025b9d109742", size = 10040, upload-time = "2026-10-28T01:23:36.493Z" },
+    { url = "https://files.pythonhosted.org/packages/d9/e3/0843515fe579dc0b1789315841e84db4c67ce58fae809eeb0584e4c1a635/kfp_pipeline_spec-2.18.3-py3-none-any.whl", hash = "sha256:f42fe833c4d8c6d949242915e1053f7733e3dfc868f21cd1711dad661f9cbf80", size = 10041, upload-time = "2026-12-02T21:49:29.009Z" },
 ]
 
 [[package]]
 name = "kfp-server-api"
-version = "2.18.0"
+version = "2.18.3"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "certifi" },
@@ -1487,7 +1488,7 @@ dependencies = [
     { name = "six" },
     { name = "urllib3" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/42/ba/1a953f0c1fa9d6fed2049cf62557ae5b7e7559e488dad147245e1b5dd4aa/kfp_server_api-2.18.0.tar.gz", hash = "sha256:3e81460a2e7bb66fa260825b0b1f87e7f0bff6d8e0da2015a4e8fbc7b4ec28c9", size = 70389, upload-time = "2026-10-28T01:24:19.948Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/25/2d/2d021fa1e2a5cb25f130333687e7b588048a8ace9d75a69ece774f1fe25d/kfp_server_api-2.18.3.tar.gz", hash = "sha256:07a94f54ec04e839c559081fe688fdb64538614239978dc132d6caf43d3c6fee", size = 70774, upload-time = "2026-12-02T21:50:11.506Z" }
 
 [[package]]
 name = "kiwisolver"
@@ -1650,7 +1651,7 @@ requires-dist = [
     { name = "cyclonedx-python-lib", extras = ["json-validation"], specifier = "==11.12.0" },
     { name = "fastapi", specifier = "==0.162.6" },
     { name = "httpx", marker = "extra == 'test'", specifier = "==0.28.1" },
-    { name = "kfp", specifier = "==2.18.0" },
+    { name = "kfp", specifier = "==2.18.1" },
     { name = "mlflow", specifier = "==3.18.0" },
     { name = "model-signing", specifier = "==1.1.1" },
     { name = "pandas", specifier = "==3.1.1" },
