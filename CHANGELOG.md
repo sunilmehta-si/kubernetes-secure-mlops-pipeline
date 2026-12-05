@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Security
+- The pipeline image takes Debian's OpenSSL 3.5.10-1~deb13u1 (libssl3t64, openssl, openssl-provider-legacy) for
+  CVE-2026-107494 and CVE-2026-124709 (high: denial of service through QUIC frames and a QUIC memory leak), upgraded
+  from the security archive before apt is removed, as zlib1g and libzstd1 already are; the image scan failed on them.
+
 ## [0.9.0] - 2026-12-03
 
 Security fixes and Kyverno's new policy types. Argo CD v3.6.3 fixes seven advisories, four high; uv 0.13.10, dnspython
