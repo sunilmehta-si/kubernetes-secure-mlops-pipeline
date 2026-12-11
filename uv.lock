@@ -1439,7 +1439,7 @@ wheels = [
 
 [[package]]
 name = "kfp"
-version = "2.18.1"
+version = "2.18.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "certifi" },
@@ -1461,26 +1461,26 @@ dependencies = [
     { name = "tabulate" },
     { name = "urllib3" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/38/9c/5e353c45c3b6f41550b72d02da3a42104e9edcc47c7f596175f2f73a7e0e/kfp-2.18.1.tar.gz", hash = "sha256:332129c6d10a9b0288535340178c1b3e3c82fb5f1445e29f2329c8da3ca1e902", size = 1103025, upload-time = "2026-11-18T14:21:25.875Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/a3/1a/76a9584a3b784e975dba21e6459f7c3e80b68eeb6eecac98eaaef20face0/kfp-2.18.2.tar.gz", hash = "sha256:3196d7663006a66c659f081871495abae486b6b24fafe799e554dfa0603986f9", size = 1103883, upload-time = "2026-11-23T10:53:06.5Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/4e/89/570e39c372fcef49c17601ae9807e71442ab3d045f2bf04c45846f1e8880/kfp-2.18.1-py3-none-any.whl", hash = "sha256:08a6fcb3d9775b1f994c73c94902019c81aa03a8bf96c37f7f72433959628ff1", size = 1226615, upload-time = "2026-11-18T14:21:24.117Z" },
+    { url = "https://files.pythonhosted.org/packages/e1/21/576364351a92929401e3170cf3fc96f5e76fdbd5ae47546111504363ba56/kfp-2.18.2-py3-none-any.whl", hash = "sha256:9bf49e1c3fb7ec730d646b5309b5b58ebad680ecb3e47c196d841e2ce87885c8", size = 1227378, upload-time = "2026-11-23T10:53:04.666Z" },
 ]
 
 [[package]]
 name = "kfp-pipeline-spec"
-version = "2.18.1"
+version = "2.18.3"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "protobuf" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/dc/85/1dcc40910d50f236dae80cc6af59b28b0dbba2b1eafadd33a52556b56bb9/kfp_pipeline_spec-2.18.1.tar.gz", hash = "sha256:598da175cd166cb68a01033a5a444259cbc4a67050f4776b071b1d6ea5c2c38e", size = 10948, upload-time = "2026-11-18T14:19:26.753Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/6d/f9/0ca21035b73ae077ade6145ed0d109ff5be4652ebdce2a517c04613405a4/kfp_pipeline_spec-2.18.3.tar.gz", hash = "sha256:c839073dddcdd9629f6349c54c78186a8843d4e86c8bb61fca1eda67b0247e16", size = 10963, upload-time = "2026-12-02T21:49:29.861Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/e8/85/c4b177c4470ea6655fb3ed4c004ea515e063bd8234604094f770bf962b40/kfp_pipeline_spec-2.18.1-py3-none-any.whl", hash = "sha256:289bee54feb4f5e6ca3052714d115fac96080246b8c8f469b6a35c8844086762", size = 10041, upload-time = "2026-11-18T14:19:24.563Z" },
+    { url = "https://files.pythonhosted.org/packages/d9/e3/0843515fe579dc0b1789315841e84db4c67ce58fae809eeb0584e4c1a635/kfp_pipeline_spec-2.18.3-py3-none-any.whl", hash = "sha256:f42fe833c4d8c6d949242915e1053f7733e3dfc868f21cd1711dad661f9cbf80", size = 10041, upload-time = "2026-12-02T21:49:29.009Z" },
 ]
 
 [[package]]
 name = "kfp-server-api"
-version = "2.18.1"
+version = "2.18.3"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "certifi" },
@@ -1488,7 +1488,7 @@ dependencies = [
     { name = "six" },
     { name = "urllib3" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/e5/52/b29bf0ec8b5452f0d4633fedea463d6c616aff9c87bd0b561b48b8aea4ab/kfp_server_api-2.18.1.tar.gz", hash = "sha256:ea90d621498fde8e050660a6e03de7449127edbf612355da37d59e92fa982ce3", size = 70670, upload-time = "2026-11-18T14:20:08.132Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/25/2d/2d021fa1e2a5cb25f130333687e7b588048a8ace9d75a69ece774f1fe25d/kfp_server_api-2.18.3.tar.gz", hash = "sha256:07a94f54ec04e839c559081fe688fdb64538614239978dc132d6caf43d3c6fee", size = 70774, upload-time = "2026-12-02T21:50:11.506Z" }
 
 [[package]]
 name = "kiwisolver"
@@ -1651,7 +1651,7 @@ requires-dist = [
     { name = "cyclonedx-python-lib", extras = ["json-validation"], specifier = "==11.12.0" },
     { name = "fastapi", specifier = "==0.165.0" },
     { name = "httpx", marker = "extra == 'test'", specifier = "==0.28.1" },
-    { name = "kfp", specifier = "==2.18.1" },
+    { name = "kfp", specifier = "==2.18.2" },
     { name = "mlflow", specifier = "==3.18.0" },
     { name = "model-signing", specifier = "==1.1.1" },
     { name = "pandas", specifier = "==3.1.1" },
