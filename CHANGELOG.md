@@ -3,6 +3,9 @@
 ## [Unreleased]
 
 ### Security
+- The pipeline image takes Debian's glibc 2.41-12+deb13u6 (libc6, libc-bin) for CVE-2026-136270 (high: privilege
+  escalation in AT_SECURE programs), upgraded from the security archive before apt is removed; the image scan failed
+  on it, on main and on every open Dependabot pull request.
 - The pipeline image takes Debian's OpenSSL 3.5.10-1~deb13u1 (libssl3t64, openssl, openssl-provider-legacy) for
   CVE-2026-107494 and CVE-2026-124709 (high: denial of service through QUIC frames and a QUIC memory leak), upgraded
   from the security archive before apt is removed, as zlib1g and libzstd1 already are; the image scan failed on them.
