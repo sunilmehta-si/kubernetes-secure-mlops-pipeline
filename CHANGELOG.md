@@ -3,6 +3,8 @@
 ## [Unreleased]
 
 ### Security
+- The pipeline image takes Debian's shadow-utils 1:4.17.5-0+deb13u1 (passwd, login.defs) for CVE-2026-150246 (high:
+  local privilege escalation), upgraded from the security archive before apt is removed; the image scan failed on it.
 - The pipeline image takes Debian's glibc 2.41-12+deb13u6 (libc6, libc-bin) for CVE-2026-136270 (high: privilege
   escalation in AT_SECURE programs), upgraded from the security archive before apt is removed; the image scan failed
   on it, on main and on every open Dependabot pull request.
