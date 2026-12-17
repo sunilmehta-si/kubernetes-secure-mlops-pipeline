@@ -26,7 +26,7 @@ dependencies = [
     "fastapi==0.165.0",
     "uvicorn==0.54.0",
     "prometheus-client==0.26.0",
-    "requests==2.33.0",            # the load tool's client; the pin matches kfp's own exact pin
+    "requests==2.34.2",            # the load tool's client; the pin matches kfp's own exact pin
 ]
 
 [project.optional-dependencies]
