@@ -58,7 +58,9 @@ The server keeps a window of 500 confirmed tickets and reports accuracy once it 
 model's own held-out accuracy (signed into the model with its reference profile) and recall per team, since one
 team's regression can hide inside an average that looks fine. TicketRouterAccuracyDropped fires, and starts
 retraining, when live accuracy is more than 0.03 below the held-out bar for 30 minutes: the same limit
-`smlops drift` uses for labelled batches. TicketRouterNoFeedback warns when a day passes without any.
+`smlops drift` uses for labelled batches. In a batch, only tickets with a label count, and only once there are 200 of
+them (`min_batch`): a ticket nobody re-routed is not a wrong prediction. TicketRouterNoFeedback warns when a day
+passes without any.
 
 `smlops audit-summary` reads the predictor's audit log and shows, per client, the tickets sent and how many agents
 confirmed correct, and per model digest the requests answered: the first thing to check after an accuracy alert.

@@ -8,7 +8,7 @@ import pandas as pd
 from secure_mlops.config import TrainConfig
 from secure_mlops.data import DataSpec, generate
 from secure_mlops.dataset import split
-from secure_mlops.drift import DriftPolicy, check, load_policy, psi
+from secure_mlops.drift import DriftPolicy, check, load_policy, markdown, psi
 from secure_mlops.train import features, train
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -35,6 +35,18 @@ class DriftTests(unittest.TestCase):
         levels = {c["name"]: c["level"] for c in shifted["checks"]}
         self.assertEqual((levels["psi[channel]"], levels["new word rate"]), ("alert", "alert"))
         self.assertEqual(levels["accuracy drop"], "ok")       # drift is a reason to look, not proof of harm
+
+    def test_accuracy_is_measured_on_labelled_tickets_only_and_only_on_enough_of_them(self):
+        policy = DriftPolicy()
+        partly = batch(0.0).astype(str)
+        partly.loc[partly.index[300:], "label"] = ""                # agents labelled 300 of 600
+        report = check(MODEL, SPLITS.train, partly, policy, REF_ACC)
+        drop = {c["name"]: c for c in report["checks"]}["accuracy drop"]
+        self.assertEqual((report["labelled"], drop["level"]), (300, "ok"), drop)
+        self.assertIn("(300 labelled)", markdown(report, "m"))
+        partly.loc[partly.index[150:300], "label"] = ""             # 150: too few to measure, so no check
+        report = check(MODEL, SPLITS.train, partly, policy, REF_ACC)
+        self.assertNotIn("accuracy drop", [c["name"] for c in report["checks"]])
 
     def test_committed_policy_matches_the_defaults(self):
         self.assertEqual(load_policy(ROOT / "configs/drift.yaml"), DriftPolicy())
