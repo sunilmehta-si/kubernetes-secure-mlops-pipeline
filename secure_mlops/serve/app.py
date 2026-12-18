@@ -220,8 +220,10 @@ def create_app(served: ServedModel, api_keys: dict[str, str], limiter: TicketLim
         allowed, wait = limiter.take(client, len(request.teams))     # feedback spends the same ticket budget
         if not allowed:
             feedback_requests.labels("rate-limited").inc()
-            raise HTTPException(status_code=429, detail="rate limit reached",
-                                headers={"Retry-After": str(max(wait, 1))})
+            if wait < 0:          # more than the burst: waiting would never help, as for predictions
+                raise HTTPException(status_code=413,
+                                    detail=f"more tickets than this client may send at once ({limiter.burst:g})")
+            raise HTTPException(status_code=429, detail="rate limit reached", headers={"Retry-After": str(wait)})
         unknown = sorted(set(request.teams) - known_teams)
         if unknown:
             feedback_requests.labels("unknown-team").inc()
