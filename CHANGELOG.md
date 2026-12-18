@@ -12,6 +12,23 @@
   CVE-2026-107494 and CVE-2026-124709 (high: denial of service through QUIC frames and a QUIC memory leak), upgraded
   from the security archive before apt is removed, as zlib1g and libzstd1 already are; the image scan failed on them.
 
+### Fixed
+- A caller without an API key is refused (401) before its body is parsed: it used to get a 422 listing the fields
+  the model endpoint expects, with the values it sent.
+- A caller's `X-Request-ID` can no longer replace a logged prediction: one client could take over another's, so the
+  owner's feedback got a 403, or reopen its own confirmed one. An id in use is answered under a fresh one.
+- Feedback with more tickets than the client's burst gets a 413, as predictions do, not a 429 it would retry forever.
+- Predictions refused for their size are counted in `smlops_predict_requests` whichever check refused them, and
+  feedback refused for its size is no longer counted as a prediction.
+- `smlops load` refuses to judge a run with refused requests (401, 404, 413, 422), as it does throttled ones: a wrong
+  key or model name passed as a fast server without errors. Its percentiles are nearest-rank; p95 and p99 of 300
+  requests were one rank too high.
+- `smlops drift` measures accuracy on the tickets agents labelled, once there are `min_batch` of them: blank labels
+  counted as wrong predictions, so a batch with 200 of 600 labelled showed a drop of 0.61 and asked for retraining.
+- The data contract finds IBANs written in lower case and phone numbers written `+44 (0)20 7946 0958`.
+- The cluster scripts name `--context kind-smlops` on every kubectl call after their guard, so switching kubectl to
+  another cluster during a drill does not move the drill there.
+
 ## [0.9.0] - 2026-12-03
 
 Security fixes and Kyverno's new policy types. Argo CD v3.6.3 fixes seven advisories, four high; uv 0.13.10, dnspython
