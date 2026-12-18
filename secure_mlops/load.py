@@ -4,8 +4,10 @@ A fixed number of prediction requests, sent concurrently with the client's API k
 The report gives p50/p95/p99 latency, throughput and the error rate, and the verdict compares p95 and the error
 rate with the objectives. A run can be paced (`rate`, requests a second) to stay inside the client's ticket
 budget: a throttled request (429) means the run measured the rate limiter and not the server, so the verdict
-refuses it instead of passing it (the first cluster run of the drill was 77% 429s and still looked green). Prometheus measures the same latencies from inside the server; the cluster drill checks
-that the two views agree, so neither the client nor the server can hide a slow path.
+refuses it instead of passing it (the first cluster run of the drill was 77% 429s and still looked green). So does
+any other refusal: a wrong key or model name would otherwise pass as a fast, error-free server. Prometheus measures
+the same latencies from inside the server; the cluster drill checks that the two views agree, so neither the client
+nor the server can hide a slow path.
 """
 from __future__ import annotations
 
@@ -97,6 +99,12 @@ def judge(report: dict, objectives: ServingObjectives) -> dict:
     if throttled:
         raise LoadError(f"{throttled} of {report['requests']} requests were throttled (429): the run measured the "
                         "client's ticket budget, not the server; pace it with a rate the budget allows")
+    refused = {s: n for s, n in report.get("status_counts", {}).items() if s.startswith("4") and s != "429"}
+    if refused:
+        raise LoadError(f"{sum(refused.values())} of {report['requests']} requests were refused ("
+                        + ", ".join(f"{n}x {s}" for s, n in sorted(refused.items())) + "): the run measured how the "
+                        "server turns a request away, not how it answers one; check the key, the model name and the "
+                        "body")
     checks = [{"name": "p95 latency (ms)", "value": report["latency_ms"]["p95"], "limit": objectives.p95_ms,
                "passed": report["latency_ms"]["p95"] <= objectives.p95_ms},
               {"name": "error rate", "value": report["error_rate"], "limit": objectives.max_error_rate,

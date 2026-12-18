@@ -169,7 +169,8 @@ smlops load --url http://.../v1/models/ticket-router:predict --api-key-file keys
 `--rate` keeps the run inside the client's ticket budget (600 a minute, burst 120, in the chart's defaults). A
 throttled request (429) means the run measured the rate limiter and not the server, so `smlops load` refuses to
 judge it rather than pass it: the first cluster run of the drill sent everything at once, got 429 on 232 of 300
-requests, and looked green.
+requests, and looked green. Any other refusal (401, 404, 413, 422) is refused the same way: a wrong key or model
+name would otherwise pass as a fast server without errors.
 
 The cluster workflow runs it from a pod in the support namespace on every push, then reads the server's own p95
 for the same minutes from Prometheus, so the client's and the server's measurements have to agree. The latency
