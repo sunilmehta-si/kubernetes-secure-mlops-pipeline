@@ -137,13 +137,25 @@ def create_app(served: ServedModel, api_keys: dict[str, str], limiter: TicketLim
 
     @app.middleware("http")
     async def limit_body(request: Request, call_next):
-        """Refuse oversized bodies before parsing them; a missing or false Content-Length is checked on the body."""
+        """Refuse oversized bodies before parsing them; a missing or false Content-Length is checked on the body.
+        A caller without a key is refused before its body is parsed or validated, so it learns nothing about the
+        request format: not even whether its JSON was well formed."""
+        predicting = request.url.path.endswith(":predict")
+
+        def refuse(status: int, detail: str, headers: dict | None = None) -> JSONResponse:
+            if predicting:                       # every refused prediction is counted, whichever check refused it
+                requests.labels(str(status)).inc()
+            return JSONResponse({"detail": detail}, status_code=status, headers=headers)
+
         declared = request.headers.get("content-length")
         if declared is not None and (not declared.isdigit() or int(declared) > MAX_BODY_BYTES):
-            return JSONResponse({"detail": f"request body over {MAX_BODY_BYTES} bytes"}, status_code=413)
+            return refuse(413, f"request body over {MAX_BODY_BYTES} bytes")
         if request.method == "POST" and len(await request.body()) > MAX_BODY_BYTES:
-            requests.labels("413").inc()
-            return JSONResponse({"detail": f"request body over {MAX_BODY_BYTES} bytes"}, status_code=413)
+            return refuse(413, f"request body over {MAX_BODY_BYTES} bytes")
+        if request.method == "POST" and request.url.path.endswith((":predict", ":feedback")):
+            request.state.client = authenticate(api_keys, _bearer(request))
+            if request.state.client is None:
+                return refuse(401, "a valid API key is required", {"WWW-Authenticate": "Bearer"})
         started = time.perf_counter()
         response = await call_next(request)
         if request.url.path.endswith(":predict"):
@@ -173,10 +185,7 @@ def create_app(served: ServedModel, api_keys: dict[str, str], limiter: TicketLim
 
     @app.post("/v1/models/{name}:predict")
     def predict(name: str, request: PredictRequest, raw: Request, response: Response) -> dict:
-        client = authenticate(api_keys, _bearer(raw))
-        if client is None:
-            raise HTTPException(status_code=401, detail="a valid API key is required",
-                                headers={"WWW-Authenticate": "Bearer"})
+        client = raw.state.client                  # checked by the middleware, before the body was read
         known(name)
         allowed, wait = limiter.take(client, len(request.instances))
         if not allowed:
@@ -192,7 +201,8 @@ def create_app(served: ServedModel, api_keys: dict[str, str], limiter: TicketLim
         for team, n in Counter(map(str, teams)).items():
             tickets.labels(team).inc(n)
         drift.observe(frame["text"], teams)
-        predictions.record(request_id, client, [str(t) for t in teams])     # for the agents' feedback later
+        while not predictions.record(request_id, client, [str(t) for t in teams]):     # for the agents' feedback
+            request_id = uuid.uuid4().hex          # a caller's id already in use: answer under a fresh one
         response.headers["X-Request-ID"] = request_id
         response.headers["X-Model-Digest"] = served.digest
         AUDIT.info(json.dumps({"event": "predict", "request_id": request_id, "client": client, "model": served.name,
@@ -206,16 +216,15 @@ def create_app(served: ServedModel, api_keys: dict[str, str], limiter: TicketLim
 
     @app.post("/v1/models/{name}:feedback")
     def feedback(name: str, request: FeedbackRequest, raw: Request) -> dict:
-        client = authenticate(api_keys, _bearer(raw))
-        if client is None:
-            raise HTTPException(status_code=401, detail="a valid API key is required",
-                                headers={"WWW-Authenticate": "Bearer"})
+        client = raw.state.client                  # checked by the middleware, before the body was read
         known(name)
         allowed, wait = limiter.take(client, len(request.teams))     # feedback spends the same ticket budget
         if not allowed:
             feedback_requests.labels("rate-limited").inc()
-            raise HTTPException(status_code=429, detail="rate limit reached",
-                                headers={"Retry-After": str(max(wait, 1))})
+            if wait < 0:          # more than the burst: waiting would never help, as for predictions
+                raise HTTPException(status_code=413,
+                                    detail=f"more tickets than this client may send at once ({limiter.burst:g})")
+            raise HTTPException(status_code=429, detail="rate limit reached", headers={"Retry-After": str(wait)})
         unknown = sorted(set(request.teams) - known_teams)
         if unknown:
             feedback_requests.labels("unknown-team").inc()

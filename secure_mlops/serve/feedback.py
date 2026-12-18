@@ -42,12 +42,18 @@ class PredictionLog:
         self._entries: OrderedDict[str, _Logged] = OrderedDict()
         self._lock = threading.Lock()
 
-    def record(self, request_id: str, client: str, teams: list[str]) -> None:
+    def record(self, request_id: str, client: str, teams: list[str]) -> bool:
+        """Log a prediction; False, logging nothing, if the request id is already logged and not yet expired. Ids
+        can come from callers, and one caller must not replace another's prediction, nor reopen its own."""
         with self._lock:
+            entry = self._entries.get(request_id)
+            if entry is not None and self.clock() - entry.at <= self.max_age:
+                return False
             self._entries[request_id] = _Logged(client, list(teams), self.clock())
             self._entries.move_to_end(request_id)
             while len(self._entries) > self.capacity:
                 self._entries.popitem(last=False)
+            return True
 
     def confirm(self, request_id: str, client: str, confirmed: list[str]) -> list[tuple[str, str]]:
         """(predicted, confirmed) pairs for a logged request, once; FeedbackError otherwise."""

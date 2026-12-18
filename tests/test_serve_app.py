@@ -132,6 +132,18 @@ class MetricsTests(unittest.TestCase):
         self.assertIn("smlops_live_window_tickets 1.0", text)
         self.assertNotIn("smlops_live_psi_predicted_team", text)       # one ticket is not a distribution
 
+    def test_predictions_refused_for_their_size_are_counted_and_feedback_is_not(self):
+        from secure_mlops.serve.app import MAX_BODY_BYTES
+        with tempfile.TemporaryDirectory() as d:
+            _, public = make_bundle(Path(d, "b"), Path(d, "keys"))
+            client = TestClient(create_app(load_verified(Path(d, "b"), public), KEYS), headers=AUTH)
+            big = b"x" * (MAX_BODY_BYTES + 1)
+            predict, feedback = "/v1/models/ticket-router:predict", "/v1/models/ticket-router:feedback"
+            for path, body in ((predict, big), (predict, iter([big])), (feedback, iter([big])), (feedback, iter([big]))):
+                self.assertEqual(client.post(path, content=body).status_code, 413)   # a declared or streamed length
+            text = client.get("/metrics").text
+        self.assertIn('smlops_predict_requests_total{status="413"} 2.0', text)
+
     def test_live_drift_is_exported_once_the_window_is_full(self):
         with tempfile.TemporaryDirectory() as d:
             _, public = make_bundle(Path(d, "b"), Path(d, "keys"))
@@ -158,6 +170,19 @@ class MetricsTests(unittest.TestCase):
         self.assertEqual(log.confirm("req-7", "tester", ["shipping", "billing"]),
                          list(zip(teams, ["shipping", "billing"])))
 
+    def test_a_request_id_already_in_use_is_answered_under_a_fresh_one(self):
+        log = PredictionLog()
+        log.record("req-7", "someone-else", ["billing"])
+        with tempfile.TemporaryDirectory() as d:
+            _, public = make_bundle(Path(d, "b"), Path(d, "keys"))
+            client = TestClient(create_app(load_verified(Path(d, "b"), public), KEYS, predictions=log), headers=AUTH)
+            r = client.post("/v1/models/ticket-router:predict", headers={"X-Request-ID": "req-7"},
+                            json={"instances": [{"text": "parcel never arrived"}]})
+        fresh = r.headers["X-Request-ID"]
+        self.assertNotEqual(fresh, "req-7")
+        self.assertEqual(log.confirm("req-7", "someone-else", ["billing"]), [("billing", "billing")])
+        self.assertEqual(len(log.confirm(fresh, "tester", ["shipping"])), 1)
+
 
 class AuthEnforcementTests(unittest.TestCase):
     @classmethod
@@ -183,6 +208,15 @@ class AuthEnforcementTests(unittest.TestCase):
         self.assertEqual(r.status_code, 200)
         self.assertEqual(json.loads(logs.records[0].getMessage())["client"], "tester")
         self.assertNotIn(KEY, logs.output[0])
+
+    def test_a_caller_without_a_key_learns_nothing_about_the_request_format(self):
+        anonymous = TestClient(self.app)
+        for path in ("/v1/models/ticket-router:predict", "/v1/models/ticket-router:feedback"):
+            for body in (b'{"instances": [{"text": "x", "label": "billing"}]}', b'{"request_id": 1}', b"{not json"):
+                with self.subTest(path=path, body=body):
+                    r = anonymous.post(path, content=body, headers={"content-type": "application/json"})
+                    self.assertEqual(r.json(), {"detail": "a valid API key is required"})
+                    self.assertEqual(r.status_code, 401)
 
     def test_health_and_metrics_stay_open_for_the_platform(self):
         anonymous = TestClient(self.app)

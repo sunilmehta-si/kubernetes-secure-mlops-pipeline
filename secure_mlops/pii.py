@@ -16,10 +16,12 @@ from collections import Counter
 from dataclasses import dataclass
 
 EMAIL = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
-# +country code and 7-14 more digits, or 10-11 digits written as a phone number (with spaces, dots or dashes)
-PHONE = re.compile(r"(?<![\w#])(?:\+\d{1,3}[\s.-]?\d(?:[\s.-]?\d){6,13}|\(?\d{3}\)?[\s.-]\d{3}[\s.-]\d{4})(?!\w)")
+# +country code and 7-14 more digits, the trunk 0 in brackets allowed after it (+44 (0)20 ...), or 10-11 digits
+# written as a phone number (with spaces, dots or dashes)
+PHONE = re.compile(r"(?<![\w#])(?:\+\d{1,3}[\s.-]?(?:\(0\)[\s.-]?)?\d(?:[\s.-]?\d){6,13}|\(?\d{3}\)?[\s.-]\d{3}[\s.-]\d{4})(?!\w)")
 CARD = re.compile(r"(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)")
-IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b")
+# Written in capitals or not; the mod-97 check, made on the capitalised value, keeps out words that look like one
+IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b", re.IGNORECASE)
 # A capitalised word, allowing O'Brien, Jean-Luc and particles inside a name (van, de, da, al, bin)
 _NAME = r"[A-Z][a-z]+(?:['-][A-Z]?[a-z]+)?(?:\s+(?:(?:van|von|de|da|del|di|al|bin|der|den)\s+)?[A-Z][a-z]+(?:['-][A-Z]?[a-z]+)?){0,2}"
 NAME_CUES = re.compile(
@@ -49,7 +51,7 @@ def _luhn(digits: str) -> bool:
 
 
 def _iban_ok(value: str) -> bool:
-    s = value.replace(" ", "")
+    s = value.replace(" ", "").upper()
     if not 15 <= len(s) <= 34:
         return False
     rearranged = s[4:] + s[:4]
@@ -69,7 +71,7 @@ def scan(text: str) -> list[Finding]:
             found.append(Finding("payment card", _mask(digits)))
     for m in IBAN.finditer(text):
         if _iban_ok(m.group()):
-            found.append(Finding("IBAN", _mask(m.group())))
+            found.append(Finding("IBAN", _mask(m.group().upper())))
     for m in NAME_CUES.finditer(text):
         name = next(g for g in (m["intro"], m["greeting"], m["signoff"]) if g)
         if name.split()[0].lower() not in NOT_A_NAME:

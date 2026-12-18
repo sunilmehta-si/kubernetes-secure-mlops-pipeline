@@ -4,11 +4,14 @@ A fixed number of prediction requests, sent concurrently with the client's API k
 The report gives p50/p95/p99 latency, throughput and the error rate, and the verdict compares p95 and the error
 rate with the objectives. A run can be paced (`rate`, requests a second) to stay inside the client's ticket
 budget: a throttled request (429) means the run measured the rate limiter and not the server, so the verdict
-refuses it instead of passing it (the first cluster run of the drill was 77% 429s and still looked green). Prometheus measures the same latencies from inside the server; the cluster drill checks
-that the two views agree, so neither the client nor the server can hide a slow path.
+refuses it instead of passing it (the first cluster run of the drill was 77% 429s and still looked green). So does
+any other refusal: a wrong key or model name would otherwise pass as a fast, error-free server. Prometheus measures
+the same latencies from inside the server; the cluster drill checks that the two views agree, so neither the client
+nor the server can hide a slow path.
 """
 from __future__ import annotations
 
+import math
 import statistics
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -40,6 +43,11 @@ def load_objectives(path: str | Path) -> ServingObjectives:
     if unknown:
         raise LoadError(f"{path}: unknown serving objective(s) {', '.join(unknown)}")
     return ServingObjectives(**data)
+
+
+def percentile(ordered: list[float], p: float) -> float:
+    """Nearest rank: the smallest value with at least p% of the values at or below it."""
+    return ordered[max(0, math.ceil(p * len(ordered) / 100) - 1)]
 
 
 def _one(session: requests.Session, url: str, headers: dict, body: dict, timeout: float) -> tuple[float, int]:
@@ -78,7 +86,7 @@ def run(url: str, api_key: str, requests_total: int, concurrency: int, tickets_p
     errors = sum(1 for s in statuses if s == 0 or s >= 500)
 
     def pct(p: float) -> float:
-        return round(latencies[min(len(latencies) - 1, int(round(p / 100 * len(latencies) + 0.5)) - 1)], 1)
+        return round(percentile(latencies, p), 1)
     return {"requests": requests_total, "concurrency": concurrency, "tickets_per_request": tickets_per_request,
             "rate": rate,
             "seconds": round(elapsed, 2), "requests_per_second": round(requests_total / elapsed, 1),
@@ -97,6 +105,12 @@ def judge(report: dict, objectives: ServingObjectives) -> dict:
     if throttled:
         raise LoadError(f"{throttled} of {report['requests']} requests were throttled (429): the run measured the "
                         "client's ticket budget, not the server; pace it with a rate the budget allows")
+    refused = {s: n for s, n in report.get("status_counts", {}).items() if s.startswith("4") and s != "429"}
+    if refused:
+        raise LoadError(f"{sum(refused.values())} of {report['requests']} requests were refused ("
+                        + ", ".join(f"{n}x {s}" for s, n in sorted(refused.items())) + "): the run measured how the "
+                        "server turns a request away, not how it answers one; check the key, the model name and the "
+                        "body")
     checks = [{"name": "p95 latency (ms)", "value": report["latency_ms"]["p95"], "limit": objectives.p95_ms,
                "passed": report["latency_ms"]["p95"] <= objectives.p95_ms},
               {"name": "error rate", "value": report["error_rate"], "limit": objectives.max_error_rate,

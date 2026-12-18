@@ -111,7 +111,8 @@ scripts/drill-gitops.sh .work
 ```
 
 Every script that runs kubectl first checks that the current context is `kind-smlops` and refuses otherwise, so
-they never act on whatever cluster kubectl happens to point at.
+they never act on whatever cluster kubectl happens to point at. Every later call then names `--context kind-smlops`
+itself, so switching kubectl to another cluster while a drill runs does not move the drill there.
 
 On macOS, port 5000 is used by AirPlay Receiver; turn it off (System Settings → General → AirDrop & Handoff) or
 the registry cannot start.
@@ -169,7 +170,8 @@ smlops load --url http://.../v1/models/ticket-router:predict --api-key-file keys
 `--rate` keeps the run inside the client's ticket budget (600 a minute, burst 120, in the chart's defaults). A
 throttled request (429) means the run measured the rate limiter and not the server, so `smlops load` refuses to
 judge it rather than pass it: the first cluster run of the drill sent everything at once, got 429 on 232 of 300
-requests, and looked green.
+requests, and looked green. Any other refusal (401, 404, 413, 422) is refused the same way: a wrong key or model
+name would otherwise pass as a fast server without errors.
 
 The cluster workflow runs it from a pod in the support namespace on every push, then reads the server's own p95
 for the same minutes from Prometheus, so the client's and the server's measurements have to agree. The latency

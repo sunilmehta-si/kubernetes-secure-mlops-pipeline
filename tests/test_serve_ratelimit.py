@@ -45,3 +45,12 @@ class LimiterTests(unittest.TestCase):
             self.assertEqual((r.status_code, r.headers["retry-after"]), (429, "2"))
             self.assertEqual(client.post("/v1/models/ticket-router:predict", json=body(4)).status_code, 413)
             self.assertIn('smlops_predict_requests_total{status="429"} 1.0', client.get("/metrics").text)
+
+    def test_feedback_larger_than_the_burst_is_refused_not_told_to_wait(self):
+        with tempfile.TemporaryDirectory() as d:
+            _, public = make_bundle(Path(d, "b"), Path(d, "keys"))
+            app = create_app(load_verified(Path(d, "b"), public), KEYS, TicketLimiter(per_minute=60, burst=3))
+            client = TestClient(app, headers=AUTH)
+            r = client.post("/v1/models/ticket-router:feedback", json={"request_id": "r1", "teams": ["billing"] * 4})
+            self.assertEqual(r.status_code, 413)
+            self.assertNotIn("retry-after", r.headers)

@@ -27,6 +27,16 @@ class PredictionLogTests(unittest.TestCase):
             log.confirm("r1", "support-tool", ["billing", "account"])
         self.assertEqual(caught.exception.status, 409)
 
+    def test_a_request_id_in_use_is_not_taken_over_or_reopened(self):
+        clock = Clock()
+        log = PredictionLog(max_age_seconds=60, clock=clock)
+        self.assertTrue(log.record("r1", "support-tool", ["billing"]))
+        self.assertFalse(log.record("r1", "other-client", ["shipping"]))     # another client's id
+        self.assertEqual(log.confirm("r1", "support-tool", ["billing"]), [("billing", "billing")])
+        self.assertFalse(log.record("r1", "support-tool", ["billing"]))      # its own, already confirmed
+        clock.now = 61
+        self.assertTrue(log.record("r1", "other-client", ["shipping"]))      # expired ids may be reused
+
     def test_old_and_overflowing_entries_are_forgotten(self):
         clock = Clock()
         log = PredictionLog(capacity=2, max_age_seconds=60, clock=clock)

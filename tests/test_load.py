@@ -90,10 +90,12 @@ class LoadTests(unittest.TestCase):
         self.assertEqual([c["passed"] for c in verdict["checks"]], [False, False])
         self.assertIn("**FAIL**", markdown(report, verdict))
 
-    def test_a_wrong_key_is_an_error_and_a_dead_endpoint_counts_as_no_answer(self):
+    def test_a_wrong_key_is_refused_not_passed_and_a_dead_endpoint_counts_as_no_answer(self):
         report = run(self.url, "wrong", requests_total=5, concurrency=1)
         self.assertEqual(report["status_counts"], {"401": 5})
         self.assertEqual(report["errors"], 0)             # a 401 is the client's fault, not the server's
+        with self.assertRaisesRegex(LoadError, r"5 of 5 requests were refused \(5x 401\)"):
+            judge(report, ServingObjectives(min_requests=5))   # and a run of them proves nothing about the server
         dead = run("http://127.0.0.1:9/v1/models/x:predict", "smk_test", requests_total=3, concurrency=1,
                    timeout=1)
         self.assertEqual((dead["errors"], dead["status_counts"]), (3, {"0": 3}))
@@ -116,6 +118,13 @@ class LoadTests(unittest.TestCase):
         self.assertEqual((report["status_counts"]["429"], report["errors"]), (10, 0))   # not errors, not a pass
         with self.assertRaisesRegex(LoadError, "10 of 20 requests were throttled"):
             judge(report, ServingObjectives(min_requests=10))
+
+    def test_percentiles_are_nearest_rank(self):
+        from secure_mlops.load import percentile
+        values = [float(v) for v in range(1, 301)]                 # the drill's 300 requests
+        self.assertEqual((percentile(values, 50), percentile(values, 95), percentile(values, 99)), (150, 285, 297))
+        self.assertEqual((percentile(values[:20], 95), percentile(values[:6], 50), percentile([7.0], 99)), (19, 3, 7))
+        self.assertEqual(percentile(values[:199], 95), 190)       # 189.05 ranks up to the 190th
 
     def test_pacing_spreads_the_run_over_time(self):
         started = time.perf_counter()

@@ -31,6 +31,25 @@ class ScriptTests(unittest.TestCase):
                 self.assertIsNotNone(guard, "no kubectl context guard")
                 self.assertEqual(calls[0], guard, "kubectl runs before the context guard")
 
+    def test_every_kubectl_call_after_the_guard_names_the_kind_context(self):
+        with tempfile.TemporaryDirectory() as d:
+            fake = Path(d, "kubectl")
+            fake.write_text("#!/bin/sh\n[ \"$1 $2\" = \"config current-context\" ] && echo kind-smlops && exit 0\n"
+                            "echo \"$@\" >> \"$(dirname \"$0\")/calls\"\n")
+            fake.chmod(0o755)
+            env = {**os.environ, "PATH": f"{d}:{os.environ['PATH']}"}
+            for script in sorted((ROOT / "scripts").glob("*.sh")):
+                text = script.read_text()
+                if '= "$KIND_CONTEXT" ]' not in text:
+                    continue
+                with self.subTest(script=script.name):
+                    head = text[:text.index("\n", text.index("kubectl() {")) + 1]   # up to the pinned function
+                    Path(d, "calls").unlink(missing_ok=True)
+                    run = subprocess.run(["bash", "-c", head + "kubectl get pods\n", str(script)], env=env,
+                                         capture_output=True, text=True)
+                    self.assertEqual(run.returncode, 0, run.stderr)
+                    self.assertEqual(Path(d, "calls").read_text(), "--context kind-smlops get pods\n")
+
     def test_guard_refuses_any_other_context(self):
         with tempfile.TemporaryDirectory() as d:
             fake = Path(d, "kubectl")

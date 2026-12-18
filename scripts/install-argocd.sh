@@ -10,6 +10,8 @@ cd "$(dirname "$0")/.."
 # Only ever the local kind cluster: never whatever cluster kubectl happens to point at.
 [ "$(kubectl config current-context 2>/dev/null)" = "$KIND_CONTEXT" ] \
   || { echo "refusing to run: kubectl context is not $KIND_CONTEXT (scripts/cluster-up.sh creates it)" >&2; exit 1; }
+# Every later call names the context, so switching kubectl to another cluster mid-run changes nothing here.
+kubectl() { command kubectl --context "$KIND_CONTEXT" "$@"; }
 
 case "$ARGOCD_VERSION" in    # SHA-256 of core-install.yaml per pinned version; add a line when bumping it
   v3.5.4) expected=7f6e38f3d1826c2ab92b22c04160dec3778563b84bdafd3f262c2353edf34602 ;;

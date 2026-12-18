@@ -4,7 +4,7 @@ Compares a current batch with the reference (the training split) on what the mod
 - PSI of the channel and tier mix (who is writing, and how);
 - PSI of the predicted teams (what the model decides);
 - the rate of words never seen in training (new products, new phrasing);
-- accuracy, when the batch carries labels from agents who re-routed tickets.
+- accuracy, on the tickets agents labelled when they re-routed them, once there are `min_batch` of them.
 Each check is ok, warn or alert against configs/drift.yaml. Drift is a reason to look, not proof the model is worse:
 on the generator, a fully shifted batch moves the channel PSI to 0.68 while accuracy only falls about two points.
 """
@@ -82,19 +82,24 @@ def check(model, reference: pd.DataFrame, current: pd.DataFrame, policy: DriftPo
     rate = sum(w not in vocab for w in words) / max(1, len(words))
     checks.append({"name": "new word rate", "value": round(rate, 4),
                    "level": _level(rate, policy.new_word_rate_warn, policy.new_word_rate_alert)})
-    if "label" in current and reference_accuracy is not None:
-        accuracy = float((model.predict(features(current)) == current["label"]).mean())
+    labelled = current[current["label"].fillna("").astype(str).str.strip() != ""] if "label" in current else current[:0]
+    # Agents re-route only some tickets: accuracy is measured on the labelled ones, and only once there are as many
+    # as a batch needs, since a blank label is not a wrong prediction and a few labels are not a measurement.
+    if reference_accuracy is not None and len(labelled) >= policy.min_batch:
+        accuracy = float((model.predict(features(labelled)) == labelled["label"]).mean())
         drop = reference_accuracy - accuracy
         checks.append({"name": "accuracy drop", "value": round(drop, 4),
                        "level": "alert" if drop > policy.max_accuracy_drop else "ok"})
     level = max((c["level"] for c in checks), key=LEVELS.index)
-    return {"level": level, "batch": len(current), "checks": checks, "policy": asdict(policy),
-            "retrain": level == "alert"}
+    return {"level": level, "batch": len(current), "labelled": len(labelled), "checks": checks,
+            "policy": asdict(policy), "retrain": level == "alert"}
 
 
 def markdown(report: dict, model: str) -> str:
     mark = {"ok": "ok", "warn": "**warn**", "alert": "**ALERT**"}
-    lines = [f"## Drift check: {model} on {report['batch']} tickets: {mark[report['level']]}", "",
+    labelled = report.get("labelled", 0)
+    lines = [f"## Drift check: {model} on {report['batch']} tickets"
+             + (f" ({labelled} labelled)" if labelled else "") + f": {mark[report['level']]}", "",
              "Retraining recommended." if report["retrain"] else "No action needed.", "",
              "| Check | Value | Level |", "|---|---|---|"]
     lines += [f"| {c['name']} | {c['value']:.4f} | {mark[c['level']]} |" for c in report["checks"]]
