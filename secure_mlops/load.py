@@ -11,6 +11,7 @@ nor the server can hide a slow path.
 """
 from __future__ import annotations
 
+import math
 import statistics
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -42,6 +43,11 @@ def load_objectives(path: str | Path) -> ServingObjectives:
     if unknown:
         raise LoadError(f"{path}: unknown serving objective(s) {', '.join(unknown)}")
     return ServingObjectives(**data)
+
+
+def percentile(ordered: list[float], p: float) -> float:
+    """Nearest rank: the smallest value with at least p% of the values at or below it."""
+    return ordered[max(0, math.ceil(p * len(ordered) / 100) - 1)]
 
 
 def _one(session: requests.Session, url: str, headers: dict, body: dict, timeout: float) -> tuple[float, int]:
@@ -80,7 +86,7 @@ def run(url: str, api_key: str, requests_total: int, concurrency: int, tickets_p
     errors = sum(1 for s in statuses if s == 0 or s >= 500)
 
     def pct(p: float) -> float:
-        return round(latencies[min(len(latencies) - 1, int(round(p / 100 * len(latencies) + 0.5)) - 1)], 1)
+        return round(percentile(latencies, p), 1)
     return {"requests": requests_total, "concurrency": concurrency, "tickets_per_request": tickets_per_request,
             "rate": rate,
             "seconds": round(elapsed, 2), "requests_per_second": round(requests_total / elapsed, 1),

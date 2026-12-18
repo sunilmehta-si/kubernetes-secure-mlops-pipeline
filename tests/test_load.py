@@ -119,6 +119,13 @@ class LoadTests(unittest.TestCase):
         with self.assertRaisesRegex(LoadError, "10 of 20 requests were throttled"):
             judge(report, ServingObjectives(min_requests=10))
 
+    def test_percentiles_are_nearest_rank(self):
+        from secure_mlops.load import percentile
+        values = [float(v) for v in range(1, 301)]                 # the drill's 300 requests
+        self.assertEqual((percentile(values, 50), percentile(values, 95), percentile(values, 99)), (150, 285, 297))
+        self.assertEqual((percentile(values[:20], 95), percentile(values[:6], 50), percentile([7.0], 99)), (19, 3, 7))
+        self.assertEqual(percentile(values[:199], 95), 190)       # 189.05 ranks up to the 190th
+
     def test_pacing_spreads_the_run_over_time(self):
         started = time.perf_counter()
         report = run(self.url, "smk_test", requests_total=10, concurrency=4, rate=50)
