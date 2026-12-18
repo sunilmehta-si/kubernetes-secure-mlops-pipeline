@@ -170,6 +170,19 @@ class MetricsTests(unittest.TestCase):
         self.assertEqual(log.confirm("req-7", "tester", ["shipping", "billing"]),
                          list(zip(teams, ["shipping", "billing"])))
 
+    def test_a_request_id_already_in_use_is_answered_under_a_fresh_one(self):
+        log = PredictionLog()
+        log.record("req-7", "someone-else", ["billing"])
+        with tempfile.TemporaryDirectory() as d:
+            _, public = make_bundle(Path(d, "b"), Path(d, "keys"))
+            client = TestClient(create_app(load_verified(Path(d, "b"), public), KEYS, predictions=log), headers=AUTH)
+            r = client.post("/v1/models/ticket-router:predict", headers={"X-Request-ID": "req-7"},
+                            json={"instances": [{"text": "parcel never arrived"}]})
+        fresh = r.headers["X-Request-ID"]
+        self.assertNotEqual(fresh, "req-7")
+        self.assertEqual(log.confirm("req-7", "someone-else", ["billing"]), [("billing", "billing")])
+        self.assertEqual(len(log.confirm(fresh, "tester", ["shipping"])), 1)
+
 
 class AuthEnforcementTests(unittest.TestCase):
     @classmethod

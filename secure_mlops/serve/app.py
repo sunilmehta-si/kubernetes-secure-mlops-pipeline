@@ -201,7 +201,8 @@ def create_app(served: ServedModel, api_keys: dict[str, str], limiter: TicketLim
         for team, n in Counter(map(str, teams)).items():
             tickets.labels(team).inc(n)
         drift.observe(frame["text"], teams)
-        predictions.record(request_id, client, [str(t) for t in teams])     # for the agents' feedback later
+        while not predictions.record(request_id, client, [str(t) for t in teams]):     # for the agents' feedback
+            request_id = uuid.uuid4().hex          # a caller's id already in use: answer under a fresh one
         response.headers["X-Request-ID"] = request_id
         response.headers["X-Model-Digest"] = served.digest
         AUDIT.info(json.dumps({"event": "predict", "request_id": request_id, "client": client, "model": served.name,

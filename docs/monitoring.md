@@ -47,7 +47,11 @@ Feedback is the input to the next training run, so it is guarded like one:
   (403 otherwise). A client cannot pad or poison the accuracy of tickets it never sent.
 - Each prediction is confirmed once (409 the second time), with one known team per ticket (422 otherwise), from a
   bounded log of recent predictions that forgets after a week.
-- It spends the client's ticket budget, so it cannot flood the endpoint either.
+- A caller may name its prediction with `X-Request-ID`, but never with an id already in that log: the prediction is
+  then answered under a fresh id, in the response's `X-Request-ID`. Another client's prediction cannot be replaced,
+  and a confirmed one cannot be reopened.
+- It spends the client's ticket budget, so it cannot flood the endpoint either. More tickets than the client's
+  burst are refused (413), since waiting would never let them through.
 - The audit line records the count and how many were correct, never the teams or the ticket text.
 
 The server keeps a window of 500 confirmed tickets and reports accuracy once it holds 100, with the drop below the
