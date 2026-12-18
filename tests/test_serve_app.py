@@ -184,6 +184,15 @@ class AuthEnforcementTests(unittest.TestCase):
         self.assertEqual(json.loads(logs.records[0].getMessage())["client"], "tester")
         self.assertNotIn(KEY, logs.output[0])
 
+    def test_a_caller_without_a_key_learns_nothing_about_the_request_format(self):
+        anonymous = TestClient(self.app)
+        for path in ("/v1/models/ticket-router:predict", "/v1/models/ticket-router:feedback"):
+            for body in (b'{"instances": [{"text": "x", "label": "billing"}]}', b'{"request_id": 1}', b"{not json"):
+                with self.subTest(path=path, body=body):
+                    r = anonymous.post(path, content=body, headers={"content-type": "application/json"})
+                    self.assertEqual(r.json(), {"detail": "a valid API key is required"})
+                    self.assertEqual(r.status_code, 401)
+
     def test_health_and_metrics_stay_open_for_the_platform(self):
         anonymous = TestClient(self.app)
         self.assertEqual(anonymous.get("/healthz").status_code, 200)

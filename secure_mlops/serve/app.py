@@ -137,13 +137,22 @@ def create_app(served: ServedModel, api_keys: dict[str, str], limiter: TicketLim
 
     @app.middleware("http")
     async def limit_body(request: Request, call_next):
-        """Refuse oversized bodies before parsing them; a missing or false Content-Length is checked on the body."""
+        """Refuse oversized bodies before parsing them; a missing or false Content-Length is checked on the body.
+        A caller without a key is refused before its body is parsed or validated, so it learns nothing about the
+        request format: not even whether its JSON was well formed."""
         declared = request.headers.get("content-length")
         if declared is not None and (not declared.isdigit() or int(declared) > MAX_BODY_BYTES):
             return JSONResponse({"detail": f"request body over {MAX_BODY_BYTES} bytes"}, status_code=413)
         if request.method == "POST" and len(await request.body()) > MAX_BODY_BYTES:
             requests.labels("413").inc()
             return JSONResponse({"detail": f"request body over {MAX_BODY_BYTES} bytes"}, status_code=413)
+        if request.method == "POST" and request.url.path.endswith((":predict", ":feedback")):
+            request.state.client = authenticate(api_keys, _bearer(request))
+            if request.state.client is None:
+                if request.url.path.endswith(":predict"):
+                    requests.labels("401").inc()
+                return JSONResponse({"detail": "a valid API key is required"}, status_code=401,
+                                    headers={"WWW-Authenticate": "Bearer"})
         started = time.perf_counter()
         response = await call_next(request)
         if request.url.path.endswith(":predict"):
@@ -173,10 +182,7 @@ def create_app(served: ServedModel, api_keys: dict[str, str], limiter: TicketLim
 
     @app.post("/v1/models/{name}:predict")
     def predict(name: str, request: PredictRequest, raw: Request, response: Response) -> dict:
-        client = authenticate(api_keys, _bearer(raw))
-        if client is None:
-            raise HTTPException(status_code=401, detail="a valid API key is required",
-                                headers={"WWW-Authenticate": "Bearer"})
+        client = raw.state.client                  # checked by the middleware, before the body was read
         known(name)
         allowed, wait = limiter.take(client, len(request.instances))
         if not allowed:
@@ -206,10 +212,7 @@ def create_app(served: ServedModel, api_keys: dict[str, str], limiter: TicketLim
 
     @app.post("/v1/models/{name}:feedback")
     def feedback(name: str, request: FeedbackRequest, raw: Request) -> dict:
-        client = authenticate(api_keys, _bearer(raw))
-        if client is None:
-            raise HTTPException(status_code=401, detail="a valid API key is required",
-                                headers={"WWW-Authenticate": "Bearer"})
+        client = raw.state.client                  # checked by the middleware, before the body was read
         known(name)
         allowed, wait = limiter.take(client, len(request.teams))     # feedback spends the same ticket budget
         if not allowed:
