@@ -15,6 +15,15 @@ class PiiTests(unittest.TestCase):
             self.assertNotIn("98290 12345", f.masked)
             self.assertNotIn("jane.doe", f.masked)
 
+    def test_identifiers_as_people_type_them(self):
+        for text, kind in (("my iban is gb82 west 1234 5698 7654 32", "IBAN"),
+                           ("IBAN de89370400440532013000 for the refund", "IBAN"),
+                           ("call me on +44 (0)20 7946 0958 after 5", "phone"),
+                           ("whatsapp +49 (0) 30 901820", "phone")):
+            with self.subTest(text=text):
+                self.assertEqual([f.kind for f in scan(text)], [kind])
+        self.assertEqual(scan("the ticket ab12 cdef ghij klmn is open"), [])      # IBAN-shaped, fails mod 97
+
     def test_checksums_keep_ordinary_numbers_out(self):
         for text in ("order #12345 ref 482913", "error E404 at 5pm", "case 123456789012", "4111 1111 1111 1112",
                      "invoice $229 for order #99999", "GB82 WEST 1234 5698 7654 33"):
