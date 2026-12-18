@@ -140,19 +140,22 @@ def create_app(served: ServedModel, api_keys: dict[str, str], limiter: TicketLim
         """Refuse oversized bodies before parsing them; a missing or false Content-Length is checked on the body.
         A caller without a key is refused before its body is parsed or validated, so it learns nothing about the
         request format: not even whether its JSON was well formed."""
+        predicting = request.url.path.endswith(":predict")
+
+        def refuse(status: int, detail: str, headers: dict | None = None) -> JSONResponse:
+            if predicting:                       # every refused prediction is counted, whichever check refused it
+                requests.labels(str(status)).inc()
+            return JSONResponse({"detail": detail}, status_code=status, headers=headers)
+
         declared = request.headers.get("content-length")
         if declared is not None and (not declared.isdigit() or int(declared) > MAX_BODY_BYTES):
-            return JSONResponse({"detail": f"request body over {MAX_BODY_BYTES} bytes"}, status_code=413)
+            return refuse(413, f"request body over {MAX_BODY_BYTES} bytes")
         if request.method == "POST" and len(await request.body()) > MAX_BODY_BYTES:
-            requests.labels("413").inc()
-            return JSONResponse({"detail": f"request body over {MAX_BODY_BYTES} bytes"}, status_code=413)
+            return refuse(413, f"request body over {MAX_BODY_BYTES} bytes")
         if request.method == "POST" and request.url.path.endswith((":predict", ":feedback")):
             request.state.client = authenticate(api_keys, _bearer(request))
             if request.state.client is None:
-                if request.url.path.endswith(":predict"):
-                    requests.labels("401").inc()
-                return JSONResponse({"detail": "a valid API key is required"}, status_code=401,
-                                    headers={"WWW-Authenticate": "Bearer"})
+                return refuse(401, "a valid API key is required", {"WWW-Authenticate": "Bearer"})
         started = time.perf_counter()
         response = await call_next(request)
         if request.url.path.endswith(":predict"):

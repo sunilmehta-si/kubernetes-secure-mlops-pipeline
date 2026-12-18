@@ -132,6 +132,18 @@ class MetricsTests(unittest.TestCase):
         self.assertIn("smlops_live_window_tickets 1.0", text)
         self.assertNotIn("smlops_live_psi_predicted_team", text)       # one ticket is not a distribution
 
+    def test_predictions_refused_for_their_size_are_counted_and_feedback_is_not(self):
+        from secure_mlops.serve.app import MAX_BODY_BYTES
+        with tempfile.TemporaryDirectory() as d:
+            _, public = make_bundle(Path(d, "b"), Path(d, "keys"))
+            client = TestClient(create_app(load_verified(Path(d, "b"), public), KEYS), headers=AUTH)
+            big = b"x" * (MAX_BODY_BYTES + 1)
+            predict, feedback = "/v1/models/ticket-router:predict", "/v1/models/ticket-router:feedback"
+            for path, body in ((predict, big), (predict, iter([big])), (feedback, iter([big])), (feedback, iter([big]))):
+                self.assertEqual(client.post(path, content=body).status_code, 413)   # a declared or streamed length
+            text = client.get("/metrics").text
+        self.assertIn('smlops_predict_requests_total{status="413"} 2.0', text)
+
     def test_live_drift_is_exported_once_the_window_is_full(self):
         with tempfile.TemporaryDirectory() as d:
             _, public = make_bundle(Path(d, "b"), Path(d, "keys"))
