@@ -111,7 +111,8 @@ scripts/drill-gitops.sh .work
 ```
 
 Every script that runs kubectl first checks that the current context is `kind-smlops` and refuses otherwise, so
-they never act on whatever cluster kubectl happens to point at.
+they never act on whatever cluster kubectl happens to point at. Every later call then names `--context kind-smlops`
+itself, so switching kubectl to another cluster while a drill runs does not move the drill there.
 
 On macOS, port 5000 is used by AirPlay Receiver; turn it off (System Settings → General → AirDrop & Handoff) or
 the registry cannot start.
