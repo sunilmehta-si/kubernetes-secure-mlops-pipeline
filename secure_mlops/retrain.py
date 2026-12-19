@@ -47,8 +47,11 @@ def combine(base_dir: str | Path, recent_dir: str | Path, out_dir: str | Path) -
 
 def retrain_reasons(payload: dict) -> list[str]:
     """Firing alerts labelled action=retrain, as 'AlertName: summary', from an Alertmanager webhook payload."""
+    alerts = payload.get("alerts", [])
+    if not isinstance(alerts, list):
+        raise ValueError("alerts must be a list")
     reasons = []
-    for alert in payload.get("alerts", []):
+    for alert in alerts:
         labels = alert.get("labels", {})
         if alert.get("status") == "firing" and labels.get("action") == "retrain":
             summary = alert.get("annotations", {}).get("summary", "")

@@ -230,6 +230,13 @@ class RetrainCheckCliTests(unittest.TestCase):
         self.assertEqual(self.run_check('["alerts"]')[0], 2)
         self.assertEqual(self.run_check('{"alerts": ["x"]}')[0], 2)
 
+    def test_alerts_that_are_not_a_list_are_garbage_not_a_traceback(self):
+        for payload in ('{"alerts": null}', '{"alerts": 3}'):
+            with self.subTest(payload=payload):
+                code, out, err = self.run_check(payload)
+                self.assertEqual((code, out), (2, ""))
+                self.assertIn("not an Alertmanager payload: alerts must be a list", err)
+
 
 class RenderReleaseCliTests(unittest.TestCase):
     def test_writes_manifests_or_refuses_a_tag(self):
