@@ -126,7 +126,7 @@ earlier version piped the drill into `tee`, which hid a failing drill behind a g
 check exposed it. The latest run, all twenty-five checks:
 
 ```text
-Argo CD synced release release-40088520433 into serving
+Argo CD synced release release-50471434450 into serving
 ticket-router answered: ["billing","shipping"], model 1
 PASS: an unsigned image rejected by verify-model-signatures
 PASS: an image signed by the pipeline's key but without provenance rejected by verify-model-signatures
@@ -136,7 +136,7 @@ PASS: smlops verify-image refused the signed without provenance image before any
 PASS: an image referenced by tag rejected by require-registry-and-digest
 PASS: a client outside the allowed namespaces could not reach the model
 PASS: a request without an API key was refused (401)
-PASS: Prometheus scrapes the served model, digest sha256:c8cbb55c61c2...
+PASS: Prometheus scrapes the served model, digest sha256:e55fba06b4f7...
 PASS: all 13 alert rules loaded
 PASS: live drift is measuring the 2 tickets served so far
 PASS: the keyless drill request is visible to monitoring as a 401
@@ -149,7 +149,7 @@ PASS: the same feedback a second time was refused (409), so no ticket counts twi
 PASS: Prometheus sees the agent-confirmed tickets in live accuracy
 PASS: the audit log shows the support tool's confirmed tickets, without any ticket text
 PASS: 300 requests from inside the cluster met the serving objectives (client view)
-PASS: the server's own p95 over the run was 46.2 ms, within the 250 ms objective (Prometheus view)
+PASS: the server's own p95 over the run was 4.8 ms, within the 250 ms objective (Prometheus view)
 PASS: the endpoint runs the dev release of chart ticket-router-0.3.0, synced under project ml-serving-dev
 PASS: a hand edit to the endpoint was reverted to the release by Argo CD
 PASS: a release adding a ClusterRole and a Secret was refused by the project; neither was created

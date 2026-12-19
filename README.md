@@ -107,25 +107,26 @@ serves, 300 requests from the support namespace must meet the serving objectives
 as the client measures them and as the server does. The latest run:
 
 ```text
-Argo CD synced release release-40088520433 into serving
+Argo CD synced release release-50471434450 into serving
 ticket-router answered: ["billing","shipping"], model 1
 PASS: an unsigned image rejected by verify-model-signatures
 PASS: an image signed by the pipeline's key but without provenance rejected by verify-model-signatures
+PASS: a debug container with an unsigned image rejected by verify-model-signatures
 PASS: smlops verify-image refused the unsigned image before any release was rendered
 PASS: smlops verify-image refused the signed without provenance image before any release was rendered
 PASS: a client outside the allowed namespaces could not reach the model
 PASS: a request without an API key was refused (401)
-PASS: Prometheus scrapes the served model, digest sha256:c8cbb55c61c2...
+PASS: Prometheus scrapes the served model, digest sha256:e55fba06b4f7...
 PASS: all 13 alert rules loaded
 PASS: live drift is measuring the 2 tickets served so far
 PASS: a drift alert reached the relay, which would start retraining (dry run, no GitHub token here)
 PASS: agents' feedback on a prediction was counted (2 tickets)
 PASS: 300 requests from inside the cluster met the serving objectives (client view)
-PASS: the server's own p95 over the run was 46.2 ms, within the 250 ms objective (Prometheus view)
+PASS: the server's own p95 over the run was 4.8 ms, within the 250 ms objective (Prometheus view)
 PASS: the endpoint runs the dev release of chart ticket-router-0.3.0, synced under project ml-serving-dev
 ```
 
-(Twenty-four checks in all; [docs/serving.md](docs/serving.md) lists every one.) Releases are rendered manifests with
+(Twenty-five checks in all; [docs/serving.md](docs/serving.md) lists every one.) Releases are rendered manifests with
 both images by digest (`smlops render-release`). On the CI cluster Argo CD syncs each one from the cluster
 registry under the committed project's rules; in production, promoting a model is a pull request that commits
 the same files.

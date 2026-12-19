@@ -60,3 +60,15 @@ class DrillOutputDocTests(unittest.TestCase):
         block = doc.split("The latest run, all ", 1)[1].split("```text", 1)[1].split("```", 1)[0]
         count = {"twenty-four": 24, "twenty-five": 25, "twenty-six": 26}[doc.split("The latest run, all ", 1)[1].split()[0]]
         self.assertEqual(block.count("PASS: "), count)
+
+    def test_the_readme_run_is_an_excerpt_of_the_documented_run(self):
+        # The README shows part of the latest cluster run and says how many checks it had; both come from the full
+        # run in docs/serving.md, so a new check or a new run updates them together.
+        doc = (ROOT / "docs/serving.md").read_text()
+        readme = (ROOT / "README.md").read_text()
+        full = doc.split("The latest run, all ", 1)[1].split("```text\n", 1)[1].split("```", 1)[0].splitlines()
+        excerpt = readme.split("The latest run:", 1)[1].split("```text\n", 1)[1].split("```", 1)[0].splitlines()
+        self.assertEqual(excerpt[:2], full[:2])                               # the same run and release
+        self.assertEqual([line for line in full if line in excerpt], excerpt)  # its lines, in its order
+        words = doc.split("The latest run, all ", 1)[1].split()[0]
+        self.assertIn(f"({words.capitalize()} checks in all;", readme)
