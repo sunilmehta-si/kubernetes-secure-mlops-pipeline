@@ -1,3 +1,5 @@
+import base64
+import json
 import stat
 import tempfile
 import unittest
@@ -67,3 +69,19 @@ class SigningTests(unittest.TestCase):
         (self.model / ".gitignore").write_text("changed")
         with self.assertRaises(SignatureError):
             verify(self.model, sig, self.public)
+
+    def test_a_missing_key_or_an_unreadable_signature_is_refused_not_a_crash(self):
+        sig = sign(self.model, self.root / "model.sig.json", self.private)
+        with self.assertRaisesRegex(SignatureError, "public key .* not found"):
+            verify(self.model, sig, self.root / "no-such-key.pub.pem")
+        bundle = json.loads(sig.read_text())
+        forged = {**bundle, "dsseEnvelope": {**bundle["dsseEnvelope"], "payload": base64.b64encode(b"{}").decode()}}
+        unsigned = {**bundle, "dsseEnvelope": {**bundle["dsseEnvelope"], "signatures": []}}
+        for name, content in (("empty.json", "{}"), ("list.json", "[]"), ("text.json", "not json"),
+                              ("forged.json", json.dumps(forged)), ("unsigned.json", json.dumps(unsigned))):
+            bad = self.root / name
+            bad.write_text(content)
+            with self.subTest(signature=name), self.assertRaises(SignatureError):
+                verify(self.model, bad, self.public)
+        with self.assertRaisesRegex(SignatureError, "has no signature"):
+            verify(self.model, self.root / "keys", self.public)         # a directory is not a signature file

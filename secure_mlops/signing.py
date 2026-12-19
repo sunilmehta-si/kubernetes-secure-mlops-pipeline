@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 
 import model_signing
+from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
@@ -60,11 +61,15 @@ def sign(model_dir: str | Path, signature: str | Path, private_key: str | Path) 
 
 
 def verify(model_dir: str | Path, signature: str | Path, public_key: str | Path) -> None:
-    if not Path(signature).exists():
+    if not Path(signature).is_file():
         raise SignatureError(f"{model_dir} has no signature; refusing to trust it")
+    if not Path(public_key).is_file():
+        raise SignatureError(f"public key {public_key} not found; cannot verify {model_dir}")
     try:
         (model_signing.verifying.Config().use_elliptic_key_verifier(public_key=str(public_key))
          .set_hashing_config(_hashing(model_dir)).verify(model_dir, signature))
+    except (KeyError, IndexError, TypeError, AttributeError, InvalidSignature) as exc:   # JSON, but no valid bundle
+        raise SignatureError(f"{signature} is not a valid model signature; refusing to trust {model_dir}") from exc
     except ValueError as exc:
         raise SignatureError(f"{model_dir} does not match its signature: the model was changed after signing "
                              f"({str(exc)[:160]})") from exc
