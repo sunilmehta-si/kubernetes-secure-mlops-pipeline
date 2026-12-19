@@ -36,8 +36,10 @@ kubectl -n cert-manager wait --for=condition=Available deployment --all --timeou
 base="https://github.com/kserve/kserve/releases/download/${KSERVE_VERSION}"
 # kserve.yaml places its 28 objects in the kserve namespace without creating it
 kubectl create namespace kserve --dry-run=client -o yaml | kubectl apply -f -
-kubectl apply --server-side -f "$base/kserve-crds.yaml"
-retry kubectl apply --server-side -f "$base/kserve.yaml"
+kserve_crds="$(fetch "$base/kserve-crds.yaml" "$KSERVE_SHA256_CRDS")"
+kserve="$(fetch "$base/kserve.yaml" "$KSERVE_SHA256_MANIFEST")"
+kubectl apply --server-side -f "$kserve_crds"
+retry kubectl apply --server-side -f "$kserve"
 kubectl -n kserve wait --for=condition=Available deployment/kserve-controller-manager --timeout=300s
 # The release manifest defaults to Serverless (Knative), which this cluster does not run: switch to Standard.
 # Models arrive as OCI images (modelcar); KServe creates no Ingress, clients reach the service inside the cluster.

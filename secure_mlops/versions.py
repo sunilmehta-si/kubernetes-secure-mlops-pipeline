@@ -51,6 +51,8 @@ NOT_COMPARED = {
     "KYVERNO_CLI_SHA256_LINUX_X86_64": "the checksum of the pinned download",
     "KYVERNO_SHA256_INSTALL_YAML": "the checksum of the pinned manifest",
     "CERT_MANAGER_SHA256_MANIFEST": "the checksum of the pinned manifest",
+    "KSERVE_SHA256_CRDS": "the checksum of the pinned manifest",
+    "KSERVE_SHA256_MANIFEST": "the checksum of the pinned manifest",
     "PROMETHEUS_SHA256_LINUX_AMD64": "the checksum of the pinned download",
     "ALERTMANAGER_SHA256_LINUX_AMD64": "the checksum of the pinned download",
     "ORAS_SHA256_LINUX_AMD64": "the checksum of the pinned download",

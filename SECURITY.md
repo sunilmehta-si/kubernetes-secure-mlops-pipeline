@@ -71,6 +71,11 @@ into the job summary; it reports rather than fails, because a bump changes the c
 what proves one. The week this was added, the feed showed uv's bundled CA store trusting a compromised root
 (GHSA-hq85-5cpj-mr62) and certifi carrying the same root; both were fixed here the same day.
 
+Nothing from upstream reaches the cluster unchecked. Every release manifest the platform installer applies
+(cert-manager, KServe's CRDs and controller, Kyverno) and Argo CD's install are downloaded first and applied only if
+their SHA-256 matches the one pinned beside the version, and so is every tool the workflows download themselves (kind
+and cosign come from their setup actions, pinned by commit); a bump changes both lines.
+
 ## How this project is secured
 
 The threat model, the controls for each threat and their status are in

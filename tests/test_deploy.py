@@ -24,7 +24,7 @@ class VersionTests(unittest.TestCase):
                                   "KYVERNO_VERSION", "ZOT_VERSION", "COSIGN_VERSION", "PROMETHEUS_VERSION", "ALERTMANAGER_VERSION", "ARGOCD_VERSION",
                                   "ORAS_VERSION", "HELM_VERSION", "UV_VERSION", "UV_SHA256_LINUX_X86_64",
                                   "OSV_SCANNER_VERSION", "OSV_SCANNER_SHA256_LINUX_AMD64",
-                                  "HELM_SHA256_LINUX_AMD64", "KYVERNO_CLI_SHA256_LINUX_X86_64", "KYVERNO_SHA256_INSTALL_YAML", "CERT_MANAGER_SHA256_MANIFEST", "PROMETHEUS_SHA256_LINUX_AMD64",
+                                  "HELM_SHA256_LINUX_AMD64", "KYVERNO_CLI_SHA256_LINUX_X86_64", "KYVERNO_SHA256_INSTALL_YAML", "CERT_MANAGER_SHA256_MANIFEST", "KSERVE_SHA256_CRDS", "KSERVE_SHA256_MANIFEST", "PROMETHEUS_SHA256_LINUX_AMD64",
                                   "ALERTMANAGER_SHA256_LINUX_AMD64", "ORAS_SHA256_LINUX_AMD64",
                                   "REGISTRY",
                                   "KIND_CONTEXT"})
@@ -187,16 +187,29 @@ class SignaturePolicyTests(unittest.TestCase):
 
     def test_the_installer_applies_only_manifests_it_checked(self):
         install = (ROOT / "scripts/install-platform.sh").read_text().replace("\\\n", " ")
-        for project in ("kyverno", "cert-manager"):                              # never a URL straight into the cluster
-            self.assertNotRegex(install, rf"apply[^\n]*{project}/releases")
+        for line in (l for l in install.splitlines() if "kubectl apply" in l):    # never a URL straight into the cluster
+            self.assertNotRegex(line, r"https://|\$base/", line)
         fetched = re.findall(r'fetch "([^"]+)"\s+"\$([A-Z0-9_]+)"', install)
         self.assertIn(("https://github.com/kyverno/kyverno/releases/download/${KYVERNO_VERSION}/install.yaml",
                        "KYVERNO_SHA256_INSTALL_YAML"), fetched)
         self.assertIn(("https://github.com/cert-manager/cert-manager/releases/download/${CERT_MANAGER_VERSION}/"
                        "cert-manager.yaml", "CERT_MANAGER_SHA256_MANIFEST"), fetched)
+        self.assertIn(("$base/kserve-crds.yaml", "KSERVE_SHA256_CRDS"), fetched)
+        self.assertIn(("$base/kserve.yaml", "KSERVE_SHA256_MANIFEST"), fetched)
         self.assertNotIn("$(fetch", " ".join(l for l in install.splitlines() if "apply" in l))   # set -e sees a mismatch
+        self.assertIn("applied only if\ntheir SHA-256 matches", (ROOT / "SECURITY.md").read_text())   # what it promises
         for _, pin in fetched:
             self.assertRegex(versions()[pin], r"^[0-9a-f]{64}$")
+
+    def test_every_download_in_the_workflows_is_checked_before_use(self):
+        files = [*(ROOT / ".github/workflows").glob("*.yml"), *(ROOT / ".github/actions").rglob("*.yml")]
+        for path in files:
+            lines = path.read_text().splitlines()
+            for i, line in enumerate(lines):
+                if "curl " in line and " -o " in line:
+                    target = re.search(r'-o "([^"]+)"', line).group(1)
+                    self.assertRegex(lines[i + 1], r'^\s*echo "\$\{[A-Z0-9_]+_SHA256_[A-Z0-9_]+\}  ' + re.escape(target)
+                                     + r'" \| sha256sum -c -$', f"{path.name}: {line.strip()}")
 
     def test_kyverno_is_a_release_that_runs_only_the_cel_policy_types(self):
         # v1.20 is the release that dropped kyverno.io/v1 policies; an older pin would also run a legacy policy

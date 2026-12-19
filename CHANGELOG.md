@@ -17,7 +17,8 @@
   policies in CI, checked by the release's SHA-256. Every policy in `deploy/policy/` is now one of the CEL types it runs.
 - `scripts/install-platform.sh` downloads Kyverno's install.yaml and applies it only if its SHA-256 is the one in
   `deploy/versions.env` (the release's checksums.txt); it applied the URL as served. cert-manager's manifest likewise,
-  against a checksum taken from the release asset, as cert-manager publishes none.
+  against a checksum taken from the release asset, as cert-manager publishes none, and KServe's CRDs and controller
+  manifest. The installer now applies no URL directly.
 
 ### Fixed
 - The image signature policy is an ImageValidatingPolicy (policies.kyverno.io/v1). It was the last kyverno.io/v1
