@@ -1,7 +1,8 @@
 """Load models only in a format that cannot run code: skops, never pickle.
 
 The format is read from the model's MLmodel metadata before anything is deserialised, so a pickled model, whether
-an old one or one planted in the registry, is refused without being opened.
+an old one or one planted in the registry, is refused without being opened. So is a skops model whose metadata
+widens skops' allow-list of types it may create, since that list is what keeps skops from running code.
 """
 from __future__ import annotations
 
@@ -27,16 +28,26 @@ def _local_flavors(path: Path) -> dict:
     return (yaml.safe_load(meta.read_text()) or {}).get("flavors", {})
 
 
-def model_format(uri: str) -> str:
+def _sklearn_flavor(uri: str) -> dict:
     local = Path(uri)
     flavors = _local_flavors(local) if local.is_dir() else mlflow.models.get_model_info(uri).flavors
     if "sklearn" not in flavors:
         raise UnsafeModelError(f"{uri} is not a scikit-learn model; refusing to load it")
-    return flavors["sklearn"].get("serialization_format", "cloudpickle")
+    return flavors["sklearn"]
+
+
+def model_format(uri: str) -> str:
+    return _sklearn_flavor(uri).get("serialization_format", "cloudpickle")
 
 
 def load(uri: str):
-    fmt = model_format(uri)
+    flavor = _sklearn_flavor(uri)
+    fmt = flavor.get("serialization_format", "cloudpickle")
     if fmt != SAFE_FORMAT:
         raise UnsafeModelError(f"{uri} is stored as {fmt}, which can run code when loaded; only {SAFE_FORMAT} is allowed")
+    # skops refuses every type outside its own allow-list, but MLflow widens that list with the model's own
+    # skops_trusted_types: a model listing os.system there would have it called while it loads.
+    if flavor.get("skops_trusted_types"):
+        raise UnsafeModelError(f"{uri} adds its own trusted types {flavor['skops_trusted_types']!r} to skops' "
+                               f"allow-list; refusing to load it")
     return mlflow.sklearn.load_model(uri)

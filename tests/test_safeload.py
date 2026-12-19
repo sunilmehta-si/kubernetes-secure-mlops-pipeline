@@ -1,10 +1,13 @@
+import json
 import os
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 
 import mlflow.sklearn
 import pandas as pd
+import yaml
 
 from secure_mlops.config import TrainConfig
 from secure_mlops.data import DataSpec, generate
@@ -32,3 +35,23 @@ class SafeLoadTests(unittest.TestCase):
                 mlflow.sklearn.save_model(MODEL, str(path), serialization_format=fmt)
                 with self.assertRaisesRegex(UnsafeModelError, f"stored as {fmt}"):
                     load(str(path))
+
+    def test_a_model_that_trusts_its_own_types_is_refused_before_it_runs_them(self):
+        with tempfile.TemporaryDirectory() as d:
+            path, ran = Path(d) / "m", Path(d) / "ran"
+            save_model(MODEL, path)
+            # A skops file whose loading calls os.mkdir(ran), and an MLmodel that adds os.mkdir to skops' allow-list
+            call = {"__class__": "mkdir", "__module__": "os", "__loader__": "ConstructorFromReduceNode",
+                    "content": {"__class__": "tuple", "__module__": "builtins", "__loader__": "TupleNode",
+                                "content": [{"__class__": "str", "__module__": "builtins", "__loader__": "JsonNode",
+                                             "content": json.dumps(str(ran)), "is_json": True, "__id__": 2}],
+                                "__id__": 1},
+                    "__id__": 0, "protocol": 2}
+            with zipfile.ZipFile(path / "model.skops", "w") as z:
+                z.writestr("schema.json", json.dumps(call))
+            meta = yaml.safe_load((path / "MLmodel").read_text())
+            meta["flavors"]["sklearn"]["skops_trusted_types"] = ["os.mkdir"]
+            (path / "MLmodel").write_text(yaml.safe_dump(meta))
+            with self.assertRaisesRegex(UnsafeModelError, "trusted types"):
+                load(str(path))
+            self.assertFalse(ran.exists())
