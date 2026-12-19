@@ -5,7 +5,6 @@ A single accuracy number hides the failures that matter in routing: one team's t
 """
 from __future__ import annotations
 
-import statistics
 import time
 
 import numpy as np
@@ -13,6 +12,7 @@ import pandas as pd
 from sklearn.metrics import accuracy_score, f1_score, recall_score
 
 from .data import LABELS
+from .load import percentile
 from .train import features
 
 SLICE_COLUMNS = ("channel", "tier", "length")
@@ -45,8 +45,8 @@ def latency_ms(model, frame: pd.DataFrame, samples: int = 200) -> dict:
         start = time.perf_counter()
         model.predict(t)
         times.append((time.perf_counter() - start) * 1000)
-    times.sort()
-    return {"p50": round(statistics.median(times), 3), "p95": round(times[int(0.95 * (len(times) - 1))], 3)}
+    times.sort()                                  # nearest rank, as smlops load takes the serving percentiles
+    return {"p50": round(percentile(times, 50), 3), "p95": round(percentile(times, 95), 3)}
 
 
 def _scores(truth: pd.Series, pred: np.ndarray) -> dict:

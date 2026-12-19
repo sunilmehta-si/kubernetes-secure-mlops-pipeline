@@ -58,3 +58,16 @@ class PerfectScoresTests(unittest.TestCase):
         self.assertEqual(r["macro_f1"], 1.0)
         self.assertEqual(r["slices"]["tier=enterprise"]["macro_f1"], 1.0)
         self.assertEqual(r["slices"]["channel=chat"]["macro_f1"], 1.0)
+
+
+class LatencyTests(unittest.TestCase):
+    def test_percentiles_are_nearest_rank_as_in_the_load_report(self):
+        from unittest import mock
+
+        from secure_mlops import evaluate as ev
+        ticks = iter([x for i in range(1, 11) for x in (i, i + i / 1000)])   # calls take 1..10 ms
+        clock = mock.Mock(perf_counter=lambda: next(ticks))
+        frame = SPLITS.test.head(10)
+        with mock.patch.object(ev, "time", clock), mock.patch.object(MODEL, "predict", lambda x: None, create=True):
+            r = ev.latency_ms(MODEL, frame)
+        self.assertEqual(r, {"p50": 5.0, "p95": 10.0})      # 10 calls: p95 is the slowest, as smlops load takes it
