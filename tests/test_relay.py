@@ -96,6 +96,20 @@ class RelayTests(unittest.TestCase):
         for outcome in ("dispatched", "suppressed", "failed"):
             self.assertIn(f'smlops_relay_retrain_requests_total{{outcome="{outcome}"}} 1.0', text)
 
+    def test_any_dispatcher_failure_releases_the_cooldown_and_is_counted(self):
+        # A dispatcher that raised anything but DispatchError (an unreadable token file) left the cooldown running:
+        # the next alert was suppressed for an hour, and the failure was missing from the metrics.
+        calls = []
+
+        def broken(event, payload):
+            calls.append(event)
+            if len(calls) == 1:
+                raise FileNotFoundError("/var/run/github/token")
+        client = TestClient(create_relay(broken, KEYS, clock=self.clock), raise_server_exceptions=False)
+        self.assertEqual(client.post("/alerts", json=DRIFT, headers=AUTH).status_code, 502)
+        self.assertTrue(client.post("/alerts", json=DRIFT, headers=AUTH).json()["dispatched"])
+        self.assertIn('smlops_relay_retrain_requests_total{outcome="failed"} 1.0', client.get("/metrics").text)
+
 
 class FakeGitHub(BaseHTTPRequestHandler):
     status = 204
@@ -106,6 +120,14 @@ class FakeGitHub(BaseHTTPRequestHandler):
         FakeGitHub.received.append((self.path, self.headers["Authorization"], body))
         self.send_response(FakeGitHub.status)
         self.end_headers()
+
+    def log_message(self, *args):
+        pass
+
+
+class Hangup(BaseHTTPRequestHandler):
+    def do_POST(self):                                  # noqa: N802
+        self.close_connection = True                    # read the request, answer nothing
 
     def log_message(self, *args):
         pass
@@ -137,12 +159,31 @@ class GitHubDispatcherTests(unittest.TestCase):
         self.assertEqual(auth, "Bearer ghp_test")
         self.assertEqual(body, {"event_type": "drift-alert", "client_payload": {"alerts": []}})
 
+    def test_a_dropped_connection_is_a_dispatch_error(self):
+        server = HTTPServer(("127.0.0.1", 0), Hangup)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            with self.assertRaisesRegex(DispatchError, "could not be reached"):
+                github_dispatcher("a/b", self.token, api=f"http://127.0.0.1:{server.server_port}", timeout=5)(
+                    EVENT_TYPE, {})
+        finally:
+            server.shutdown()
+            server.server_close()
+
     def test_refusals_and_bad_repositories_are_errors(self):
         FakeGitHub.status = 404
         with self.assertRaisesRegex(DispatchError, "HTTP 404"):
             github_dispatcher("a/b", self.token, api=self.api)(EVENT_TYPE, {})
         with self.assertRaisesRegex(DispatchError, "could not be reached"):
             github_dispatcher("a/b", self.token, api="http://127.0.0.1:9", timeout=2)(EVENT_TYPE, {})
+        sent = len(FakeGitHub.received)
+        with self.assertRaisesRegex(DispatchError, "token could not be read"):
+            github_dispatcher("a/b", Path(self.dir.name, "missing"), api=self.api)(EVENT_TYPE, {})
+        empty = Path(self.dir.name, "empty")
+        empty.write_text("\n")
+        with self.assertRaisesRegex(DispatchError, "token file is empty"):
+            github_dispatcher("a/b", empty, api=self.api)(EVENT_TYPE, {})
+        self.assertEqual(len(FakeGitHub.received), sent)                    # nothing sent without a token
         with self.assertRaisesRegex(ValueError, "owner/name"):
             github_dispatcher("a/b/../c", self.token)
 

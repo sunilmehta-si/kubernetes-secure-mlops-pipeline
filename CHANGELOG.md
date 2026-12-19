@@ -26,6 +26,10 @@
   listed `tag@sha256:...`; it now fails on a pin without a digest.
 - The cluster run installs kind and cosign at the versions in `deploy/versions.env`; `cluster.yml` repeated them, so a
   bump there left the cluster on the old ones.
+- The alert relay releases its retrain cooldown and counts a failure whatever the dispatcher raised. An unreadable
+  token file (a Secret not mounted yet) or a connection GitHub dropped escaped as a 500 and held the cooldown, so the
+  next drift alert was suppressed for an hour and the failure was missing from `smlops_relay_retrain_requests`. An
+  empty token file is refused before anything is sent.
 - The image signature policy is an ImageValidatingPolicy (policies.kyverno.io/v1). It was the last kyverno.io/v1
   ClusterPolicy: Kyverno v1.20 refuses those and no longer runs them, so on v1.20 no signature, provenance or ML-BOM
   would have been checked in serving. The same checks are CEL validations, over containers, init containers and
