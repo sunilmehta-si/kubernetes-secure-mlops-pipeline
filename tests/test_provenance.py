@@ -54,3 +54,13 @@ class EnvironmentTests(unittest.TestCase):
         self.assertEqual(info["env.image"], os.environ.get("SMLOPS_IMAGE", "local"))
         with mock.patch.dict(os.environ, {"SMLOPS_IMAGE": "ghcr.io/x/y@sha256:" + "b" * 64}):
             self.assertTrue(environment_info()["env.image"].endswith("b" * 64))
+
+    def test_a_shadowed_second_copy_of_a_package_is_not_what_gets_recorded(self):
+        from secure_mlops.provenance import frozen_requirements
+
+        def dist(name, version):
+            return mock.Mock(metadata={"Name": name}, version=version)
+        installed = [dist("numpy", "2.3.0"), dist("typing_extensions", "4.16.0"),       # first on sys.path: imported
+                     dist("numpy", "1.26.4"), dist("Typing-Extensions", "4.12.0")]     # shadowed copies further on
+        with mock.patch("secure_mlops.provenance.metadata.distributions", return_value=installed):
+            self.assertEqual(frozen_requirements(), "numpy==2.3.0\ntyping_extensions==4.16.0\n")

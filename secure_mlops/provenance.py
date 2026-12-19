@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import os
 import platform
+import re
 import subprocess
 from importlib import metadata
 from pathlib import Path
@@ -36,13 +37,15 @@ def git_info(root: str | Path | None = None) -> dict[str, str]:
 
 
 def frozen_requirements() -> str:
-    """Every installed distribution as name==version, sorted: what pip would need to rebuild this environment."""
+    """Every installed distribution as name==version, sorted: what pip would need to rebuild this environment.
+    When a package is installed twice on the path, the first copy is the one Python imports, so it is the one kept;
+    names are compared as packaging does (case, "-", "_" and "." alike)."""
     names = {}
-    for dist in metadata.distributions():
+    for dist in metadata.distributions():                # in sys.path order
         name = (dist.metadata.get("Name") or "").strip()
         if name:
-            names[name.lower()] = f"{name}=={dist.version}"
-    return "\n".join(names[k] for k in sorted(names)) + "\n"
+            names.setdefault(re.sub(r"[-_.]+", "-", name).lower(), (name.lower(), f"{name}=={dist.version}"))
+    return "\n".join(line for _, line in sorted(names.values())) + "\n"
 
 
 def environment_info() -> dict[str, str]:
