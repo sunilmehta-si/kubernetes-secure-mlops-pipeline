@@ -185,6 +185,12 @@ class SignaturePolicyTests(unittest.TestCase):
         self.assertIn("verifyAttestationSignatures(image, attestations.mlbom, [attestors.pipeline]) > 0", check)
         self.assertIn("predicate.metadata.component.type == 'machine-learning-model'", check)
 
+    def test_kyverno_is_a_release_that_runs_only_the_cel_policy_types(self):
+        # v1.20 is the release that dropped kyverno.io/v1 policies; an older pin would also run a legacy policy
+        # someone added back, and the drill would pass on a cluster that production no longer matches.
+        major, minor, _ = (int(p) for p in versions()["KYVERNO_VERSION"].lstrip("v").split("."))
+        self.assertGreaterEqual((major, minor), (1, 20))
+
     def test_no_legacy_cluster_policy_is_left(self):
         for path in (ROOT / "deploy").rglob("*.yaml"):
             for doc in yaml.safe_load_all(path.read_text()):

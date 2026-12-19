@@ -12,6 +12,10 @@
   CVE-2026-107494 and CVE-2026-124709 (high: denial of service through QUIC frames and a QUIC memory leak), upgraded
   from the security archive before apt is removed, as zlib1g and libzstd1 already are; the image scan failed on them.
 
+### Changed
+- Kyverno v1.20.0 (was v1.19.2; published 12 Nov, adoptable from 26 Nov), in the cluster and as the CLI that tests the
+  policies in CI, checked by the release's SHA-256. Every policy in `deploy/policy/` is now one of the CEL types it runs.
+
 ### Fixed
 - The image signature policy is an ImageValidatingPolicy (policies.kyverno.io/v1). It was the last kyverno.io/v1
   ClusterPolicy: Kyverno v1.20 refuses those and no longer runs them, so on v1.20 no signature, provenance or ML-BOM
