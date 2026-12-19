@@ -511,3 +511,28 @@ class DataCombineUnreadableCliTests(unittest.TestCase):
             self.assertEqual(main(["data", "combine", "--base", str(base), "--recent", str(recent),
                                    "-o", str(Path(d, "c"))]), 2)
         self.assertIn("No columns to parse", err.getvalue())
+
+
+class RunLocalCliTests(unittest.TestCase):
+    def test_a_failed_run_is_not_reported_with_the_previous_runs_model(self):
+        # raise_on_error=False: a failed step leaves the aliases as the last successful run set them, and that
+        # run's champion must not be announced as this run's result.
+        import tempfile
+        from contextlib import redirect_stderr
+        from unittest import mock
+
+        import mlflow
+
+        from secure_mlops import pipeline, registry
+        earlier = registry.Version("ticket-router", "3")            # the last run's model, champion and challenger
+        with tempfile.TemporaryDirectory() as d, redirect_stderr(io.StringIO()) as err, \
+                mock.patch("kfp.local.init"), mock.patch.object(pipeline, "training_pipeline") as run, \
+                mock.patch.object(registry, "by_alias", return_value=earlier):
+            try:
+                code = main(["pipeline", "run-local", "--tracking-uri", f"sqlite:///{d}/mlflow.db", "-o", d])
+            finally:
+                mlflow.set_tracking_uri("")
+        run.assert_called_once()
+        self.assertEqual(code, 2)
+        self.assertIn("the pipeline failed before publishing a model", err.getvalue())
+        self.assertNotIn("is the new champion", err.getvalue())

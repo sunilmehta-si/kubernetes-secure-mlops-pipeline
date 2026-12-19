@@ -261,14 +261,15 @@ def _run_local(args: argparse.Namespace) -> int:
         print(f"smlops: {exc}", file=sys.stderr)
         return 2
     uri = _absolute_sqlite(args.tracking_uri)
+    mlflow.set_tracking_uri(uri)
+    before = registry.by_alias(args.model_name, registry.CHALLENGER)     # the last run's model, if any
     local.init(runner=local.SubprocessRunner(use_venv=False), pipeline_root=str(Path(args.output).resolve()),
                raise_on_error=False)
     task = training_pipeline(n=args.n, seed=args.seed, drift=args.drift, train_config=train_config,
                              gate_policy=gate_policy, model_name=args.model_name, tracking_uri=uri)
-    mlflow.set_tracking_uri(uri)
     champion = registry.by_alias(args.model_name, registry.CHAMPION)
     newest = registry.by_alias(args.model_name, registry.CHALLENGER)
-    if newest is None:
+    if newest is None or newest == before:       # a failed step registers nothing; the aliases are the last run's
         print("smlops: the pipeline failed before publishing a model; see the step logs above", file=sys.stderr)
         return 2
     promoted = champion is not None and champion.version == newest.version
