@@ -47,16 +47,17 @@ def generate_keys(directory: str | Path) -> tuple[Path, Path]:
     return private, public
 
 
-def _hashing(model_dir: str | Path) -> model_signing.hashing.Config:
-    return model_signing.hashing.Config().set_ignored_paths(
-        paths=[Path(model_dir) / name for name in REGISTRY_BOOKKEEPING], ignore_git_paths=False)
+def _hashing() -> model_signing.hashing.Config:
+    # Ignored paths are relative to the model directory: the library joins them to it, so a path that already
+    # starts with a relative model directory would point inside a second copy of it and exclude nothing.
+    return model_signing.hashing.Config().set_ignored_paths(paths=list(REGISTRY_BOOKKEEPING), ignore_git_paths=False)
 
 
 def sign(model_dir: str | Path, signature: str | Path, private_key: str | Path) -> Path:
     if Path(signature).resolve().is_relative_to(Path(model_dir).resolve()):
         raise SignatureError("the signature must be stored outside the model directory it signs")
     (model_signing.signing.Config().use_elliptic_key_signer(private_key=str(private_key))
-     .set_hashing_config(_hashing(model_dir)).sign(model_dir, signature))
+     .set_hashing_config(_hashing()).sign(model_dir, signature))
     return Path(signature)
 
 
@@ -67,7 +68,7 @@ def verify(model_dir: str | Path, signature: str | Path, public_key: str | Path)
         raise SignatureError(f"public key {public_key} not found; cannot verify {model_dir}")
     try:
         (model_signing.verifying.Config().use_elliptic_key_verifier(public_key=str(public_key))
-         .set_hashing_config(_hashing(model_dir)).verify(model_dir, signature))
+         .set_hashing_config(_hashing()).verify(model_dir, signature))
     except (KeyError, IndexError, TypeError, AttributeError, InvalidSignature) as exc:   # JSON, but no valid bundle
         raise SignatureError(f"{signature} is not a valid model signature; refusing to trust {model_dir}") from exc
     except ValueError as exc:

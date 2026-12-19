@@ -1,5 +1,6 @@
 import base64
 import json
+import os
 import stat
 import tempfile
 import unittest
@@ -96,3 +97,13 @@ class SigningTests(unittest.TestCase):
         with self.assertRaises(SignatureError) as caught:
             verify(self.model, self.root / "corrupt.json", self.public)
         self.assertNotIn("changed after signing", str(caught.exception))
+
+    def test_registry_bookkeeping_is_excluded_when_the_model_path_is_relative(self):
+        cwd = os.getcwd()
+        os.chdir(self.root)                          # signing and verifying "model" from its parent directory
+        try:
+            sig = sign("model", "model.sig.json", self.private)
+            (self.model / "registered_model_meta").write_text("model_name: router\nmodel_version: '1'\n")
+            verify("model", sig, self.public)
+        finally:
+            os.chdir(cwd)
