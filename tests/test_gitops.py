@@ -101,6 +101,29 @@ class PromotionTests(unittest.TestCase):
             isvc.write_text(isvc.read_text().replace("maxReplicas: 1", "maxReplicas: 9"))
             self.assertEqual(stale_releases(rendered), {"dev": ["inferenceservice.yaml"]})
 
+    def test_re_rendering_removes_a_kind_the_release_no_longer_has(self):
+        # prod at one replica renders no disruption budget. The budget file from the two-replica release must go:
+        # left behind, the kustomization no longer lists it (so it reads as released but is not applied) and
+        # stale_releases flags the release for ever.
+        import shutil
+        from unittest import mock
+
+        from secure_mlops import gitops
+        with tempfile.TemporaryDirectory() as d:
+            rendered, envs = Path(d, "rendered"), Path(d, "envs")
+            shutil.copytree(gitops.ENVS, envs)
+            Path(rendered, "prod").mkdir(parents=True)
+            Path(rendered, "prod", "README.md").write_text("not ours\n")
+            with mock.patch.object(gitops, "ENVS", envs):
+                render(MODEL, SERVER, rendered / "prod", "prod")
+                self.assertTrue((rendered / "prod/poddisruptionbudget.yaml").is_file())
+                (envs / "prod/values.yaml").write_text("replicas: {min: 1, max: 4}\n")
+                files = render(MODEL, SERVER, rendered / "prod", "prod")
+                self.assertEqual(sorted(p.name for p in rendered.joinpath("prod").iterdir()),
+                                 sorted([*(f.name for f in files), "target.yaml", "README.md"]))
+                self.assertNotIn("poddisruptionbudget.yaml", [f.name for f in files])
+                self.assertEqual(stale_releases(rendered), {})
+
     def test_the_order_covers_every_environment(self):
         envs = sorted(p.name for p in (Path(__file__).resolve().parents[1] / "deploy/gitops/envs").iterdir())
         self.assertEqual(sorted(ORDER), envs)
