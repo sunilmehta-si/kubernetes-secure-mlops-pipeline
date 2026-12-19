@@ -53,3 +53,9 @@ class PiiTests(unittest.TestCase):
                      "I am not getting emails", "Thanks for the help"):
             with self.subTest(text=text):
                 self.assertEqual(scan(text), [])
+
+    def test_a_card_next_to_another_number_is_still_found(self):
+        for text in ("card 4111 1111 1111 1111 09/27 please refund", "card 4111 1111 1111 1111 123 thanks",
+                     "ref 12 4111-1111-1111-1111 was charged twice"):
+            with self.subTest(text=text):
+                self.assertEqual([(f.kind, f.masked) for f in scan(text)], [("payment card", "41************11")])
