@@ -52,3 +52,18 @@ class SigningTests(unittest.TestCase):
             verify(self.model, self.root / "missing.json", self.public)
         with self.assertRaisesRegex(SignatureError, "outside the model directory"):
             sign(self.model, self.model / "sig.json", self.private)
+
+    def test_files_named_like_git_metadata_are_covered_too(self):
+        sig = sign(self.model, self.root / "model.sig.json", self.private)
+        for name in (".gitignore", ".gitattributes", ".github/workflows/x.py", ".git/hooks/post-checkout"):
+            path = self.model / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("added after signing")
+            with self.subTest(added=name), self.assertRaises(SignatureError):
+                verify(self.model, sig, self.public)
+            path.unlink()
+        (self.model / ".gitignore").write_text("*.tmp\n")
+        sig = sign(self.model, self.root / "model2.sig.json", self.private)
+        (self.model / ".gitignore").write_text("changed")
+        with self.assertRaises(SignatureError):
+            verify(self.model, sig, self.public)

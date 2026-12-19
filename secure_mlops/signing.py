@@ -20,6 +20,8 @@ PRIVATE, PUBLIC = "signing-key.pem", "signing-key.pub.pem"
 # (mlflow/store/artifact/models_artifact_repo.py); it is bookkeeping, not model content. Exactly these names are
 # excluded, the same way when signing and verifying; every other file, including any new one, is covered. Proposed
 # upstream as an opt-out: https://github.com/mlflow/mlflow/pull/27052
+# The signing library also skips .git/, .github/, .gitignore and .gitattributes by default; that is turned off, so a
+# file added under one of those names after signing breaks verification like any other.
 REGISTRY_BOOKKEEPING = ("registered_model_meta",)
 
 
@@ -46,7 +48,7 @@ def generate_keys(directory: str | Path) -> tuple[Path, Path]:
 
 def _hashing(model_dir: str | Path) -> model_signing.hashing.Config:
     return model_signing.hashing.Config().set_ignored_paths(
-        paths=[Path(model_dir) / name for name in REGISTRY_BOOKKEEPING])
+        paths=[Path(model_dir) / name for name in REGISTRY_BOOKKEEPING], ignore_git_paths=False)
 
 
 def sign(model_dir: str | Path, signature: str | Path, private_key: str | Path) -> Path:
