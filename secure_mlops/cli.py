@@ -175,7 +175,7 @@ def _cmd_data(args: argparse.Namespace) -> int:
         from .retrain import combine
         try:
             manifest = combine(args.base, args.recent, args.output)
-        except (OSError, KeyError) as exc:
+        except (OSError, KeyError, ValueError) as exc:     # ValueError: an empty or non-UTF-8 split file
             print(f"smlops: {exc}", file=sys.stderr)
             return 2
         except StepError as exc:

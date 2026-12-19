@@ -495,3 +495,19 @@ class VerifyMissingVersionCliTests(unittest.TestCase):
                 mlflow.set_tracking_uri("")
         self.assertIn("smlops: Model Version (name=ticket-router, version=99) not found", err.getvalue())
         self.assertNotIn("NOT VERIFIED", err.getvalue())
+
+
+class DataCombineUnreadableCliTests(unittest.TestCase):
+    def test_an_empty_recent_split_is_refused_with_a_message(self):
+        import shutil
+        import tempfile
+        from contextlib import redirect_stderr
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as d, redirect_stderr(io.StringIO()) as err:
+            base, recent = Path(d, "base"), Path(d, "recent")
+            self.assertEqual(main(["data", "generate", "--n", "1000", "-o", str(base)]), 0)
+            shutil.copytree(base, recent)
+            Path(recent, "test.csv").write_text("")              # an export that wrote nothing
+            self.assertEqual(main(["data", "combine", "--base", str(base), "--recent", str(recent),
+                                   "-o", str(Path(d, "c"))]), 2)
+        self.assertIn("No columns to parse", err.getvalue())
