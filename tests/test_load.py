@@ -141,5 +141,16 @@ class LoadTests(unittest.TestCase):
                 run("http://127.0.0.1:9/never-reached", "k", requests_total=5, **{"concurrency": 1, **kwargs})
 
 
+class ObjectivesTests(unittest.TestCase):
+    def test_objectives_of_the_wrong_type_or_range_are_refused(self):
+        for text in ("250\n", "p95_ms: fast\n", "p95_ms: 0\n", "p95_ms: .nan\n", "p95_ms: .inf\n", "p95_ms: true\n",
+                     "max_error_rate: -0.1\n", "max_error_rate: 1.5\n", "max_error_rate: .nan\n",
+                     "min_requests: 0\n", "min_requests: 2.5\n", "min_requests: '200'\n"):
+            with self.subTest(text=text), tempfile.TemporaryDirectory() as d:
+                Path(d, "s.yaml").write_text(text)
+                with self.assertRaisesRegex(LoadError, "s.yaml: "):
+                    load_objectives(Path(d, "s.yaml"))
+
+
 if __name__ == "__main__":
     unittest.main()

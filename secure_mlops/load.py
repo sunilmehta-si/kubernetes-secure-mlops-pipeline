@@ -39,9 +39,24 @@ class ServingObjectives:
 
 def load_objectives(path: str | Path) -> ServingObjectives:
     data = yaml.safe_load(Path(path).read_text()) or {}
-    unknown = sorted(set(data) - {f.name for f in fields(ServingObjectives)})
+    if not isinstance(data, dict):
+        raise LoadError(f"{path}: expected a mapping of serving objectives")
+    unknown = sorted(str(k) for k in set(data) - {f.name for f in fields(ServingObjectives)})
     if unknown:
         raise LoadError(f"{path}: unknown serving objective(s) {', '.join(unknown)}")
+
+    def number(name: str) -> bool:
+        value = data.get(name, 0.0)
+        return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+    # A wrong value would not stop the run, only make the verdict meaningless: p95_ms: .nan or "fast" fails every
+    # run (or crashes the comparison), max_error_rate: 1.5 passes every run, min_requests: 0 judges a single request.
+    if not number("p95_ms") or data.get("p95_ms", 1) <= 0:
+        raise LoadError(f"{path}: p95_ms must be a number of milliseconds above 0")
+    if not number("max_error_rate") or not 0 <= data.get("max_error_rate", 0) <= 1:
+        raise LoadError(f"{path}: max_error_rate must be a share between 0 and 1")
+    requests_needed = data.get("min_requests", 1)
+    if not isinstance(requests_needed, int) or isinstance(requests_needed, bool) or requests_needed < 1:
+        raise LoadError(f"{path}: min_requests must be a whole number of at least 1")
     return ServingObjectives(**data)
 
 
