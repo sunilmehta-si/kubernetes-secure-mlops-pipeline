@@ -1,6 +1,9 @@
 {{- /* With two replicas or more, keep at least one serving through node drains and upgrades. A single-replica
        environment gets none: a budget there would block every drain instead of protecting anything. */ -}}
 {{- if ge (int .Values.replicas.min) 2 }}
+{{- if ge (int .Values.disruptionBudget.minAvailable) (int .Values.replicas.min) }}
+{{- fail (printf "disruptionBudget.minAvailable (%v) must be below replicas.min (%v): at that size no replica could be evicted and every drain would block" .Values.disruptionBudget.minAvailable .Values.replicas.min) }}
+{{- end }}
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
