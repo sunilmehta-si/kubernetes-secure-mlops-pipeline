@@ -43,3 +43,8 @@ class ConfigTests(unittest.TestCase):
         for text, named in (("1: 2\n", "1"), ("1: 2\nnull: 3\nc: 1.0\n", "1, None"), ("true: 1\n", "True")):
             with self.subTest(text=text), self.assertRaisesRegex(ConfigError, f"unknown key\\(s\\) {named};"):
                 parse(text)
+
+    def test_a_parameter_set_twice_is_an_error_not_the_last_one_wins(self):
+        # a reviewer reading the first c would approve a different model than the second c trains
+        with self.assertRaisesRegex(ConfigError, "t.yaml: c is set twice"):
+            parse("c: 4.0\nmin_df: 2\nc: 0.1\n", "t.yaml")
