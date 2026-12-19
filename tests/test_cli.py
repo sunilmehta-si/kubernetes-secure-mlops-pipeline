@@ -536,3 +536,26 @@ class RunLocalCliTests(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("the pipeline failed before publishing a model", err.getvalue())
         self.assertNotIn("is the new champion", err.getvalue())
+
+
+class ServeBudgetCliTests(unittest.TestCase):
+    def test_a_ticket_budget_that_is_not_a_finite_number_is_refused(self):
+        # float() takes "nan" and "inf": a NaN rate let every batch through and an infinite burst lifted the cap,
+        # so a client's ticket budget (threat T9) silently disappeared.
+        import tempfile
+        from contextlib import redirect_stderr
+        from pathlib import Path
+        from unittest import mock
+
+        from secure_mlops.serve.auth import add_client
+        from tests.test_serve_bundle import make_bundle
+        with tempfile.TemporaryDirectory() as d, redirect_stderr(io.StringIO()) as err:
+            _, public = make_bundle(Path(d, "b"), Path(d, "keys"))
+            add_client(Path(d, "api-keys.txt"), "support")
+            common = ["serve", "--bundle", f"{d}/b", "--public-key", str(public), "--api-keys", f"{d}/api-keys.txt"]
+            for flag, value in (("--tickets-per-minute", "nan"), ("--tickets-per-minute", "inf"),
+                                ("--burst", "nan"), ("--burst", "inf")):
+                with self.subTest(flag=flag, value=value), mock.patch("uvicorn.run") as run:
+                    self.assertEqual(main([*common, flag, value]), 2)
+                    run.assert_not_called()
+        self.assertIn("--tickets-per-minute and --burst must be finite numbers above 0", err.getvalue())

@@ -406,14 +406,15 @@ def _cmd_serve(args: argparse.Namespace) -> int:
     import uvicorn
 
     from .serve.app import create_app
+    import math
+
+    from .serve.ratelimit import TicketLimiter
+    if not all(math.isfinite(v) and v > 0 for v in (args.tickets_per_minute, args.burst)):
+        print("smlops: --tickets-per-minute and --burst must be finite numbers above 0", file=sys.stderr)
+        return 2                        # float() takes nan and inf, and either one switches the budget off
+    limiter = TicketLimiter(per_minute=args.tickets_per_minute, burst=args.burst)
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     print(f"smlops: serving {served.name} v{served.version} ({served.digest}) on {args.host}:{args.port}", file=sys.stderr)
-    from .serve.ratelimit import TicketLimiter
-    try:
-        limiter = TicketLimiter(per_minute=args.tickets_per_minute, burst=args.burst)
-    except ValueError as exc:
-        print(f"smlops: {exc}", file=sys.stderr)
-        return 2
     uvicorn.run(create_app(served, api_keys, limiter), host=args.host, port=args.port, log_level="warning", server_header=False)
     return 0
 
