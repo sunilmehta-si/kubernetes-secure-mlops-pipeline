@@ -433,3 +433,18 @@ class LoadCliTests(unittest.TestCase):
                 self.assertEqual(main(["load", "--url", "http://127.0.0.1:9/x"]), 2)
         self.assertIn("no API key", err.getvalue())
         self.assertIn("unknown serving objective", err.getvalue())
+
+
+class DataValidateUnreadableCliTests(unittest.TestCase):
+    def test_an_empty_or_non_utf8_csv_is_refused_with_a_message(self):
+        import tempfile
+        from contextlib import redirect_stderr
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as d, redirect_stderr(io.StringIO()) as err:
+            empty, binary = Path(d, "empty.csv"), Path(d, "export.csv")
+            empty.write_text("")
+            binary.write_bytes("ticket_id,text\nT1,caf\xe9 au lait\n".encode("latin-1"))
+            self.assertEqual(main(["data", "validate", str(empty)]), 2)
+            self.assertEqual(main(["data", "validate", str(binary)]), 2)
+        self.assertIn("No columns to parse", err.getvalue())
+        self.assertIn("utf-8", err.getvalue())

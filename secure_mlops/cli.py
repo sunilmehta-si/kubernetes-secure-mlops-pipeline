@@ -201,8 +201,11 @@ def _cmd_data(args: argparse.Namespace) -> int:
         return 0
     try:
         frame = pd.read_csv(args.csv, dtype=str, keep_default_na=False)
-    except (OSError, pd.errors.ParserError) as exc:
+    except OSError as exc:
         print(f"smlops: {exc}", file=sys.stderr)
+        return 2
+    except ValueError as exc:            # pandas' ParserError and EmptyDataError, and text that is not UTF-8
+        print(f"smlops: cannot read {args.csv} as a tickets CSV: {exc}", file=sys.stderr)
         return 2
     report = validate(frame)
     if report.ok:
