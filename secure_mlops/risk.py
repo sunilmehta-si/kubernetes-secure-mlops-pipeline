@@ -66,6 +66,9 @@ def parse(data: dict, source: str = "risk entry") -> RiskEntry:
         raise RiskError(f"{source}: risk_tier must be one of {', '.join(TIERS)}")
     if data["personal_data"] not in PERSONAL_DATA:
         raise RiskError(f"{source}: personal_data must be one of {', '.join(PERSONAL_DATA)}")
+    scope = data["out_of_scope"]
+    if not isinstance(scope, list) or not all(isinstance(item, str) and item.strip() for item in scope):
+        raise RiskError(f"{source}: out_of_scope must be a list of uses, one per line")
     if data["risk_tier"] == "high" and data["human_in_the_loop"] is not True:
         raise RiskError(f"{source}: a high-risk model must keep a human in the loop")
     reviewed, review_by = data["reviewed"], data["review_by"]

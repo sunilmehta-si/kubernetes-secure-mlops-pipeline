@@ -49,3 +49,10 @@ class RiskTests(unittest.TestCase):
             parse(entry)
         with self.assertRaisesRegex(RiskError, "retired must be a date"):
             parse({**ENTRY, "retired": dt.datetime(2026, 11, 1, 9, 0), "retired_reason": "replaced"})
+
+    def test_out_of_scope_must_be_a_list_of_uses_not_one_string(self):
+        with self.assertRaisesRegex(RiskError, "out_of_scope must be a list"):
+            parse({**ENTRY, "out_of_scope": "Deciding refunds"})
+        with self.assertRaisesRegex(RiskError, "out_of_scope must be a list"):
+            parse({**ENTRY, "out_of_scope": ["Deciding refunds", {"use": "x"}]})
+        self.assertEqual(parse(ENTRY).out_of_scope, tuple(ENTRY["out_of_scope"]))
