@@ -47,6 +47,12 @@ def load_policy(path: str | Path) -> DriftPolicy:
     unknown = sorted(set(data) - {f.name for f in fields(DriftPolicy)})
     if unknown:
         raise ValueError(f"{path}: unknown drift key(s) {', '.join(unknown)}")
+    for key, value in data.items():
+        # a threshold of "high" fails mid-check and NaN passes every comparison, so a check would never fire
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
+            raise ValueError(f"{path}: {key} must be a number of at least 0, not {value!r}")
+        if key == "min_batch" and (not isinstance(value, int) or value < 1):
+            raise ValueError(f"{path}: min_batch must be a whole number of at least 1, not {value!r}")
     return DriftPolicy(**data)
 
 

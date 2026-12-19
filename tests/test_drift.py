@@ -73,3 +73,14 @@ class DriftTests(unittest.TestCase):
                     Path(d, "d.yaml").write_text(body)
                     with self.assertRaisesRegex(ValueError, f"d.yaml: {error}"):
                         load_policy(Path(d, "d.yaml"))
+
+    def test_thresholds_that_are_not_numbers_are_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            for body in ("psi_warn: high\n", "psi_alert: .nan\n", "max_accuracy_drop: true\n", "min_batch: 0\n",
+                         "min_batch: 12.5\n", "new_word_rate_alert: -0.1\n"):
+                with self.subTest(body=body):
+                    Path(d, "d.yaml").write_text(body)
+                    with self.assertRaisesRegex(ValueError, f"d.yaml: {body.split(':')[0]} must be"):
+                        load_policy(Path(d, "d.yaml"))
+            Path(d, "d.yaml").write_text("psi_warn: 0\nmin_batch: 50\n")
+            self.assertEqual(load_policy(Path(d, "d.yaml")), DriftPolicy(psi_warn=0, min_batch=50))
