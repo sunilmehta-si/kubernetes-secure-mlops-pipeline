@@ -7,6 +7,7 @@ that ships a code directory, which loading would put on the import path.
 """
 from __future__ import annotations
 
+import tempfile
 from pathlib import Path
 
 import mlflow
@@ -35,12 +36,12 @@ def _local_flavors(path: Path) -> dict:
     return data.get("flavors") or {}
 
 
-def _sklearn_flavor(uri: str) -> dict:
+def _sklearn_flavor(uri: str, name: str | None = None) -> dict:
     local = Path(uri)
     flavors = _local_flavors(local) if local.is_dir() else mlflow.models.get_model_info(uri).flavors
     flavor = flavors.get("sklearn") if isinstance(flavors, dict) else None
     if not isinstance(flavor, dict):
-        raise UnsafeModelError(f"{uri} is not a scikit-learn model; refusing to load it")
+        raise UnsafeModelError(f"{name or uri} is not a scikit-learn model; refusing to load it")
     return flavor
 
 
@@ -49,7 +50,17 @@ def model_format(uri: str) -> str:
 
 
 def load(uri: str):
-    flavor = _sklearn_flavor(uri)
+    """Load a model checked as described above. A remote model is downloaded once and that copy is both checked and
+    loaded: reading the metadata and the model separately would let a store answer the check with skops and the
+    load with a pickle."""
+    if Path(uri).is_dir():
+        return _load_checked(uri, uri)
+    with tempfile.TemporaryDirectory() as d:
+        return _load_checked(mlflow.artifacts.download_artifacts(artifact_uri=uri, dst_path=d), uri)
+
+
+def _load_checked(path: str, uri: str):
+    flavor = _sklearn_flavor(path, uri)
     fmt = flavor.get("serialization_format", "cloudpickle")
     if fmt != SAFE_FORMAT:
         raise UnsafeModelError(f"{uri} is stored as {fmt}, which can run code when loaded; only {SAFE_FORMAT} is allowed")
@@ -63,4 +74,4 @@ def load(uri: str):
     if flavor.get("code"):
         raise UnsafeModelError(f"{uri} ships code ({flavor['code']!r}) that loading would put on the import path; "
                                f"refusing to load it")
-    return mlflow.sklearn.load_model(uri)
+    return mlflow.sklearn.load_model(path)

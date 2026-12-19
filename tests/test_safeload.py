@@ -1,10 +1,12 @@
 import json
 import os
+import shutil
 import sys
 import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 import mlflow.sklearn
 import pandas as pd
@@ -82,3 +84,27 @@ class SafeLoadTests(unittest.TestCase):
                     Path(d, "MLmodel").write_text(body)
                     with self.assertRaises(UnsafeModelError):
                         load(d)
+
+    def test_a_remote_model_is_loaded_from_the_copy_that_was_checked(self):
+        from sklearn.dummy import DummyClassifier
+        pickled = DummyClassifier(strategy="constant", constant="security").fit([[0]], ["security"])
+        with tempfile.TemporaryDirectory() as d:
+            store = Path(d) / "store"
+            save_model(MODEL, store)
+            swapped = []
+
+            def then_swap(real):                # a store that answers the first read with skops, later ones with pickle
+                def wrapper(*args, **kwargs):
+                    result = real(*args, **kwargs)
+                    if not swapped:
+                        shutil.rmtree(store)
+                        mlflow.sklearn.save_model(pickled, str(store), serialization_format="cloudpickle")
+                        swapped.append(True)
+                    return result
+                return wrapper
+            info = mlflow.models.get_model_info         # reads a file:// store by its path
+            with mock.patch("mlflow.models.get_model_info", then_swap(lambda uri: info(str(store)))), \
+                    mock.patch("mlflow.artifacts.download_artifacts", then_swap(mlflow.artifacts.download_artifacts)):
+                model = load(store.as_uri())
+            x = pd.DataFrame({"text": ["please refund the $40 charge from last week"]})
+            self.assertEqual(list(model.predict(x)), ["billing"])
