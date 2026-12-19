@@ -11,6 +11,10 @@ import json
 from collections import defaultdict
 
 
+def _count(value) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
 def summarize(lines) -> dict:
     clients: dict[str, dict] = defaultdict(lambda: {"requests": 0, "tickets": 0, "confirmed": 0, "correct": 0})
     models: dict[str, int] = defaultdict(int)
@@ -21,9 +25,12 @@ def summarize(lines) -> dict:
             continue
         try:
             event = json.loads(line[line.index("{"):])                 # tolerate a timestamp or logger prefix
-            kind, client = event["event"], str(event["client"])
-            tickets = int(event["tickets"])
+            kind, client, tickets = event["event"], str(event["client"]), event["tickets"]
+            correct = event.get("correct", 0) if kind == "feedback" else 0
         except (ValueError, KeyError, TypeError):
+            skipped += 1
+            continue
+        if not (_count(tickets) and _count(correct) and correct <= tickets):    # the server writes whole counts
             skipped += 1
             continue
         if kind == "predict":
@@ -32,7 +39,7 @@ def summarize(lines) -> dict:
             models[str(event.get("digest", "unknown"))] += 1
         elif kind == "feedback":
             clients[client]["confirmed"] += tickets
-            clients[client]["correct"] += int(event.get("correct", 0))
+            clients[client]["correct"] += correct
         else:
             skipped += 1
     for numbers in clients.values():
