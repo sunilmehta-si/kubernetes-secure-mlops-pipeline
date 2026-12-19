@@ -9,6 +9,7 @@ The first model has no champion and is judged on floors alone.
 """
 from __future__ import annotations
 
+import math
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
@@ -48,6 +49,15 @@ def parse_policy(text: str, source: str = "gate policy") -> GatePolicy:
     for key, value in data.items():                 # a quoted or empty limit would only fail after training
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             raise ValueError(f"{source}: {key} must be a number, got {value!r}")
+        # NaN fails every comparison and a share outside 0 to 1 makes a check no model, or every model, meets
+        if key == "min_slice_size":
+            if not isinstance(value, int) or value < 1:
+                raise ValueError(f"{source}: min_slice_size must be a whole number of tickets, at least 1, got {value!r}")
+        elif key == "max_latency_p95_ms":
+            if not (math.isfinite(value) and value > 0):
+                raise ValueError(f"{source}: max_latency_p95_ms must be a number of milliseconds above 0, got {value!r}")
+        elif not (math.isfinite(value) and 0 <= value <= 1):
+            raise ValueError(f"{source}: {key} must be a share between 0 and 1, got {value!r}")
     return GatePolicy(**data)
 
 
