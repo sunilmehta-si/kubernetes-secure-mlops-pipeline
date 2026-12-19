@@ -56,3 +56,9 @@ class RiskTests(unittest.TestCase):
         with self.assertRaisesRegex(RiskError, "out_of_scope must be a list"):
             parse({**ENTRY, "out_of_scope": ["Deciding refunds", {"use": "x"}]})
         self.assertEqual(parse(ENTRY).out_of_scope, tuple(ENTRY["out_of_scope"]))
+
+    def test_human_in_the_loop_must_be_true_or_false_not_a_word(self):
+        for value in ("no", "false", "yes", 1):
+            with self.subTest(value=value), self.assertRaisesRegex(RiskError, "human_in_the_loop must be true or false"):
+                parse({**ENTRY, "human_in_the_loop": value})
+        self.assertFalse(parse({**ENTRY, "human_in_the_loop": False}).human_in_the_loop)

@@ -69,6 +69,8 @@ def parse(data: dict, source: str = "risk entry") -> RiskEntry:
     scope = data["out_of_scope"]
     if not isinstance(scope, list) or not all(isinstance(item, str) and item.strip() for item in scope):
         raise RiskError(f"{source}: out_of_scope must be a list of uses, one per line")
+    if not isinstance(data["human_in_the_loop"], bool):       # a quoted "no" would otherwise read as yes
+        raise RiskError(f"{source}: human_in_the_loop must be true or false")
     if data["risk_tier"] == "high" and data["human_in_the_loop"] is not True:
         raise RiskError(f"{source}: a high-risk model must keep a human in the loop")
     reviewed, review_by = data["reviewed"], data["review_by"]
@@ -80,7 +82,7 @@ def parse(data: dict, source: str = "risk entry") -> RiskEntry:
     if retired is not None and not _is_date(retired):
         raise RiskError(f"{source}: retired must be a date")
     return RiskEntry(data["name"], str(data["owner"]), data["intended_use"], tuple(data["out_of_scope"]),
-                     data["risk_tier"], data["affected_people"], bool(data["human_in_the_loop"]),
+                     data["risk_tier"], data["affected_people"], data["human_in_the_loop"],
                      data["personal_data"], reviewed, review_by, retired, reason)
 
 
