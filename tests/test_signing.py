@@ -85,3 +85,14 @@ class SigningTests(unittest.TestCase):
                 verify(self.model, bad, self.public)
         with self.assertRaisesRegex(SignatureError, "has no signature"):
             verify(self.model, self.root / "keys", self.public)         # a directory is not a signature file
+
+    def test_a_wrong_key_or_a_corrupt_signature_is_not_reported_as_a_changed_model(self):
+        sig = sign(self.model, self.root / "model.sig.json", self.private)
+        _, other = generate_keys(self.root / "other")
+        with self.assertRaisesRegex(SignatureError, "signed with a different key") as caught:
+            verify(self.model, sig, other)
+        self.assertNotIn("changed after signing", str(caught.exception))
+        (self.root / "corrupt.json").write_text(sig.read_text()[:40])
+        with self.assertRaises(SignatureError) as caught:
+            verify(self.model, self.root / "corrupt.json", self.public)
+        self.assertNotIn("changed after signing", str(caught.exception))

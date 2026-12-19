@@ -71,5 +71,11 @@ def verify(model_dir: str | Path, signature: str | Path, public_key: str | Path)
     except (KeyError, IndexError, TypeError, AttributeError, InvalidSignature) as exc:   # JSON, but no valid bundle
         raise SignatureError(f"{signature} is not a valid model signature; refusing to trust {model_dir}") from exc
     except ValueError as exc:
-        raise SignatureError(f"{model_dir} does not match its signature: the model was changed after signing "
-                             f"({str(exc)[:160]})") from exc
+        detail = str(exc)
+        if detail.startswith("Signature mismatch"):       # the files differ from the signed manifest
+            raise SignatureError(f"{model_dir} does not match its signature: the model was changed after signing "
+                                 f"({detail[:160]})") from exc
+        if detail.startswith("Key mismatch"):
+            raise SignatureError(f"{model_dir} was signed with a different key than {public_key}; refusing to "
+                                 "trust it") from exc
+        raise SignatureError(f"{model_dir} could not be verified against {signature} ({detail[:160]})") from exc
