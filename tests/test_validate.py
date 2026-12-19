@@ -38,6 +38,16 @@ class ValidateTests(unittest.TestCase):
         dup = pd.concat([f] + [f.assign(ticket_id=f["ticket_id"] + f"-{k}") for k in range(2)])
         self.assertIn("duplicate another ticket", " ".join(validate(dup).problems))
 
+    def test_text_that_is_only_whitespace_is_not_a_ticket(self):
+        f = frame()
+        f.loc[0, "text"] = "        "
+        f.loc[1, "text"] = "   ok   "
+        f.loc[2, "ticket_id"] = "  "
+        problems = validate(f).problems
+        self.assertEqual(len(problems), 2, problems)
+        self.assertTrue(any(p.startswith("text:") and "2 row(s)" in p for p in problems), problems)
+        self.assertTrue(any(p.startswith("ticket_id:") for p in problems), problems)
+
 
 class PersonalDataTests(unittest.TestCase):
     def test_personal_data_fails_the_contract_with_masked_examples(self):

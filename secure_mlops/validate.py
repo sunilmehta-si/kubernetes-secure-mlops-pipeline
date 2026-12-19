@@ -14,10 +14,16 @@ import pandera.pandas as pa
 from .data import CHANNELS, LABELS, TIERS
 from .pii import summary as pii_summary
 
+
+def _not_blank(min_length: int) -> pa.Check:
+    """At least min_length characters besides surrounding whitespace: a blank id or ticket is not one."""
+    return pa.Check(lambda s: s.str.strip().str.len() >= min_length, name=f"str_length({min_length}) without whitespace")
+
+
 SCHEMA = pa.DataFrameSchema(
     {
-        "ticket_id": pa.Column(str, pa.Check.str_length(min_value=1), unique=True),
-        "text": pa.Column(str, pa.Check.str_length(min_value=5, max_value=2000)),
+        "ticket_id": pa.Column(str, _not_blank(1), unique=True),
+        "text": pa.Column(str, [_not_blank(5), pa.Check.str_length(max_value=2000)]),
         "channel": pa.Column(str, pa.Check.isin(CHANNELS)),
         "tier": pa.Column(str, pa.Check.isin(TIERS)),
         "label": pa.Column(str, pa.Check.isin(LABELS)),
