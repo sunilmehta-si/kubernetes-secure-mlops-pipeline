@@ -174,5 +174,16 @@ class ObjectivesTests(unittest.TestCase):
         self.assertEqual(verdict["checks"][1]["value"], 0.01)          # still shown rounded
 
 
+class ObjectivesRepeatTests(unittest.TestCase):
+    def test_an_objective_set_twice_is_refused(self):
+        import tempfile
+        from secure_mlops.load import LoadError, load_objectives
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "serving.yaml"
+            p.write_text("p95_ms: 250\nmax_error_rate: 0.01\np95_ms: 5000\n")     # reviewed at 250, run at 5000
+            with self.assertRaisesRegex(LoadError, "p95_ms is set twice; keep one"):
+                load_objectives(p)
+
+
 if __name__ == "__main__":
     unittest.main()

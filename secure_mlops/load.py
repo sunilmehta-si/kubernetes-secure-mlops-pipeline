@@ -19,7 +19,8 @@ from dataclasses import dataclass, fields
 from pathlib import Path
 
 import requests
-import yaml
+
+from . import yamlfile
 
 TICKETS = ("please refund the $40 charge from last week", "my parcel never arrived",
            "I cannot log in to my account since the update", "the app crashes when I open settings",
@@ -38,10 +39,7 @@ class ServingObjectives:
 
 
 def load_objectives(path: str | Path) -> ServingObjectives:
-    try:
-        data = yaml.safe_load(Path(path).read_text()) or {}
-    except yaml.YAMLError as exc:            # not a LoadError: smlops load would print a traceback
-        raise LoadError(f"{path}: not valid YAML: {exc}") from exc
+    data = yamlfile.parse(Path(path).read_text(), str(path), LoadError) or {}
     if not isinstance(data, dict):
         raise LoadError(f"{path}: expected a mapping of serving objectives")
     unknown = sorted(str(k) for k in set(data) - {f.name for f in fields(ServingObjectives)})
