@@ -28,8 +28,9 @@ def git_info(root: str | Path | None = None) -> dict[str, str]:
     root = Path(root) if root else Path(__file__).resolve().parents[1]
     commit = _git(root, "rev-parse", "HEAD")
     if commit:
-        dirty = bool(_git(root, "status", "--porcelain", "--untracked-files=no"))
-        return {"code.git_commit": commit, "code.git_dirty": str(dirty).lower(), "code.source": "git"}
+        status = _git(root, "status", "--porcelain", "--untracked-files=no")
+        dirty = UNKNOWN if status is None else str(bool(status)).lower()     # a failed check proves nothing
+        return {"code.git_commit": commit, "code.git_dirty": dirty, "code.source": "git"}
     env = os.environ.get("SMLOPS_GIT_COMMIT") or os.environ.get("GITHUB_SHA")
     return {"code.git_commit": env or UNKNOWN, "code.git_dirty": UNKNOWN, "code.source": "environment" if env else UNKNOWN}
 

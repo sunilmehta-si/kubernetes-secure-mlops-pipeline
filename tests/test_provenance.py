@@ -35,6 +35,13 @@ class GitInfoTests(unittest.TestCase):
             with mock.patch.dict(os.environ, {}, clear=True):
                 self.assertEqual(git_info(d)["code.git_commit"], "unknown")
 
+    def test_a_failed_status_check_is_unknown_not_clean(self):
+        def git(root, *args):
+            return "c" * 40 if args[0] == "rev-parse" else None     # git status timed out or failed
+        with mock.patch("secure_mlops.provenance._git", side_effect=git):
+            info = git_info(".")
+        self.assertEqual((info["code.git_commit"], info["code.git_dirty"]), ("c" * 40, "unknown"))
+
 
 class EnvironmentTests(unittest.TestCase):
     def test_frozen_requirements_and_hash_identify_the_environment(self):
