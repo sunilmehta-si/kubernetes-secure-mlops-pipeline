@@ -150,12 +150,20 @@ def create_app(served: ServedModel, api_keys: dict[str, str], limiter: TicketLim
         declared = request.headers.get("content-length")
         if declared is not None and (not declared.isdigit() or int(declared) > MAX_BODY_BYTES):
             return refuse(413, f"request body over {MAX_BODY_BYTES} bytes")
-        if request.method == "POST" and len(await request.body()) > MAX_BODY_BYTES:
-            return refuse(413, f"request body over {MAX_BODY_BYTES} bytes")
         if request.method == "POST" and request.url.path.endswith((":predict", ":feedback")):
             request.state.client = authenticate(api_keys, _bearer(request))
-            if request.state.client is None:
+            if request.state.client is None:   # before a byte of the body is read
                 return refuse(401, "a valid API key is required", {"WWW-Authenticate": "Bearer"})
+        if request.method == "POST":
+            # Read at most MAX_BODY_BYTES + 1: a body sent without a Content-Length (chunked) used to be read in full
+            # before its size was checked, so one request could fill the server's memory.
+            chunks, size = [], 0
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > MAX_BODY_BYTES:
+                    return refuse(413, f"request body over {MAX_BODY_BYTES} bytes")
+                chunks.append(chunk)
+            request._body = b"".join(chunks)   # what request.body() caches; the route reads it from there
         started = time.perf_counter()
         response = await call_next(request)
         if request.url.path.endswith(":predict"):

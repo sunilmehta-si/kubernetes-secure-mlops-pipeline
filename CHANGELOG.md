@@ -30,6 +30,9 @@
   for registry, digest and signature. The CEL policies match a subresource only when it is listed, where the legacy
   ClusterPolicy matched it under pods, so since the digest policy moved to a ValidatingPolicy an ephemeral container
   could run any image by tag. The admission drill now adds one with the unsigned image, and it must be refused.
+- The model server stops reading a body at its 256 KB limit. A body sent without a Content-Length (chunked) was read
+  in full before its size was checked, so one request, with or without an API key, could fill the server's memory. A
+  caller without a key is now refused before any of its body is read.
 - The alert relay releases its retrain cooldown and counts a failure whatever the dispatcher raised. An unreadable
   token file (a Secret not mounted yet) or a connection GitHub dropped escaped as a 500 and held the cooldown, so the
   next drift alert was suppressed for an hour and the failure was missing from `smlops_relay_retrain_requests`. An

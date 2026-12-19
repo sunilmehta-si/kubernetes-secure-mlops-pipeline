@@ -57,7 +57,7 @@ The bundle layout is what KServe mounts at `/mnt/models` from the model image:
 |---|---|
 | Starts only if the model's signature verifies against the mounted key; no flag to skip it | [`serve/bundle.py`](../secure_mlops/serve/bundle.py), `smlops serve` |
 | Loads only the skops format | [`safeload.py`](../secure_mlops/safeload.py) |
-| 1-64 tickets per request, 1-2000 characters each, no extra fields, bodies up to 256 KB | [`serve/app.py`](../secure_mlops/serve/app.py) |
+| 1-64 tickets per request, 1-2000 characters each, no extra fields, bodies up to 256 KB, cut off there when sent without a length; a caller without a key is refused before any of its body is read | [`serve/app.py`](../secure_mlops/serve/app.py) |
 | Every prediction needs an API key; keys are stored only as SHA-256 hashes and compared in constant time; 401 otherwise. Health and metrics stay open for the platform | [`serve/auth.py`](../secure_mlops/serve/auth.py) |
 | Per-client ticket budget (600 a minute, bursts of 120 by default): 429 with Retry-After, or 413 for a batch over the burst | [`serve/ratelimit.py`](../secure_mlops/serve/ratelimit.py) |
 | Live drift of its own traffic against the training profile signed into the model ([monitoring](monitoring.md)) | [`serve/live_drift.py`](../secure_mlops/serve/live_drift.py) |
