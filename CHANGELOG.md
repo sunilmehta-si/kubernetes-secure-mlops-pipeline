@@ -11,6 +11,17 @@
 - The pipeline image takes Debian's OpenSSL 3.5.10-1~deb13u1 (libssl3t64, openssl, openssl-provider-legacy) for
   CVE-2026-107494 and CVE-2026-124709 (high: denial of service through QUIC frames and a QUIC memory leak), upgraded
   from the security archive before apt is removed, as zlib1g and libzstd1 already are; the image scan failed on them.
+- `safeload` refuses a skops model whose MLmodel widens skops' allow-list (`skops_trusted_types`), which MLflow passed
+  to skops and so let a model run code while it loaded, and one that ships a code directory MLflow would put first on
+  the import path. A remote model is downloaded once, and that copy is both checked and loaded.
+- A model's signature covers files named like git metadata (`.github/`, `.gitignore`), which the signing library left
+  out by default, so a file added under them after signing still verified. Registry bookkeeping is excluded when a
+  model is signed by a relative path too.
+- `smlops verify-image` refuses provenance with fewer than two resolved dependencies, as the admission policy does.
+- The PII scrubber finds a card number next to an expiry or CVV, an IBAN followed by a short word, phone numbers
+  written (415)555-0134 or with a trunk 0, and a name after a lower-case greeting; a rejected ticket's report gives its
+  length, not its text.
+- Training registers no new version of a retired model, so `challenger` can no longer point at one.
 
 ### Fixed
 - A caller without an API key is refused (401) before its body is parsed: it used to get a 422 listing the fields
@@ -28,6 +39,29 @@
 - The data contract finds IBANs written in lower case and phone numbers written `+44 (0)20 7946 0958`.
 - The cluster scripts name `--context kind-smlops` on every kubectl call after their guard, so switching kubectl to
   another cluster during a drill does not move the drill there.
+- Every reviewed settings file (training config, gate and drift policies, serving objectives, risk register) is read
+  with one reader that refuses a key set twice, at any depth: YAML kept the last, so a reviewer could approve one
+  value and the pipeline use another. Text that is not YAML, keys that are not text, and values of the wrong type or
+  range (NaN, inf, shares above 1, `min_df: 1.0`, `human_in_the_loop: "no"`, review dates with a time) are refused
+  with the file named, instead of a traceback or a check that can never, or always, pass.
+- A slice's macro F1 is averaged over the teams it holds: absent teams counted as 0 and shrank every slice drop
+  before the gate saw it. The gate's latency percentiles are nearest-rank, as `smlops load`'s are; the load error
+  rate is judged on the error count, not the rounded rate; `c: 4` and `c: 4.0` give one parameters hash.
+- Drift: an agent's label is compared without surrounding spaces, an empty reference is refused rather than divided
+  by, and `validate` reports every problem when some rows are malformed.
+- Signature failures say what failed (a changed model, another key, a malformed signature, a missing key) instead
+  of a traceback or "the model was changed"; a git status that fails records the checkout as unknown, not clean.
+- `retrain.yml` fails when training crashes, not only when the gate blocks; `pipeline run-local` reports a failed
+  run as failed; a pickled champion stops training with a reason; retraining data with one ticket in two splits is
+  refused.
+- `render()` removes files a new render no longer produces, so a release is not marked stale forever, and the chart
+  refuses a disruption budget that blocks every drain. Rollback, retire and the monitoring docs name
+  `deploy/gitops/rendered/prod/`, where production is released.
+- `smlops serve` and `alert-relay` refuse a NaN or infinite ticket budget or cooldown, which switched the limit off;
+  `load --rate nan` is refused; empty or non-UTF-8 CSVs, missing registry versions, bad retrain payloads and
+  unwritable `-o` paths get a message and exit 2.
+- The CI alert-routing job installs the pyyaml version uv.lock pins, and a test keeps every workflow pip pin equal to
+  the lock.
 
 ## [0.9.0] - 2026-12-03
 
