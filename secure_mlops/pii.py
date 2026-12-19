@@ -71,6 +71,17 @@ def _iban_ok(value: str) -> bool:
     return int("".join(str(int(ch, 36)) for ch in rearranged)) % 97 == 1
 
 
+def _iban_in(value: str) -> str | None:
+    """The IBAN at the start of a match. The pattern also takes a short word after it ("... 7034 for the refund"),
+    which fails mod 97, so words are dropped from the end until the value passes or is too short to be one."""
+    while True:
+        if _iban_ok(value):
+            return value
+        if " " not in value:
+            return None
+        value = value.rsplit(" ", 1)[0]
+
+
 def _mask(value: str, keep: int = 2) -> str:
     chars = [c for c in value if not c.isspace()]
     return "".join(chars[:keep]) + "*" * max(3, len(chars) - 2 * keep) + "".join(chars[-keep:])
@@ -78,14 +89,14 @@ def _mask(value: str, keep: int = 2) -> str:
 
 def scan(text: str) -> list[Finding]:
     found = [Finding("email", _mask(m.group(), 1)) for m in EMAIL.finditer(text)]
-    ibans = [m for m in IBAN.finditer(text) if _iban_ok(m.group())]
+    ibans = [(m.start(), m.start() + len(v), v) for m in IBAN.finditer(text) if (v := _iban_in(m.group()))]
     for m in CARD.finditer(text):
-        if any(i.start() <= m.start() < i.end() for i in ibans):        # an IBAN's digits are not also a card
+        if any(start <= m.start() < end for start, end, _ in ibans):        # an IBAN's digits are not also a card
             continue
         digits = _card_in(m.group())
         if digits:
             found.append(Finding("payment card", _mask(digits)))
-    found += [Finding("IBAN", _mask(m.group().upper())) for m in ibans]
+    found += [Finding("IBAN", _mask(v.upper())) for _, _, v in ibans]
     for m in NAME_CUES.finditer(text):
         name = next(g for g in (m["intro"], m["greeting"], m["signoff"]) if g)
         if name.split()[0].lower() not in NOT_A_NAME:

@@ -59,3 +59,10 @@ class PiiTests(unittest.TestCase):
                      "ref 12 4111-1111-1111-1111 was charged twice"):
             with self.subTest(text=text):
                 self.assertEqual([(f.kind, f.masked) for f in scan(text)], [("payment card", "41************11")])
+
+    def test_an_iban_followed_by_a_short_word_is_still_found(self):
+        for text, masked in (("IBAN BE68 5390 0754 7034 for the refund", "BE************34"),
+                             ("ES91 2100 0418 4502 0005 1332 is my account", "ES********************32"),
+                             ("send it to BE68539007547034 ok", "BE************34")):
+            with self.subTest(text=text):
+                self.assertEqual([(f.kind, f.masked) for f in scan(text)], [("IBAN", masked)])
