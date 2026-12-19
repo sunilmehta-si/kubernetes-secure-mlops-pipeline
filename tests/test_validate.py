@@ -72,3 +72,11 @@ class PersonalDataTests(unittest.TestCase):
         self.assertTrue(any("only 5 'security' tickets" in p for p in problems), problems)
         missing = validate(f.drop(columns=["label"])).problems              # checks that need no label still run
         self.assertTrue(any("personal data" in p for p in missing), missing)
+
+    def test_a_rejected_ticket_is_not_copied_into_the_report(self):
+        f = frame()
+        f.loc[0, "text"] = "please refund me, write to jane.doe@example.com " + "x" * 2000
+        problems = validate(f).problems
+        self.assertEqual(len(problems), 2, problems)
+        self.assertTrue(any(p.startswith("text: str_length") and "2048 characters" in p for p in problems), problems)
+        self.assertFalse(any("jane.doe" in p or "refund me" in p for p in problems), problems)

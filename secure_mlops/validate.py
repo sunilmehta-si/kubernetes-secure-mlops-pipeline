@@ -53,7 +53,9 @@ def validate(frame: pd.DataFrame) -> Report:
     except pa.errors.SchemaErrors as exc:
         cases = exc.failure_cases.fillna("")
         for (column, check), group in cases.groupby(["column", "check"], sort=True):
-            examples = ", ".join(repr(v) for v in group["failure_case"].astype(str).unique()[:3])
+            values = group["failure_case"].astype(str).unique()[:3]
+            # A ticket's text may hold personal data, and a report must not become a copy of it: give its length
+            examples = ", ".join(f"{len(v)} characters" if column == "text" else repr(v) for v in values)
             report.problems.append(f"{column or 'table'}: {check} failed for {len(group)} row(s), e.g. {examples}")
     # Dataset checks run even when some rows failed, on every column that is there and holds text, so a broken export
     # is fixed in one pass: a bad channel in one row must not hide personal data in another.
