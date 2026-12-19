@@ -421,6 +421,7 @@ def _cmd_serve(args: argparse.Namespace) -> int:
 
 def _cmd_alert_relay(args: argparse.Namespace) -> int:
     import logging
+    import math
 
     from .relay import create_relay, github_dispatcher, log_dispatcher
     from .serve.auth import KeyFileError, load as load_keys
@@ -430,8 +431,8 @@ def _cmd_alert_relay(args: argparse.Namespace) -> int:
     if not args.dry_run and not (args.repo and args.github_token_file):
         print("smlops: --repo and --github-token-file go together", file=sys.stderr)
         return 2
-    if args.cooldown < 0:
-        print("smlops: --cooldown cannot be negative", file=sys.stderr)
+    if not (math.isfinite(args.cooldown) and args.cooldown >= 0):     # float() takes nan and inf
+        print("smlops: --cooldown must be a finite number of seconds, 0 or more", file=sys.stderr)
         return 2
     try:
         api_keys = load_keys(args.api_keys)            # refuses a file without keys

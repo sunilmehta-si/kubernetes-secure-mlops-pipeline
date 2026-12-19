@@ -559,3 +559,24 @@ class ServeBudgetCliTests(unittest.TestCase):
                     self.assertEqual(main([*common, flag, value]), 2)
                     run.assert_not_called()
         self.assertIn("--tickets-per-minute and --burst must be finite numbers above 0", err.getvalue())
+
+
+class AlertRelayCooldownCliTests(unittest.TestCase):
+    def test_a_cooldown_that_is_not_a_finite_number_is_refused(self):
+        # a NaN cooldown compares false, so every repeat of a firing alert would start a retraining run; an
+        # infinite one would let the first dispatch be the last until the relay restarts
+        import tempfile
+        from contextlib import redirect_stderr
+        from pathlib import Path
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as d, redirect_stderr(io.StringIO()) as err:
+            keys = Path(d, "keys.txt")
+            with redirect_stdout(io.StringIO()):
+                main(["api-keys", "add", "--client", "alertmanager", "--file", str(keys)])
+            for value in ("nan", "inf", "-1"):
+                with self.subTest(cooldown=value), mock.patch("uvicorn.run") as run:
+                    self.assertEqual(main(["alert-relay", "--api-keys", str(keys), "--dry-run", "--cooldown", value]), 2)
+                    run.assert_not_called()
+            with mock.patch("uvicorn.run") as run:
+                self.assertEqual(main(["alert-relay", "--api-keys", str(keys), "--dry-run", "--cooldown", "0"]), 0)
+        self.assertIn("--cooldown must be a finite number of seconds, 0 or more", err.getvalue())
