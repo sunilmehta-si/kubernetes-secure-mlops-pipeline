@@ -48,3 +48,8 @@ class ConfigTests(unittest.TestCase):
         # a reviewer reading the first c would approve a different model than the second c trains
         with self.assertRaisesRegex(ConfigError, "t.yaml: c is set twice"):
             parse("c: 4.0\nmin_df: 2\nc: 0.1\n", "t.yaml")
+
+    def test_text_that_is_not_yaml_is_a_config_error(self):
+        for text in ("c: [4.0\n", "c: 4.0\n  seed: 7\n", "? [a]\n: 1\n"):
+            with self.subTest(text=text), self.assertRaisesRegex(ConfigError, "^t.yaml: "):
+                parse(text, "t.yaml")

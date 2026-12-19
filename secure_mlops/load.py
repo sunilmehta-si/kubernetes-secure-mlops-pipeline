@@ -38,7 +38,10 @@ class ServingObjectives:
 
 
 def load_objectives(path: str | Path) -> ServingObjectives:
-    data = yaml.safe_load(Path(path).read_text()) or {}
+    try:
+        data = yaml.safe_load(Path(path).read_text()) or {}
+    except yaml.YAMLError as exc:            # not a LoadError: smlops load would print a traceback
+        raise LoadError(f"{path}: not valid YAML: {exc}") from exc
     if not isinstance(data, dict):
         raise LoadError(f"{path}: expected a mapping of serving objectives")
     unknown = sorted(str(k) for k in set(data) - {f.name for f in fields(ServingObjectives)})

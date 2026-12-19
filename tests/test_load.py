@@ -159,5 +159,12 @@ class ObjectivesTests(unittest.TestCase):
                 run("http://127.0.0.1:9/never-reached", "k", requests_total=1, concurrency=1, rate=rate)
 
 
+    def test_a_file_that_is_not_yaml_is_a_load_error(self):
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "s.yaml").write_text("p95_ms: [250\n")
+            with self.assertRaisesRegex(LoadError, "s.yaml: "):
+                load_objectives(Path(d, "s.yaml"))
+
+
 if __name__ == "__main__":
     unittest.main()

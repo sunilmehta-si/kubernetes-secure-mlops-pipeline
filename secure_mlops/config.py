@@ -64,8 +64,11 @@ def _top_level_keys(text: str) -> list:
 
 
 def parse(text: str, source: str = "config") -> TrainConfig:
-    data = yaml.safe_load(text) or {}
-    keys = _top_level_keys(text) if isinstance(data, dict) else []
+    try:
+        data = yaml.safe_load(text) or {}
+        keys = _top_level_keys(text) if isinstance(data, dict) else []
+    except yaml.YAMLError as exc:            # not a ValueError: smlops train would print a traceback
+        raise ConfigError(f"{source}: not valid YAML: {exc}") from exc
     repeated = sorted({str(k) for k in keys if keys.count(k) > 1})
     if repeated:        # the last one would win silently, while a reviewer may have read the first
         raise ConfigError(f"{source}: {', '.join(repeated)} is set twice; keep one")
