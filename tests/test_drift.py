@@ -91,3 +91,11 @@ class DriftTests(unittest.TestCase):
         def drop(b):
             return {c["name"]: c for c in check(MODEL, SPLITS.train, b, DriftPolicy(), REF_ACC)["checks"]}["accuracy drop"]
         self.assertEqual(drop(padded), drop(clean))
+
+    def test_a_threshold_set_twice_is_refused(self):
+        from secure_mlops.drift import load_policy
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "drift.yaml"
+            p.write_text("psi_alert: 0.25\nmin_batch: 200\npsi_alert: 5\n")        # 5 would silence every PSI alert
+            with self.assertRaisesRegex(ValueError, "psi_alert is set twice; keep one"):
+                load_policy(p)

@@ -17,7 +17,7 @@ from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
 import pandas as pd
-import yaml
+from . import yamlfile
 
 from .train import features
 
@@ -38,10 +38,7 @@ class DriftPolicy:
 
 
 def load_policy(path: str | Path) -> DriftPolicy:
-    try:
-        data = yaml.safe_load(Path(path).read_text()) or {}
-    except yaml.YAMLError as exc:
-        raise ValueError(f"{path}: not valid YAML: {' '.join(str(exc).split())}") from exc
+    data = yamlfile.parse(Path(path).read_text(), str(path)) or {}
     if not isinstance(data, dict):
         raise ValueError(f"{path}: expected a mapping of drift settings")
     unknown = sorted(set(data) - {f.name for f in fields(DriftPolicy)})
