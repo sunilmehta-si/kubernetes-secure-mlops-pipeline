@@ -74,3 +74,8 @@ class RiskTests(unittest.TestCase):
             (Path(d) / "ticket-router.yaml").write_text(text + "out_of_scope: [\n")
             with self.assertRaisesRegex(RiskError, "not valid YAML"):
                 load("ticket-router", d)
+
+    def test_a_field_name_that_is_not_text_is_named_not_a_crash(self):
+        for extra in ({1: "x"}, {True: "x", "ownr": "y"}, {None: "x"}):
+            with self.subTest(extra=extra), self.assertRaisesRegex(RiskError, "unknown"):
+                parse({**ENTRY, **extra})

@@ -58,7 +58,7 @@ def parse(data: dict, source: str = "risk entry") -> RiskEntry:
     if not isinstance(data, dict):
         raise RiskError(f"{source}: expected a mapping")
     missing = [k for k in REQUIRED if data.get(k) in (None, "", [])]
-    unknown = sorted(set(data) - set(REQUIRED) - set(OPTIONAL))
+    unknown = sorted(str(k) for k in set(data) - set(REQUIRED) - set(OPTIONAL))     # keys can be numbers or true
     if missing or unknown:
         raise RiskError(f"{source}: " + "; ".join(filter(None, [missing and f"missing {', '.join(missing)}",
                                                                    unknown and f"unknown {', '.join(unknown)}"])))
