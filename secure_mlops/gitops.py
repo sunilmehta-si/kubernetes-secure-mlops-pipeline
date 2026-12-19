@@ -112,9 +112,14 @@ def released_images(env: str, rendered: Path = RENDERED) -> tuple[str, str]:
     path = rendered / env / "kustomization.yaml"
     if not path.is_file():
         raise ReleaseError(f"{env} has no release yet ({path.relative_to(rendered.parent.parent.parent)} is missing)")
-    notes = yaml.safe_load(path.read_text()).get("commonAnnotations", {})
-    images = notes.get("smlops.io/model-image"), notes.get("smlops.io/server-image")
-    if not all(images):
+    try:
+        doc = yaml.safe_load(path.read_text())
+    except yaml.YAMLError:
+        doc = None
+    notes = doc.get("commonAnnotations") if isinstance(doc, dict) else None
+    images = (notes.get("smlops.io/model-image"), notes.get("smlops.io/server-image")) if isinstance(notes, dict) \
+        else (None, None)
+    if not all(isinstance(image, str) and image for image in images):
         raise ReleaseError(f"{path} does not say which images it runs")
     return images
 

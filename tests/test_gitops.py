@@ -124,6 +124,20 @@ class PromotionTests(unittest.TestCase):
                 self.assertNotIn("poddisruptionbudget.yaml", [f.name for f in files])
                 self.assertEqual(stale_releases(rendered), {})
 
+    def test_a_kustomization_that_names_no_images_is_refused_with_a_reason(self):
+        # promote and stale_releases read the images from here; a hand edit that empties or breaks it must stop
+        # them with a ReleaseError (exit 2 from the CLI), not an AttributeError traceback
+        with tempfile.TemporaryDirectory() as d:
+            rendered = Path(d)
+            (rendered / "dev").mkdir()
+            for text in ("", "commonAnnotations:\n", "- a list\n", "commonAnnotations: [1]\n", "a: [unclosed\n",
+                         "commonAnnotations:\n  smlops.io/model-image: 3\n  smlops.io/server-image: 4\n"):
+                (rendered / "dev/kustomization.yaml").write_text(text)
+                with self.subTest(text=text), self.assertRaisesRegex(ReleaseError, "does not say which images it runs"):
+                    released_images("dev", rendered)
+                with self.subTest(text=text), self.assertRaisesRegex(ReleaseError, "does not say which images"):
+                    promote("dev", "staging", rendered)
+
     def test_the_order_covers_every_environment(self):
         envs = sorted(p.name for p in (Path(__file__).resolve().parents[1] / "deploy/gitops/envs").iterdir())
         self.assertEqual(sorted(ORDER), envs)
