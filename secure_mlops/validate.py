@@ -2,7 +2,7 @@
 
 Row checks come from a pandera schema; dataset checks (enough examples of every team, no team swamping the rest,
 no duplicated tickets, no personal data) are what make a training set usable, not just well-typed. Validation reports every failure
-at once, so a broken export is fixed in one pass.
+at once, row and dataset checks alike, so a broken export is fixed in one pass.
 """
 from __future__ import annotations
 
@@ -55,20 +55,27 @@ def validate(frame: pd.DataFrame) -> Report:
         for (column, check), group in cases.groupby(["column", "check"], sort=True):
             examples = ", ".join(repr(v) for v in group["failure_case"].astype(str).unique()[:3])
             report.problems.append(f"{column or 'table'}: {check} failed for {len(group)} row(s), e.g. {examples}")
-        return report                       # dataset checks assume the columns are there and typed
-    counts = frame["label"].value_counts()
-    for label in LABELS:
-        if counts.get(label, 0) < MIN_PER_LABEL:
-            report.problems.append(f"label: only {counts.get(label, 0)} '{label}' tickets (need {MIN_PER_LABEL})")
-    if len(frame) and counts.max() / len(frame) > MAX_LABEL_SHARE:
-        report.problems.append(f"label: '{counts.idxmax()}' is {counts.max() / len(frame):.0%} of tickets "
-                               f"(more than {MAX_LABEL_SHARE:.0%})")
-    rows, kinds, examples = pii_summary(frame["text"])
-    if rows:
-        found = ", ".join(f"{kind}: {n}" for kind, n in sorted(kinds.items()))
-        report.problems.append(f"text: {rows} ticket(s) contain personal data ({found}), e.g. {'; '.join(examples)}")
-    dup = frame["text"].duplicated().mean() if len(frame) else 0.0
-    if dup > MAX_DUPLICATE_TEXT_SHARE:
-        report.problems.append(f"text: {dup:.0%} of tickets duplicate another ticket's text "
-                               f"(more than {MAX_DUPLICATE_TEXT_SHARE:.0%})")
+    # Dataset checks run even when some rows failed, on every column that is there and holds text, so a broken export
+    # is fixed in one pass: a bad channel in one row must not hide personal data in another.
+    if _text_column(frame, "label"):
+        counts = frame["label"].value_counts()
+        for label in LABELS:
+            if counts.get(label, 0) < MIN_PER_LABEL:
+                report.problems.append(f"label: only {counts.get(label, 0)} '{label}' tickets (need {MIN_PER_LABEL})")
+        if len(frame) and counts.max() / len(frame) > MAX_LABEL_SHARE:
+            report.problems.append(f"label: '{counts.idxmax()}' is {counts.max() / len(frame):.0%} of tickets "
+                                   f"(more than {MAX_LABEL_SHARE:.0%})")
+    if _text_column(frame, "text"):
+        rows, kinds, examples = pii_summary(frame["text"])
+        if rows:
+            found = ", ".join(f"{kind}: {n}" for kind, n in sorted(kinds.items()))
+            report.problems.append(f"text: {rows} ticket(s) contain personal data ({found}), e.g. {'; '.join(examples)}")
+        dup = frame["text"].duplicated().mean() if len(frame) else 0.0
+        if dup > MAX_DUPLICATE_TEXT_SHARE:
+            report.problems.append(f"text: {dup:.0%} of tickets duplicate another ticket's text "
+                                   f"(more than {MAX_DUPLICATE_TEXT_SHARE:.0%})")
     return report
+
+
+def _text_column(frame: pd.DataFrame, column: str) -> bool:
+    return column in frame.columns and bool(frame[column].map(lambda v: isinstance(v, str)).all())

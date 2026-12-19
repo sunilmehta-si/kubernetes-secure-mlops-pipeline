@@ -59,3 +59,16 @@ class PersonalDataTests(unittest.TestCase):
         self.assertIn("2 ticket(s) contain personal data (email: 1, payment card: 1)", problems[0])
         self.assertNotIn("jane.doe", problems[0])
         self.assertNotIn("4111 1111", problems[0])
+
+    def test_a_bad_row_does_not_hide_personal_data_or_dataset_problems(self):
+        f = frame()
+        f.loc[0, "channel"] = "fax"
+        f.loc[3, "text"] += " email me at jane.doe@example.com"
+        lopsided = pd.concat([f[f["label"] != "security"], f[f["label"] == "security"].head(5)])
+        problems = validate(lopsided).problems
+        self.assertEqual(len(problems), 3, problems)
+        self.assertTrue(any(p.startswith("channel") for p in problems), problems)
+        self.assertTrue(any("contain personal data (email: 1)" in p for p in problems), problems)
+        self.assertTrue(any("only 5 'security' tickets" in p for p in problems), problems)
+        missing = validate(f.drop(columns=["label"])).problems              # checks that need no label still run
+        self.assertTrue(any("personal data" in p for p in missing), missing)
