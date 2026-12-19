@@ -17,8 +17,11 @@ from dataclasses import dataclass
 
 EMAIL = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
 # +country code and 7-14 more digits, the trunk 0 in brackets allowed after it (+44 (0)20 ...), or 10-11 digits
-# written as a phone number (with spaces, dots or dashes)
-PHONE = re.compile(r"(?<![\w#])(?:\+\d{1,3}[\s.-]?(?:\(0\)[\s.-]?)?\d(?:[\s.-]?\d){6,13}|\(?\d{3}\)?[\s.-]\d{3}[\s.-]\d{4})(?!\w)")
+# written as a phone number (with spaces, dots or dashes): 3-3-4 ((415)555-0134, 415.555.0134), or a national
+# number after its trunk 0 (020 7946 0958, 07700 900123), whose digit count is checked in scan
+PHONE = re.compile(r"(?<![\w#])(?:\+\d{1,3}[\s.-]?(?:\(0\)[\s.-]?)?\d(?:[\s.-]?\d){6,13}"
+                   r"|(?:\(\d{3}\)[\s.-]?|\(?\d{3}\)?[\s.-])\d{3}[\s.-]\d{4}"
+                   r"|(?P<national>0\d{1,5}(?:[\s.-]\d{2,6}){1,3}))(?!\w)")
 # A run of digit groups split by single spaces or dashes; the card number is found inside it (see _card_in)
 CARD = re.compile(r"(?<!\d)\d+(?:[ -]\d+)*(?!\d)")
 # Written in capitals or not; the mod-97 check, made on the capitalised value, keeps out words that look like one
@@ -90,13 +93,16 @@ def _mask(value: str, keep: int = 2) -> str:
 def scan(text: str) -> list[Finding]:
     found = [Finding("email", _mask(m.group(), 1)) for m in EMAIL.finditer(text)]
     ibans = [(m.start(), m.start() + len(v), v) for m in IBAN.finditer(text) if (v := _iban_in(m.group()))]
+    taken = []                                  # spans of cards and IBANs, whose digit groups are not phones
     for m in CARD.finditer(text):
         if any(start <= m.start() < end for start, end, _ in ibans):        # an IBAN's digits are not also a card
             continue
         digits = _card_in(m.group())
         if digits:
             found.append(Finding("payment card", _mask(digits)))
+            taken.append((m.start(), m.end()))
     found += [Finding("IBAN", _mask(v.upper())) for _, _, v in ibans]
+    taken += [(start, end) for start, end, _ in ibans]
     for m in NAME_CUES.finditer(text):
         name = next(g for g in (m["intro"], m["greeting"], m["signoff"]) if g)
         if name.split()[0].lower() not in NOT_A_NAME:
@@ -104,6 +110,10 @@ def scan(text: str) -> list[Finding]:
     cards = {f.masked for f in found if f.kind == "payment card"}
     for m in PHONE.finditer(text):
         digits = re.sub(r"\D", "", m.group())
+        if m["national"] and not 10 <= len(digits) <= 11:          # a date or a short reference, not a phone
+            continue
+        if any(start <= m.start() < end for start, end in taken):
+            continue
         if _mask(digits) not in cards:                          # a card number is not also a phone number
             found.append(Finding("phone", _mask(digits)))
     return found

@@ -66,3 +66,16 @@ class PiiTests(unittest.TestCase):
                              ("send it to BE68539007547034 ok", "BE************34")):
             with self.subTest(text=text):
                 self.assertEqual([(f.kind, f.masked) for f in scan(text)], [("IBAN", masked)])
+
+    def test_phone_numbers_in_national_formats(self):
+        for text, masked in (("call me on (415)555-0134 today", "41******34"),
+                             ("my number is 020 7946 0958", "02*******58"),
+                             ("text 07700 900123 after 5", "07*******23"),
+                             ("ring 098290 12345 please", "09*******45")):
+            with self.subTest(text=text):
+                self.assertEqual([(f.kind, f.masked) for f in scan(text)], [("phone", masked)])
+        for text in ("on 01 12 2026 at 10", "ref 0123 4567", "error 0 404 500"):
+            with self.subTest(text=text):
+                self.assertEqual(scan(text), [])
+        self.assertEqual([f.kind for f in scan("IBAN GB48 WEST 1234 0123 4567 89")], ["IBAN"])
+        self.assertEqual([f.kind for f in scan("amex 3782 000002 10005 ok")], ["payment card"])
