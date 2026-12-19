@@ -57,6 +57,20 @@ class ProvenanceTests(unittest.TestCase):
                 with self.subTest(message=message), self.assertRaisesRegex(ProvenanceError, message):
                     predicate(*args, env={})
 
+    def test_each_dataset_digest_is_its_sha256_and_one_without_it_is_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = bundle(d)
+            bom = json.loads((root / "mlbom.cdx.json").read_text())
+            bom["components"][0]["hashes"] = [{"alg": "MD5", "content": "f" * 32}, {"alg": "SHA-256", "content": "e" * 64}]
+            (root / "mlbom.cdx.json").write_text(json.dumps(bom))
+            train = predicate("model", COMMIT, root, env={}, now=NOW)["buildDefinition"]["resolvedDependencies"][1]
+            self.assertEqual(train["digest"], {"sha256": "e" * 64})
+            for hashes in ([], [{"alg": "MD5", "content": "f" * 32}]):
+                bom["components"][0]["hashes"] = hashes
+                (root / "mlbom.cdx.json").write_text(json.dumps(bom))
+                with self.subTest(hashes=hashes), self.assertRaisesRegex(ProvenanceError, "tickets-train has no SHA-256"):
+                    predicate("model", COMMIT, root, env={}, now=NOW)
+
 
 if __name__ == "__main__":
     unittest.main()
