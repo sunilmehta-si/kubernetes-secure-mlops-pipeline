@@ -45,6 +45,9 @@ def parse_policy(text: str, source: str = "gate policy") -> GatePolicy:
     unknown = sorted(set(data) - known)
     if unknown:
         raise ValueError(f"{source}: unknown gate key(s) {', '.join(unknown)}")
+    for key, value in data.items():                 # a quoted or empty limit would only fail after training
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError(f"{source}: {key} must be a number, got {value!r}")
     return GatePolicy(**data)
 
 

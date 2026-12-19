@@ -44,3 +44,11 @@ class GateTests(unittest.TestCase):
             p.write_text("min_acuracy: 0.9\n")
             with self.assertRaisesRegex(ValueError, "unknown gate key"):
                 load_policy(p)
+
+    def test_limits_that_are_not_numbers_are_refused_when_the_policy_is_read(self):
+        from secure_mlops.gate import parse_policy
+        for text in ('min_accuracy: "0.9"\n', "max_drop_overall: null\n", "min_recall_per_label: true\n",
+                     "min_slice_size: [30]\n"):
+            with self.subTest(policy=text), self.assertRaisesRegex(ValueError, "must be a number"):
+                parse_policy(text)
+        self.assertEqual(parse_policy("min_accuracy: 1\nmax_latency_p95_ms: 30\n").min_accuracy, 1)
