@@ -1,5 +1,7 @@
 import unittest
 
+import yaml
+
 from secure_mlops import yamlfile
 
 
@@ -26,8 +28,14 @@ class ParseTests(unittest.TestCase):
             yamlfile.parse("a: [1\n", "f.yaml", Mine)
 
     def test_it_will_not_build_python_objects(self):
+        for text in ("!!python/object/apply:os.system ['true']\n", "a: !!python/name:os.system\n"):
+            with self.subTest(text=text), self.assertRaisesRegex(ValueError, "not valid YAML"):
+                yamlfile.parse(text, "f.yaml")
+        self.assertTrue(issubclass(yamlfile._Loader, yaml.SafeLoader))
+
+    def test_more_than_one_document_is_refused(self):
         with self.assertRaisesRegex(ValueError, "not valid YAML"):
-            yamlfile.parse("!!python/object/apply:os.system ['true']\n", "f.yaml")
+            yamlfile.parse("a: 1\n---\na: 2\n", "f.yaml")
 
 
 if __name__ == "__main__":

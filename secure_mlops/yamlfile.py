@@ -38,9 +38,12 @@ _Loader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _mapping
 
 def parse(text: str, source: str, error: type[Exception] = ValueError):
     """The YAML document in text, or `error` naming source when it is not YAML or repeats a key."""
+    loader = _Loader(text)                     # SafeLoader's constructors only: no Python objects are built
     try:
-        return yaml.load(text, Loader=_Loader)
+        return loader.get_single_data()
     except RepeatedKey as exc:                 # the last one would win silently
         raise error(f"{source}: {exc.key} is set twice; keep one") from exc
     except yaml.YAMLError as exc:              # not a ValueError, so a command would print a traceback
         raise error(f"{source}: not valid YAML: {' '.join(str(exc).split())}") from exc
+    finally:
+        loader.dispose()
