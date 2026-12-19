@@ -48,6 +48,8 @@ def load_policy(path: str | Path) -> DriftPolicy:
 def psi(reference: Counter, current: Counter, floor: float = 1e-4) -> float:
     """Population stability index between two categorical distributions; empty bins get a small floor."""
     r_total, c_total = sum(reference.values()), sum(current.values())
+    if r_total <= 0 or c_total <= 0:
+        raise ValueError("PSI needs two non-empty distributions")
     total = 0.0
     for key in set(reference) | set(current):
         r = max(reference.get(key, 0) / r_total, floor)
@@ -66,6 +68,8 @@ def _level(value: float, warn: float, alert: float) -> str:
 
 def check(model, reference: pd.DataFrame, current: pd.DataFrame, policy: DriftPolicy,
           reference_accuracy: float | None = None) -> dict:
+    if len(reference) == 0:
+        raise ValueError("the reference has no tickets to compare the batch with")
     if len(current) < policy.min_batch:
         raise ValueError(f"batch has {len(current)} tickets; at least {policy.min_batch} are needed to judge drift")
     checks = []

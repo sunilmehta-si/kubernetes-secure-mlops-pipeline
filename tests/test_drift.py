@@ -58,3 +58,9 @@ class DriftTests(unittest.TestCase):
             Path(d, "d.yaml").write_text("psi_warm: 0.1\n")
             with self.assertRaisesRegex(ValueError, "unknown drift key"):
                 load_policy(Path(d, "d.yaml"))
+
+    def test_an_empty_reference_is_refused_not_divided_by(self):
+        with self.assertRaisesRegex(ValueError, "reference has no tickets"):
+            check(MODEL, SPLITS.train[:0], batch(0.0), DriftPolicy())
+        with self.assertRaisesRegex(ValueError, "empty"):
+            psi(Counter(), Counter(a=3))
