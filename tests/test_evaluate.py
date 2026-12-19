@@ -31,3 +31,30 @@ class EvaluateTests(unittest.TestCase):
         self.assertEqual(calibration_error(perfect, np.array(["a", "b"]), classes), 0.0)
         overconfident = np.array([[0.99, 0.01]] * 4)
         self.assertGreater(calibration_error(overconfident, np.array(["a", "b", "b", "b"]), classes), 0.7)
+
+
+class _Oracle:
+    """Routes every ticket to its true team: every score must come out perfect."""
+    classes_ = np.array(sorted(LABELS))
+
+    def __init__(self, frame):
+        self.truth = dict(zip(frame["text"], frame["label"]))
+
+    def predict(self, x):
+        return np.array([self.truth[t] for t in x["text"]])
+
+    def predict_proba(self, x):
+        return np.array([[1.0 if c == self.truth[t] else 0.0 for c in self.classes_] for t in x["text"]])
+
+
+class PerfectScoresTests(unittest.TestCase):
+    def test_a_slice_without_some_teams_is_not_marked_down_for_them(self):
+        rows = [{"text": f"ticket {i} about {lab}", "channel": "email", "tier": "free", "label": lab}
+                for i, lab in enumerate(LABELS * 4)]
+        rows += [{"text": f"enterprise ticket {i}", "channel": "chat", "tier": "enterprise", "label": lab}
+                 for i, lab in enumerate(["billing", "security"] * 4)]
+        frame = pd.DataFrame(rows)
+        r = evaluate(_Oracle(frame), frame, measure_latency=False)
+        self.assertEqual(r["macro_f1"], 1.0)
+        self.assertEqual(r["slices"]["tier=enterprise"]["macro_f1"], 1.0)
+        self.assertEqual(r["slices"]["channel=chat"]["macro_f1"], 1.0)

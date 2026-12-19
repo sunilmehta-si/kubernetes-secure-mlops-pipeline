@@ -50,8 +50,11 @@ def latency_ms(model, frame: pd.DataFrame, samples: int = 200) -> dict:
 
 
 def _scores(truth: pd.Series, pred: np.ndarray) -> dict:
+    """Macro F1 over the teams that occur in this set, as truth or as prediction: a team with no tickets and no
+    predictions here has no F1, and counting it as 0 would mark a slice down for teams it never held."""
+    present = [lab for lab in LABELS if lab in set(truth) or lab in set(pred)]
     return {"n": int(len(truth)), "accuracy": round(float(accuracy_score(truth, pred)), 4),
-            "macro_f1": round(float(f1_score(truth, pred, labels=list(LABELS), average="macro", zero_division=0)), 4)}
+            "macro_f1": round(float(f1_score(truth, pred, labels=present, average="macro", zero_division=0)), 4)}
 
 
 def evaluate(model, frame: pd.DataFrame, measure_latency: bool = True) -> dict:
