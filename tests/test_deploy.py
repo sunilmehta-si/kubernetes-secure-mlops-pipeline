@@ -139,7 +139,8 @@ class SignaturePolicyTests(unittest.TestCase):
         self.assertFalse(spec["evaluation"]["background"]["enabled"])
         self.assertEqual(spec["matchConditions"][0]["expression"], "request.namespace == 'serving'")
         (rule,) = spec["matchConstraints"]["resourceRules"]
-        self.assertEqual((rule["resources"], rule["operations"]), (["pods"], ["CREATE", "UPDATE"]))
+        self.assertEqual((rule["resources"], rule["operations"]),
+                         (["pods", "pods/ephemeralcontainers"], ["CREATE", "UPDATE"]))   # kubectl debug too
         self.assertEqual(spec["matchImageReferences"], [{"glob": "*"}])
         self.assertEqual(spec["validationConfigurations"], {"required": True, "verifyDigest": True, "mutateDigest": False})
         signed = spec["validations"][0]["expression"]
@@ -249,6 +250,9 @@ class DigestPolicyTests(unittest.TestCase):
         (images,) = spec["variables"]
         self.assertIn("object.spec.containers", images["expression"])
         self.assertIn("object.spec.initContainers", images["expression"])
+        self.assertIn("object.spec.ephemeralContainers", images["expression"])
+        # kubectl debug adds a container through pods/ephemeralcontainers; CEL policies match it only when listed
+        self.assertEqual(spec["matchConstraints"]["resourceRules"][0]["resources"], ["pods", "pods/ephemeralcontainers"])
         (check,) = spec["validations"]
         pattern = re.search(r"matches\('([^']+)'\)", check["expression"]).group(1)
         self.assertTrue(re.search(pattern, "kind-registry:5000/ticket-router@sha256:" + "a" * 64))

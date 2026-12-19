@@ -48,3 +48,15 @@ class DrillOutputDocTests(unittest.TestCase):
             for line in re.findall(r'echo "(PASS: [^"$]+)', text):
                 with self.subTest(script=script, check=line[:50]):
                     self.assertIn(line.split(" ${")[0].split(" $(")[0].rstrip(" .,"), documented)
+
+    def test_the_documented_admission_drill_counts_its_rejections(self):
+        import re
+        drill = (ROOT / "scripts/drill-admission.sh").read_text()
+        doc = (ROOT / "docs/serving.md").read_text()
+        rejections = (drill.count("| expect_denied ")                            # one generic PASS line, used per call
+                      + len(re.findall(r'echo "PASS: (?!\$1)[^"]*(?:rejected|refused \(401\)|could not reach)', drill)))
+        words = {4: "four", 5: "five", 6: "six", 7: "seven", 8: "eight"}
+        self.assertIn(f"The drill must see {words[rejections]}\nrejections", doc)
+        block = doc.split("The latest run, all ", 1)[1].split("```text", 1)[1].split("```", 1)[0]
+        count = {"twenty-four": 24, "twenty-five": 25, "twenty-six": 26}[doc.split("The latest run, all ", 1)[1].split()[0]]
+        self.assertEqual(block.count("PASS: "), count)

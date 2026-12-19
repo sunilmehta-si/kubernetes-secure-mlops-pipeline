@@ -26,6 +26,10 @@
   listed `tag@sha256:...`; it now fails on a pin without a digest.
 - The cluster run installs kind and cosign at the versions in `deploy/versions.env`; `cluster.yml` repeated them, so a
   bump there left the cluster on the old ones.
+- A debug container added to a serving pod (`kubectl debug`, the pods/ephemeralcontainers subresource) is checked
+  for registry, digest and signature. The CEL policies match a subresource only when it is listed, where the legacy
+  ClusterPolicy matched it under pods, so since the digest policy moved to a ValidatingPolicy an ephemeral container
+  could run any image by tag. The admission drill now adds one with the unsigned image, and it must be refused.
 - The alert relay releases its retrain cooldown and counts a failure whatever the dispatcher raised. An unreadable
   token file (a Secret not mounted yet) or a connection GitHub dropped escaped as a 500 and held the cooldown, so the
   next drift alert was suppressed for an hour and the failure was missing from `smlops_relay_retrain_requests`. An

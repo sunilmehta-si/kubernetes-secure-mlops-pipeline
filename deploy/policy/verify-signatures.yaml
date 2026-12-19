@@ -34,7 +34,8 @@ spec:
       - apiGroups: [""]
         apiVersions: [v1]
         operations: [CREATE, UPDATE]
-        resources: [pods]
+        # Debug containers arrive through this subresource, which a CEL policy covers only when it is listed.
+        resources: [pods, pods/ephemeralcontainers]
   matchConditions:
     - name: in-serving
       expression: request.namespace == 'serving'

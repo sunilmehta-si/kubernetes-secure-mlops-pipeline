@@ -117,17 +117,20 @@ itself, so switching kubectl to another cluster while a drill runs does not move
 On macOS, port 5000 is used by AirPlay Receiver; turn it off (System Settings → General → AirDrop & Handoff) or
 the registry cannot start.
 
-The [`cluster` workflow](../.github/workflows/cluster.yml) runs these steps on every push. The drill must see four
-rejections: an unsigned image, an image referenced by tag, a client outside the allowed namespaces (curl's own "no
-connection", never a kubectl error), and a request without an API key (401). Every step runs with `pipefail`: an
+The [`cluster` workflow](../.github/workflows/cluster.yml) runs these steps on every push. The drill must see six
+rejections: an unsigned image, an image signed by the pipeline's key but without provenance, a debug container with
+the unsigned image added to the running model pod (as `kubectl debug` does), an image referenced by tag, a client
+outside the allowed namespaces (curl's own "no connection", never a kubectl error), and a request without an API key
+(401). Every step runs with `pipefail`: an
 earlier version piped the drill into `tee`, which hid a failing drill behind a green run until the monitoring
-check exposed it. The latest run, all twenty-four checks:
+check exposed it. The latest run, all twenty-five checks:
 
 ```text
 Argo CD synced release release-40088520433 into serving
 ticket-router answered: ["billing","shipping"], model 1
 PASS: an unsigned image rejected by verify-model-signatures
 PASS: an image signed by the pipeline's key but without provenance rejected by verify-model-signatures
+PASS: a debug container with an unsigned image rejected by verify-model-signatures
 PASS: smlops verify-image refused the unsigned image before any release was rendered
 PASS: smlops verify-image refused the signed without provenance image before any release was rendered
 PASS: an image referenced by tag rejected by require-registry-and-digest
