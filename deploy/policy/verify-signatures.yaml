@@ -1,85 +1,92 @@
 # Gate G6, threat T7: in the serving namespace, every image must carry a cosign signature from the pipeline's key.
-# That covers the server image and the model image (KServe runs the model as a "modelcar" container), in containers,
-# init containers and ephemeral containers alike, so a model that was not built and signed by the pipeline never
-# starts. The public key is read from the ConfigMap kyverno/smlops-signing-key (key cosign.pub), created by
-# scripts/install-platform.sh; a public key is not a secret. The transparency log is not used for this local key, so
-# no public record is written. Admission fails closed: if Kyverno cannot verify, the pod is rejected.
+# That covers the server image and the model image (KServe runs the model as a "modelcar" container), so a model
+# that was not built and signed by the pipeline never starts. The public key is read from the Secret
+# kyverno/smlops-signing-key (key cosign.pub), created by scripts/install-platform.sh; the transparency log is not
+# used for this local key, so no public record is written. Admission fails closed: if Kyverno cannot verify, the
+# pod is rejected.
 # Gate G5: each image must also carry a SLSA v1 provenance attestation, signed with the same key, saying it came
 # from this repository's publish step (scripts/publish-model.sh, smlops provenance). A signature says who published
 # an image; the attestation says what it was built from, and an image signed by hand without it is rejected.
 # Model images also need their CycloneDX ML-BOM attested: what the model contains, with its datasets by fingerprint.
-# An ImageValidatingPolicy: Kyverno 1.20 refuses kyverno.io/v1 ClusterPolicies and no longer runs them, so the
-# verifyImages rule this replaces would have stopped checking anything on that release.
-# Autogen is off, as for the hardening policy: Deployments are not checked twice, and the pods they create are.
-apiVersion: policies.kyverno.io/v1
-kind: ImageValidatingPolicy
+# Still a kyverno.io/v1 ClusterPolicy, on Kyverno v1.19.2: Kyverno v1.20 runs only the CEL policy types, and its
+# ImageValidatingPolicy cannot check these attestations. Its cosign verifier accepts a signature made without a
+# transparency log when ctlog.insecureIgnoreTlog is set, but refuses every such attestation ("cosign bundle
+# verification failed"; pkg/image/verifiers/ivpol/cosign/verifier.go, v1.20.0 and main on 2026-12-19). The cluster
+# run showed it: the predictor pod was refused for its provenance. Kyverno stays on v1.19.2 until that is fixed.
+# This policy also covers debug containers: a ClusterPolicy matching Pod includes pods/ephemeralcontainers.
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
 metadata:
   name: verify-model-signatures
   annotations:
     policies.kyverno.io/title: Signed images only in serving
     policies.kyverno.io/severity: high
 spec:
-  validationActions: [Deny]
+  background: false
+  webhookTimeoutSeconds: 30
   failurePolicy: Fail
-  webhookConfiguration:
-    timeoutSeconds: 30
-  autogen:
-    podControllers:
-      controllers: []
-  evaluation:
-    background:
-      enabled: false
-  matchConstraints:
-    resourceRules:
-      - apiGroups: [""]
-        apiVersions: [v1]
-        operations: [CREATE, UPDATE]
-        # Debug containers arrive through this subresource, which a CEL policy covers only when it is listed.
-        resources: [pods, pods/ephemeralcontainers]
-  matchConditions:
-    - name: in-serving
-      expression: request.namespace == 'serving'
-  matchImageReferences:
-    - glob: "*"
-  validationConfigurations:
-    required: true
-    verifyDigest: true
-    mutateDigest: false
-  variables:
-    - name: signingKey
-      expression: resource.get("v1", "configmaps", "kyverno", "smlops-signing-key")
-  attestors:
-    - name: pipeline
-      cosign:
-        key:
-          expression: variables.signingKey.data['cosign.pub']
-        ctlog:
-          insecureIgnoreTlog: true
-          insecureIgnoreSCT: true
-  attestations:
-    - name: provenance
-      intoto:
-        type: https://slsa.dev/provenance/v1
-    - name: mlbom
-      intoto:
-        type: https://cyclonedx.org/bom
-  validations:
-    - expression: >-
-        images.all(kind, images[kind].all(image,
-          verifyImageSignatures(image, [attestors.pipeline]) > 0))
-      message: every image in serving must be signed with the pipeline's cosign key
-    - expression: >-
-        images.all(kind, images[kind].all(image,
-          verifyAttestationSignatures(image, attestations.provenance, [attestors.pipeline]) > 0 &&
-          extractPayload(image, attestations.provenance).predicate.buildDefinition.buildType ==
-            'https://github.com/sunilmehta-si/kubernetes-secure-mlops-pipeline/publish-model@v1' &&
-          size(extractPayload(image, attestations.provenance).predicate.buildDefinition.resolvedDependencies) >= 2))
-      message: >-
-        every image in serving needs a SLSA provenance attestation from this repository's publish step, signed with
-        the pipeline's key
-    - expression: >-
-        images.all(kind, images[kind].all(image,
-          !image.startsWith('kind-registry:5000/ticket-router') ||
-          (verifyAttestationSignatures(image, attestations.mlbom, [attestors.pipeline]) > 0 &&
-           extractPayload(image, attestations.mlbom).predicate.metadata.component.type == 'machine-learning-model')))
-      message: model images need their CycloneDX ML-BOM attestation, signed with the pipeline's key
+  rules:
+    - name: signed-by-the-pipeline
+      match:
+        any:
+          - resources:
+              kinds: ["Pod"]
+              namespaces: ["serving"]
+      verifyImages:
+        - imageReferences: ["*"]
+          failureAction: Enforce
+          required: true
+          verifyDigest: true
+          mutateDigest: false
+          attestors:
+            - entries:
+                - keys:
+                    secret:
+                      name: smlops-signing-key
+                      namespace: kyverno
+                    rekor:
+                      ignoreTlog: true
+                    ctlog:
+                      ignoreSCT: true
+          attestations:
+            - type: https://slsa.dev/provenance/v1
+              attestors:
+                - entries:
+                    - keys:
+                        secret:
+                          name: smlops-signing-key
+                          namespace: kyverno
+                        rekor:
+                          ignoreTlog: true
+                        ctlog:
+                          ignoreSCT: true
+              conditions:
+                - all:
+                    - key: "{{ buildDefinition.buildType }}"
+                      operator: Equals
+                      value: https://github.com/sunilmehta-si/kubernetes-secure-mlops-pipeline/publish-model@v1
+                    - key: "{{ length(buildDefinition.resolvedDependencies) }}"
+                      operator: GreaterThanOrEquals
+                      value: 2
+        - imageReferences: ["kind-registry:5000/ticket-router*"]       # the model images
+          failureAction: Enforce
+          required: true
+          verifyDigest: true
+          mutateDigest: false
+          attestations:
+            - type: https://cyclonedx.org/bom
+              attestors:
+                - entries:
+                    - keys:
+                        secret:
+                          name: smlops-signing-key
+                          namespace: kyverno
+                        rekor:
+                          ignoreTlog: true
+                        ctlog:
+                          ignoreSCT: true
+              conditions:
+                - all:
+                    - key: "{{ metadata.component.type }}"
+                      operator: Equals
+                      value: machine-learning-model

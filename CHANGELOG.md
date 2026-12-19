@@ -13,8 +13,10 @@
   from the security archive before apt is removed, as zlib1g and libzstd1 already are; the image scan failed on them.
 
 ### Changed
-- Kyverno v1.20.0 (was v1.19.2; published 12 Nov, adoptable from 26 Nov), in the cluster and as the CLI that tests the
-  policies in CI, checked by the release's SHA-256. Every policy in `deploy/policy/` is now one of the CEL types it runs.
+- Kyverno stays on v1.19.2, and the image signature policy stays a ClusterPolicy. Kyverno v1.20 runs only the CEL
+  policy types, and its ImageValidatingPolicy refuses every attestation signed without a transparency log, as this
+  pipeline signs them, while accepting such signatures (v1.20.0 and main on 19 Dec). Tried on the cluster: the model
+  pod was refused for its provenance. A test keeps Kyverno below v1.20 while the policy needs the older engine.
 - `scripts/install-platform.sh` downloads Kyverno's install.yaml and applies it only if its SHA-256 is the one in
   `deploy/versions.env` (the release's checksums.txt); it applied the URL as served. cert-manager's manifest likewise,
   against a checksum taken from the release asset, as cert-manager publishes none, and KServe's CRDs and controller
@@ -27,9 +29,9 @@
 - The cluster run installs kind and cosign at the versions in `deploy/versions.env`; `cluster.yml` repeated them, so a
   bump there left the cluster on the old ones.
 - A debug container added to a serving pod (`kubectl debug`, the pods/ephemeralcontainers subresource) is checked
-  for registry, digest and signature. The CEL policies match a subresource only when it is listed, where the legacy
-  ClusterPolicy matched it under pods, so since the digest policy moved to a ValidatingPolicy an ephemeral container
-  could run any image by tag. The admission drill now adds one with the unsigned image, and it must be refused.
+  for registry and digest again. A CEL policy matches a subresource only when it is listed, where a ClusterPolicy
+  matches it under Pod, so since the digest policy moved to a ValidatingPolicy an ephemeral container could run any
+  image by tag. The admission drill now adds one with an unsigned image, and the signature policy must refuse it.
 - The model server stops reading a body at its 256 KB limit. A body sent without a Content-Length (chunked) was read
   in full before its size was checked, so one request, with or without an API key, could fill the server's memory. A
   caller without a key is now refused before any of its body is read.
@@ -39,10 +41,6 @@
   empty token file is refused before anything is sent.
 - The alert relay refuses a body over 1 MB (413), whether its length is declared or it is sent in chunks; it read
   any body in full.
-- The image signature policy is an ImageValidatingPolicy (policies.kyverno.io/v1). It was the last kyverno.io/v1
-  ClusterPolicy: Kyverno v1.20 refuses those and no longer runs them, so on v1.20 no signature, provenance or ML-BOM
-  would have been checked in serving. The same checks are CEL validations, over containers, init containers and
-  ephemeral containers; the public key is read from the ConfigMap `kyverno/smlops-signing-key`, where it was a Secret.
 - A caller without an API key is refused (401) before its body is parsed: it used to get a 422 listing the fields
   the model endpoint expects, with the values it sent.
 - A caller's `X-Request-ID` can no longer replace a logged prediction: one client could take over another's, so the

@@ -57,12 +57,11 @@ kubectl apply --server-side -f "$kyverno"
 kubectl -n kyverno patch deployment kyverno-admission-controller --type json \
   -p '[{"op": "add", "path": "/spec/template/spec/containers/0/args/-", "value": "--allowInsecureRegistry=true"}]'
 kubectl -n kyverno rollout status deployment/kyverno-admission-controller --timeout=300s
-# The image signature policy reads the pipeline's public key from this ConfigMap (a public key is not a secret).
-kubectl -n kyverno create configmap smlops-signing-key --from-file=cosign.pub="$keys/cosign.pub" \
+kubectl -n kyverno create secret generic smlops-signing-key --from-file=cosign.pub="$keys/cosign.pub" \
   --dry-run=client -o yaml | kubectl apply -f -
 retry kubectl apply -f deploy/policy/verify-signatures.yaml -f deploy/policy/require-digests.yaml \
   -f deploy/policy/harden-serving-pods.yaml
-kubectl wait --for=jsonpath='{.status.conditionStatus.ready}'=true imagevalidatingpolicy/verify-model-signatures --timeout=120s
+kubectl wait --for=condition=Ready clusterpolicy --all --timeout=120s
 kubectl wait --for=jsonpath='{.status.conditionStatus.ready}'=true validatingpolicy/require-registry-and-digest --timeout=120s
 kubectl wait --for=jsonpath='{.status.conditionStatus.ready}'=true mutatingpolicy/harden-serving-pods --timeout=120s
 # A policy can be Ready before Kyverno has registered its webhook for Pods. Pods created in that window miss the
