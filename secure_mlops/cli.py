@@ -293,6 +293,7 @@ def _cmd_pipeline(args: argparse.Namespace) -> int:
 
 def _cmd_verify(args: argparse.Namespace) -> int:
     import mlflow
+    from mlflow.exceptions import MlflowException
 
     from . import registry
     from .safeload import UnsafeModelError
@@ -302,6 +303,11 @@ def _cmd_verify(args: argparse.Namespace) -> int:
         registry.by_alias(args.model_name, args.alias)
     if version is None:
         print(f"smlops: {args.model_name} has no alias {args.alias}", file=sys.stderr)
+        return 2
+    try:
+        mlflow.MlflowClient().get_model_version(version.name, version.version)
+    except MlflowException as exc:                    # no such version: nothing was checked, so not a failed check
+        print(f"smlops: {exc.message}", file=sys.stderr)
         return 2
     try:
         registry.load(version, args.public_key)

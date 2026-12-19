@@ -475,3 +475,23 @@ class RollbackAndRetireHintsCliTests(unittest.TestCase):
         self.assertEqual(named, {release_dir("prod").relative_to(ROOT).as_posix() + "/"})
         for path in re.findall(r"configs/models/[\w.-]+", err.getvalue()):
             self.assertTrue((ROOT / path).is_file(), path)
+
+
+class VerifyMissingVersionCliTests(unittest.TestCase):
+    def test_a_version_the_registry_does_not_have_is_an_error_not_a_failed_check(self):
+        import tempfile
+        from contextlib import redirect_stderr
+        from pathlib import Path
+
+        import mlflow
+        with tempfile.TemporaryDirectory() as d, redirect_stderr(io.StringIO()) as err:
+            key = Path(d, "signing-key.pub.pem")
+            key.write_text("")
+            try:
+                for version in ("99", "abc"):
+                    self.assertEqual(main(["verify", "--version", version, "--public-key", str(key),
+                                           "--tracking-uri", f"sqlite:///{d}/mlflow.db"]), 2)
+            finally:
+                mlflow.set_tracking_uri("")
+        self.assertIn("smlops: Model Version (name=ticket-router, version=99) not found", err.getvalue())
+        self.assertNotIn("NOT VERIFIED", err.getvalue())
