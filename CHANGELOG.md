@@ -39,6 +39,9 @@
   token file (a Secret not mounted yet) or a connection GitHub dropped escaped as a 500 and held the cooldown, so the
   next drift alert was suppressed for an hour and the failure was missing from `smlops_relay_retrain_requests`. An
   empty token file is refused before anything is sent.
+- `smlops api-keys add` adds a client to a key file that holds only comments, which it refused as having no keys,
+  and to one whose last line has no newline, which it ran into that line and broke. A client id with a trailing
+  newline is refused, by `api-keys add` and in the key file: the check used `re.match` with `$`, which allows one.
 - The alert relay refuses a body over 1 MB (413), whether its length is declared or it is sent in chunks; it read
   any body in full.
 - A caller without an API key is refused (401) before its body is parsed: it used to get a 422 listing the fields
