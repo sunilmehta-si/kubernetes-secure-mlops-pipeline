@@ -26,15 +26,22 @@ def _local_flavors(path: Path) -> dict:
     meta = path / "MLmodel"
     if not meta.is_file():
         raise UnsafeModelError(f"{path} has no MLmodel file; refusing to load it")
-    return (yaml.safe_load(meta.read_text()) or {}).get("flavors", {})
+    try:
+        data = yaml.safe_load(meta.read_text()) or {}
+    except yaml.YAMLError as exc:
+        raise UnsafeModelError(f"{meta} is not valid YAML; refusing to load it") from exc
+    if not isinstance(data, dict):
+        raise UnsafeModelError(f"{meta} is not a mapping; refusing to load it")
+    return data.get("flavors") or {}
 
 
 def _sklearn_flavor(uri: str) -> dict:
     local = Path(uri)
     flavors = _local_flavors(local) if local.is_dir() else mlflow.models.get_model_info(uri).flavors
-    if "sklearn" not in flavors:
+    flavor = flavors.get("sklearn") if isinstance(flavors, dict) else None
+    if not isinstance(flavor, dict):
         raise UnsafeModelError(f"{uri} is not a scikit-learn model; refusing to load it")
-    return flavors["sklearn"]
+    return flavor
 
 
 def model_format(uri: str) -> str:

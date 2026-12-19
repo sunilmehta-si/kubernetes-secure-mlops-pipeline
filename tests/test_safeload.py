@@ -73,3 +73,12 @@ class SafeLoadTests(unittest.TestCase):
                 self.assertEqual(sys.path, before)
             finally:
                 sys.path[:] = before
+
+    def test_a_malformed_mlmodel_file_is_refused_not_a_crash(self):
+        with tempfile.TemporaryDirectory() as d:
+            for body in ("- flavors\n", "flavors:\n", "flavors:\n  sklearn:\n", "flavors: [sklearn]\n",
+                         "flavors: {sklearn: skops\n"):
+                with self.subTest(body=body):
+                    Path(d, "MLmodel").write_text(body)
+                    with self.assertRaises(UnsafeModelError):
+                        load(d)
