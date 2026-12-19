@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from secure_mlops.config import ConfigError, TrainConfig, load
+from secure_mlops.config import ConfigError, TrainConfig, load, parse
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -27,3 +27,10 @@ class ConfigTests(unittest.TestCase):
         for bad in ({"c": 0}, {"ngram_max": 0}, {"class_weight": "heavy"}):
             with self.assertRaises(ConfigError):
                 TrainConfig(**bad)
+
+    def test_values_of_the_wrong_type_are_errors(self):
+        # min_df: 1.0 is a share of tickets to sklearn (every ticket), not a count; true is not an n-gram size
+        for text in ("min_df: 1.0", "ngram_max: true", "max_features: 20000.0", "seed: 7.5", "seed: -1",
+                     "sublinear_tf: 'no'", "sublinear_tf: 1", "c: .nan", "c: .inf", "c: true", "c: '4'"):
+            with self.subTest(text=text), self.assertRaises(ConfigError):
+                parse(text)
