@@ -38,7 +38,12 @@ class DriftPolicy:
 
 
 def load_policy(path: str | Path) -> DriftPolicy:
-    data = yaml.safe_load(Path(path).read_text()) or {}
+    try:
+        data = yaml.safe_load(Path(path).read_text()) or {}
+    except yaml.YAMLError as exc:
+        raise ValueError(f"{path}: not valid YAML: {' '.join(str(exc).split())}") from exc
+    if not isinstance(data, dict):
+        raise ValueError(f"{path}: expected a mapping of drift settings")
     unknown = sorted(set(data) - {f.name for f in fields(DriftPolicy)})
     if unknown:
         raise ValueError(f"{path}: unknown drift key(s) {', '.join(unknown)}")

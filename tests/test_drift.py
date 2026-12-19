@@ -64,3 +64,12 @@ class DriftTests(unittest.TestCase):
             check(MODEL, SPLITS.train[:0], batch(0.0), DriftPolicy())
         with self.assertRaisesRegex(ValueError, "empty"):
             psi(Counter(), Counter(a=3))
+
+    def test_a_policy_file_that_is_not_a_mapping_is_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            for body, error in (("- psi_warn: 0.1\n", "expected a mapping"), ("psi_warn\n", "expected a mapping"),
+                                ("psi_warn: 0.1\n  psi_alert: [\n", "not valid YAML")):
+                with self.subTest(body=body):
+                    Path(d, "d.yaml").write_text(body)
+                    with self.assertRaisesRegex(ValueError, f"d.yaml: {error}"):
+                        load_policy(Path(d, "d.yaml"))
