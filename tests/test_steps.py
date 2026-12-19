@@ -162,3 +162,19 @@ class StepsTests(unittest.TestCase):
         with self.assertRaisesRegex(StepError, "test split failed the data contract"):
             self.run_once()
         self.assertIsNone(registry.by_alias("router", registry.CHALLENGER))      # nothing was registered
+
+    def test_a_pickled_champion_stops_the_run_with_a_reason(self):
+        # A champion stored as a pickle is refused unopened (safeload); the run must stop with a step error, which
+        # `smlops train` reports with exit 2, not with a traceback whose exit 1 reads as a gate failure.
+        from mlflow import MlflowClient
+
+        from secure_mlops.steps import fit
+        model = fit(self.root / "data", TrainConfig(), "router")
+        experiment = mlflow.MlflowClient().create_experiment("pickled")     # not whichever one an earlier test set
+        with mlflow.start_run(experiment_id=experiment):
+            info = mlflow.sklearn.log_model(model, name="model", serialization_format="cloudpickle")
+        version = mlflow.register_model(info.model_uri, "router").version
+        MlflowClient().set_registered_model_alias("router", registry.CHAMPION, version)
+        with self.assertRaisesRegex(StepError, f"champion router v{version} cannot be loaded safely: .*cloudpickle"):
+            self.run_once()
+        self.assertEqual(registry.by_alias("router", registry.CHALLENGER), None)     # nothing was registered

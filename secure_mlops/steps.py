@@ -23,7 +23,7 @@ from .gate import GatePolicy, decide
 from .report import gate_markdown
 from .provenance import environment_info, git_info
 from .risk import RiskError, require_current
-from .safeload import SAFE_FORMAT, load as safe_load
+from .safeload import SAFE_FORMAT, UnsafeModelError, load as safe_load
 from .signing import SignatureError
 from .tracking import log_run
 from .train import train
@@ -97,6 +97,8 @@ def judge(model, data_dir: str | Path, policy: GatePolicy, model_name: str,
         champion = evaluate(registry.load(current, public_key), test_frame) if current else None
     except SignatureError as exc:
         raise StepError(f"champion {model_name} v{current.version} failed verification: {exc}") from exc
+    except UnsafeModelError as exc:
+        raise StepError(f"champion {model_name} v{current.version} cannot be loaded safely: {exc}") from exc
     decision = decide(challenger, champion, policy)
     if current:
         decision["champion_version"] = current.version
