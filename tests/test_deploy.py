@@ -24,7 +24,7 @@ class VersionTests(unittest.TestCase):
                                   "KYVERNO_VERSION", "ZOT_VERSION", "COSIGN_VERSION", "PROMETHEUS_VERSION", "ALERTMANAGER_VERSION", "ARGOCD_VERSION",
                                   "ORAS_VERSION", "HELM_VERSION", "UV_VERSION", "UV_SHA256_LINUX_X86_64",
                                   "OSV_SCANNER_VERSION", "OSV_SCANNER_SHA256_LINUX_AMD64",
-                                  "HELM_SHA256_LINUX_AMD64", "KYVERNO_CLI_SHA256_LINUX_X86_64", "KYVERNO_SHA256_INSTALL_YAML", "PROMETHEUS_SHA256_LINUX_AMD64",
+                                  "HELM_SHA256_LINUX_AMD64", "KYVERNO_CLI_SHA256_LINUX_X86_64", "KYVERNO_SHA256_INSTALL_YAML", "CERT_MANAGER_SHA256_MANIFEST", "PROMETHEUS_SHA256_LINUX_AMD64",
                                   "ALERTMANAGER_SHA256_LINUX_AMD64", "ORAS_SHA256_LINUX_AMD64",
                                   "REGISTRY",
                                   "KIND_CONTEXT"})
@@ -186,11 +186,15 @@ class SignaturePolicyTests(unittest.TestCase):
         self.assertIn("predicate.metadata.component.type == 'machine-learning-model'", check)
 
     def test_the_installer_applies_only_manifests_it_checked(self):
-        install = (ROOT / "scripts/install-platform.sh").read_text()
-        self.assertNotRegex(install, r"apply[^\n]*kyverno/releases")          # never a URL straight into the cluster
-        fetched = re.findall(r'fetch "([^"]+)" "\$([A-Z0-9_]+)"', install)
+        install = (ROOT / "scripts/install-platform.sh").read_text().replace("\\\n", " ")
+        for project in ("kyverno", "cert-manager"):                              # never a URL straight into the cluster
+            self.assertNotRegex(install, rf"apply[^\n]*{project}/releases")
+        fetched = re.findall(r'fetch "([^"]+)"\s+"\$([A-Z0-9_]+)"', install)
         self.assertIn(("https://github.com/kyverno/kyverno/releases/download/${KYVERNO_VERSION}/install.yaml",
                        "KYVERNO_SHA256_INSTALL_YAML"), fetched)
+        self.assertIn(("https://github.com/cert-manager/cert-manager/releases/download/${CERT_MANAGER_VERSION}/"
+                       "cert-manager.yaml", "CERT_MANAGER_SHA256_MANIFEST"), fetched)
+        self.assertNotIn("$(fetch", " ".join(l for l in install.splitlines() if "apply" in l))   # set -e sees a mismatch
         for _, pin in fetched:
             self.assertRegex(versions()[pin], r"^[0-9a-f]{64}$")
 

@@ -27,7 +27,10 @@ fetch() {   # URL SHA256 -> the downloaded manifest's path, only if its checksum
   echo "$file"
 }
 
-kubectl apply -f "https://github.com/cert-manager/cert-manager/releases/download/${CERT_MANAGER_VERSION}/cert-manager.yaml"
+# Each manifest is assigned before it is applied, so a checksum mismatch stops the script here (set -e).
+cert_manager="$(fetch "https://github.com/cert-manager/cert-manager/releases/download/${CERT_MANAGER_VERSION}/cert-manager.yaml" \
+  "$CERT_MANAGER_SHA256_MANIFEST")"
+kubectl apply -f "$cert_manager"
 kubectl -n cert-manager wait --for=condition=Available deployment --all --timeout=300s
 
 base="https://github.com/kserve/kserve/releases/download/${KSERVE_VERSION}"
