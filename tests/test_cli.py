@@ -580,3 +580,29 @@ class AlertRelayCooldownCliTests(unittest.TestCase):
             with mock.patch("uvicorn.run") as run:
                 self.assertEqual(main(["alert-relay", "--api-keys", str(keys), "--dry-run", "--cooldown", "0"]), 0)
         self.assertIn("--cooldown must be a finite number of seconds, 0 or more", err.getvalue())
+
+
+class UnwritableOutputCliTests(unittest.TestCase):
+    def test_an_output_path_that_cannot_be_written_is_an_error_and_the_result_is_still_shown(self):
+        # exit 1 means "objectives missed" or "gate failed" to the callers; a traceback from writing -o must not
+        # read as one, and a load run's measurements must not be lost to it
+        import tempfile
+        from contextlib import redirect_stderr
+        from pathlib import Path
+        from unittest import mock
+
+        from secure_mlops import load, promotion
+        with tempfile.TemporaryDirectory() as d, redirect_stdout(io.StringIO()) as out, \
+                redirect_stderr(io.StringIO()) as err:
+            missing = str(Path(d, "no-such-dir", "out"))
+            key = Path(d, "key")
+            key.write_text("smk_x")
+            with mock.patch.object(load, "run", return_value={"requests": 300}), \
+                    mock.patch.object(load, "judge", return_value={"passed": True}), \
+                    mock.patch.object(load, "markdown", return_value="load report\n"):
+                self.assertEqual(main(["load", "--url", "http://127.0.0.1:9/x", "--api-key-file", str(key),
+                                       "-o", missing]), 2)
+            self.assertIn("load report", out.getvalue())
+            with mock.patch.object(promotion, "promotion_request", return_value="body\n"):
+                self.assertEqual(main(["promotion-request", "-o", missing]), 2)
+        self.assertEqual(err.getvalue().count("No such file or directory"), 2)

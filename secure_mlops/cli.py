@@ -501,7 +501,11 @@ def _cmd_promotion_request(args: argparse.Namespace) -> int:
         print(f"smlops: {exc}", file=sys.stderr)
         return 1
     if args.output:
-        Path(args.output).write_text(text)
+        try:
+            Path(args.output).write_text(text)
+        except OSError as exc:
+            print(f"smlops: {exc}", file=sys.stderr)
+            return 2
     else:
         print(text, end="")
     return 0
@@ -558,9 +562,13 @@ def _cmd_load(args: argparse.Namespace) -> int:
     except (LoadError, OSError) as exc:
         print(f"smlops: {exc}", file=sys.stderr)
         return 2
+    print(markdown(report, verdict), end="")          # first: a run's measurements are never lost to -o
     if args.output:
-        Path(args.output).write_text(json.dumps({**report, "verdict": verdict}, indent=2) + "\n")
-    print(markdown(report, verdict), end="")
+        try:
+            Path(args.output).write_text(json.dumps({**report, "verdict": verdict}, indent=2) + "\n")
+        except OSError as exc:
+            print(f"smlops: {exc}", file=sys.stderr)
+            return 2
     return 0 if verdict["passed"] else 1
 
 
