@@ -99,3 +99,12 @@ class DriftTests(unittest.TestCase):
             p.write_text("psi_alert: 0.25\nmin_batch: 200\npsi_alert: 5\n")        # 5 would silence every PSI alert
             with self.assertRaisesRegex(ValueError, "psi_alert is set twice; keep one"):
                 load_policy(p)
+
+    def test_a_policy_key_that_is_not_text_is_named_not_a_crash(self):
+        from secure_mlops.drift import load_policy
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "drift.yaml"
+            for text in ("1: 0.2\n", "true: 0.2\npsi_alrt: 0.3\n"):
+                p.write_text(text)
+                with self.subTest(policy=text), self.assertRaisesRegex(ValueError, "unknown drift key"):
+                    load_policy(p)

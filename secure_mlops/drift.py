@@ -41,7 +41,7 @@ def load_policy(path: str | Path) -> DriftPolicy:
     data = yamlfile.parse(Path(path).read_text(), str(path)) or {}
     if not isinstance(data, dict):
         raise ValueError(f"{path}: expected a mapping of drift settings")
-    unknown = sorted(set(data) - {f.name for f in fields(DriftPolicy)})
+    unknown = sorted(str(k) for k in set(data) - {f.name for f in fields(DriftPolicy)})     # keys can be numbers or true
     if unknown:
         raise ValueError(f"{path}: unknown drift key(s) {', '.join(unknown)}")
     for key, value in data.items():
