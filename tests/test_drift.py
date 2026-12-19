@@ -84,3 +84,10 @@ class DriftTests(unittest.TestCase):
                         load_policy(Path(d, "d.yaml"))
             Path(d, "d.yaml").write_text("psi_warn: 0\nmin_batch: 50\n")
             self.assertEqual(load_policy(Path(d, "d.yaml")), DriftPolicy(psi_warn=0, min_batch=50))
+
+    def test_a_label_with_surrounding_spaces_is_the_same_team(self):
+        clean = batch(0.0)
+        padded = clean.assign(label=" " + clean["label"] + " ")         # "billing, " exported with a space
+        def drop(b):
+            return {c["name"]: c for c in check(MODEL, SPLITS.train, b, DriftPolicy(), REF_ACC)["checks"]}["accuracy drop"]
+        self.assertEqual(drop(padded), drop(clean))

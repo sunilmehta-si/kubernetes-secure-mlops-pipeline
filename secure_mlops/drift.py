@@ -97,11 +97,13 @@ def check(model, reference: pd.DataFrame, current: pd.DataFrame, policy: DriftPo
     rate = sum(w not in vocab for w in words) / max(1, len(words))
     checks.append({"name": "new word rate", "value": round(rate, 4),
                    "level": _level(rate, policy.new_word_rate_warn, policy.new_word_rate_alert)})
-    labelled = current[current["label"].fillna("").astype(str).str.strip() != ""] if "label" in current else current[:0]
+    labels = current["label"].fillna("").astype(str).str.strip() if "label" in current else pd.Series("", current.index)
+    labelled = current[labels != ""]
     # Agents re-route only some tickets: accuracy is measured on the labelled ones, and only once there are as many
-    # as a batch needs, since a blank label is not a wrong prediction and a few labels are not a measurement.
+    # as a batch needs, since a blank label is not a wrong prediction and a few labels are not a measurement. The
+    # label is compared without surrounding spaces, as it is judged blank without them.
     if reference_accuracy is not None and len(labelled) >= policy.min_batch:
-        accuracy = float((model.predict(features(labelled)) == labelled["label"]).mean())
+        accuracy = float((model.predict(features(labelled)) == labels[labels != ""].to_numpy()).mean())
         drop = reference_accuracy - accuracy
         checks.append({"name": "accuracy drop", "value": round(drop, 4),
                        "level": "alert" if drop > policy.max_accuracy_drop else "ok"})
