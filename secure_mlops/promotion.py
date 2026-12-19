@@ -21,15 +21,31 @@ class PromotionError(ValueError):
     pass
 
 
+def _read(run: Path, name: str, keys: tuple[str, ...], numbers: tuple[str, ...] = ()) -> dict:
+    """One of the run's JSON files, with the keys the request is built from; anything else is refused by name."""
+    path = run / name
+    try:
+        data = json.loads(path.read_text())
+    except FileNotFoundError as exc:
+        raise PromotionError(f"{run} is not a finished training run: missing {name}") from exc
+    except ValueError as exc:
+        raise PromotionError(f"{path} is not valid JSON ({exc})") from exc
+    if not isinstance(data, dict) or any(k not in data for k in keys) or \
+            any(isinstance(data[k], bool) or not isinstance(data[k], (int, float)) for k in numbers):
+        raise PromotionError(f"{path} is not what a training run writes: it needs {', '.join(keys)}")
+    return data
+
+
 def promotion_request(run_dir: str | Path) -> str:
     run = Path(run_dir)
+    release = _read(run, "release.json", ("name", "version", "run_id"))
+    decision = _read(run, "gate.json", ("passed", "failed", "checks"))
+    metrics = ("accuracy", "macro_f1", "calibration_error")
+    evaluation = _read(run, "evaluation.json", metrics, numbers=metrics)
     try:
-        release = json.loads((run / "release.json").read_text())
-        decision = json.loads((run / "gate.json").read_text())
-        evaluation = json.loads((run / "evaluation.json").read_text())
         card = (run / "model_card.md").read_text()
     except FileNotFoundError as exc:
-        raise PromotionError(f"{run} is not a finished training run: missing {Path(exc.filename).name}") from exc
+        raise PromotionError(f"{run} is not a finished training run: missing model_card.md") from exc
     name, version = release["name"], release["version"]
     if not decision["passed"]:
         raise PromotionError(f"{name} v{version} failed the evaluation gate ({', '.join(decision['failed'])}); "

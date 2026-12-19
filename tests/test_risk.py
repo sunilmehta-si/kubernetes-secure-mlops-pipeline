@@ -41,3 +41,41 @@ class RiskTests(unittest.TestCase):
                        {"retired": "soon", "retired_reason": "why"}):
             with self.subTest(change=change), self.assertRaisesRegex(RiskError, "retired"):
                 parse({**ENTRY, **change})
+
+    def test_a_date_with_a_time_of_day_is_refused_not_a_crash_later(self):
+        entry = yaml.safe_load(yaml.safe_dump(ENTRY).replace("review_by: 2027-04-18", "review_by: 2027-04-18 12:00:00"))
+        self.assertIsInstance(entry["review_by"], dt.datetime)                 # what YAML makes of it
+        with self.assertRaisesRegex(RiskError, "must be dates"):
+            parse(entry)
+        with self.assertRaisesRegex(RiskError, "retired must be a date"):
+            parse({**ENTRY, "retired": dt.datetime(2026, 11, 1, 9, 0), "retired_reason": "replaced"})
+
+    def test_out_of_scope_must_be_a_list_of_uses_not_one_string(self):
+        with self.assertRaisesRegex(RiskError, "out_of_scope must be a list"):
+            parse({**ENTRY, "out_of_scope": "Deciding refunds"})
+        with self.assertRaisesRegex(RiskError, "out_of_scope must be a list"):
+            parse({**ENTRY, "out_of_scope": ["Deciding refunds", {"use": "x"}]})
+        self.assertEqual(parse(ENTRY).out_of_scope, tuple(ENTRY["out_of_scope"]))
+
+    def test_human_in_the_loop_must_be_true_or_false_not_a_word(self):
+        for value in ("no", "false", "yes", 1):
+            with self.subTest(value=value), self.assertRaisesRegex(RiskError, "human_in_the_loop must be true or false"):
+                parse({**ENTRY, "human_in_the_loop": value})
+        self.assertFalse(parse({**ENTRY, "human_in_the_loop": False}).human_in_the_loop)
+
+    def test_an_entry_that_sets_a_field_twice_or_is_not_yaml_is_refused(self):
+        text = (ROOT / "configs/models/ticket-router.yaml").read_text()
+        with tempfile.TemporaryDirectory() as d:
+            # a reviewer reads risk_tier: high and the gate acts on the later risk_tier: minimal
+            (Path(d) / "ticket-router.yaml").write_text(text.replace("risk_tier: minimal", "risk_tier: high") +
+                                                       "risk_tier: minimal\n")
+            with self.assertRaisesRegex(RiskError, "risk_tier is set twice; keep one"):
+                load("ticket-router", d)
+            (Path(d) / "ticket-router.yaml").write_text(text + "out_of_scope: [\n")
+            with self.assertRaisesRegex(RiskError, "not valid YAML"):
+                load("ticket-router", d)
+
+    def test_a_field_name_that_is_not_text_is_named_not_a_crash(self):
+        for extra in ({1: "x"}, {True: "x", "ownr": "y"}, {None: "x"}):
+            with self.subTest(extra=extra), self.assertRaisesRegex(RiskError, "unknown"):
+                parse({**ENTRY, **extra})

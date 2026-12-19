@@ -1,0 +1,39 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from secure_mlops.promotion import PromotionError, promotion_request
+
+RELEASE = {"name": "ticket-router", "version": "4", "run_id": "abc123", "promoted": True}
+GATE = {"passed": True, "failed": [], "champion_version": "3",
+        "checks": [{"name": "drop in accuracy", "value": 0.002, "limit": 0.01, "passed": True, "kind": "regression"}]}
+EVALUATION = {"accuracy": 0.94, "macro_f1": 0.93, "calibration_error": 0.04}
+
+
+def run_dir(d: str, **files) -> Path:
+    root = Path(d)
+    contents = {"release.json": RELEASE, "gate.json": GATE, "evaluation.json": EVALUATION}
+    for name, data in contents.items():
+        (root / name).write_text(files.get(name.replace(".", "_"), json.dumps(data)))
+    (root / "model_card.md").write_text("# Model card: ticket-router v4\n")
+    return root
+
+
+class PromotionRequestTests(unittest.TestCase):
+    def test_a_finished_passing_run_gets_a_request(self):
+        with tempfile.TemporaryDirectory() as d:
+            body = promotion_request(run_dir(d))
+        self.assertIn("# Promote ticket-router v4 to production", body)
+        self.assertIn("Replaces: champion v3", body)
+
+    def test_a_truncated_or_incomplete_run_file_is_refused_not_a_crash(self):
+        cases = [("gate.json", ""), ("release.json", '{"name": "ticket-router"'), ("evaluation.json", "[]"),
+                 ("gate.json", json.dumps({"failed": []})), ("evaluation.json", json.dumps({"accuracy": None}))]
+        for name, text in cases:
+            with self.subTest(file=name, text=text), tempfile.TemporaryDirectory() as d:
+                with self.assertRaisesRegex(PromotionError, f"{name} is not"):
+                    promotion_request(run_dir(d, **{name.replace(".", "_"): text}))
+
+if __name__ == "__main__":
+    unittest.main()

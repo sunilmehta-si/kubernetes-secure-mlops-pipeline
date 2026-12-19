@@ -175,7 +175,7 @@ def _cmd_data(args: argparse.Namespace) -> int:
         from .retrain import combine
         try:
             manifest = combine(args.base, args.recent, args.output)
-        except (OSError, KeyError) as exc:
+        except (OSError, KeyError, ValueError) as exc:     # ValueError: an empty or non-UTF-8 split file
             print(f"smlops: {exc}", file=sys.stderr)
             return 2
         except StepError as exc:
@@ -201,8 +201,11 @@ def _cmd_data(args: argparse.Namespace) -> int:
         return 0
     try:
         frame = pd.read_csv(args.csv, dtype=str, keep_default_na=False)
-    except (OSError, pd.errors.ParserError) as exc:
+    except OSError as exc:
         print(f"smlops: {exc}", file=sys.stderr)
+        return 2
+    except ValueError as exc:            # pandas' ParserError and EmptyDataError, and text that is not UTF-8
+        print(f"smlops: cannot read {args.csv} as a tickets CSV: {exc}", file=sys.stderr)
         return 2
     report = validate(frame)
     if report.ok:
@@ -258,14 +261,15 @@ def _run_local(args: argparse.Namespace) -> int:
         print(f"smlops: {exc}", file=sys.stderr)
         return 2
     uri = _absolute_sqlite(args.tracking_uri)
+    mlflow.set_tracking_uri(uri)
+    before = registry.by_alias(args.model_name, registry.CHALLENGER)     # the last run's model, if any
     local.init(runner=local.SubprocessRunner(use_venv=False), pipeline_root=str(Path(args.output).resolve()),
                raise_on_error=False)
     task = training_pipeline(n=args.n, seed=args.seed, drift=args.drift, train_config=train_config,
                              gate_policy=gate_policy, model_name=args.model_name, tracking_uri=uri)
-    mlflow.set_tracking_uri(uri)
     champion = registry.by_alias(args.model_name, registry.CHAMPION)
     newest = registry.by_alias(args.model_name, registry.CHALLENGER)
-    if newest is None:
+    if newest is None or newest == before:       # a failed step registers nothing; the aliases are the last run's
         print("smlops: the pipeline failed before publishing a model; see the step logs above", file=sys.stderr)
         return 2
     promoted = champion is not None and champion.version == newest.version
@@ -290,6 +294,7 @@ def _cmd_pipeline(args: argparse.Namespace) -> int:
 
 def _cmd_verify(args: argparse.Namespace) -> int:
     import mlflow
+    from mlflow.exceptions import MlflowException
 
     from . import registry
     from .safeload import UnsafeModelError
@@ -299,6 +304,11 @@ def _cmd_verify(args: argparse.Namespace) -> int:
         registry.by_alias(args.model_name, args.alias)
     if version is None:
         print(f"smlops: {args.model_name} has no alias {args.alias}", file=sys.stderr)
+        return 2
+    try:
+        mlflow.MlflowClient().get_model_version(version.name, version.version)
+    except MlflowException as exc:                    # no such version: nothing was checked, so not a failed check
+        print(f"smlops: {exc.message}", file=sys.stderr)
         return 2
     try:
         registry.load(version, args.public_key)
@@ -320,7 +330,7 @@ def _cmd_rollback(args: argparse.Namespace) -> int:
         print(f"smlops: {exc}", file=sys.stderr)
         return 1
     print(f"smlops: {args.model_name} champion is v{version.version} again. The registry follows at once; "
-          f"production follows its release: revert the commit that last changed deploy/gitops/production/",
+          f"production follows its release: revert the commit that last changed deploy/gitops/rendered/prod/",
           file=sys.stderr)
     return 0
 
@@ -339,7 +349,7 @@ def _cmd_retire(args: argparse.Namespace) -> int:
     print(f"smlops: {args.model_name} retired in the registry"
           f" (removed {', '.join(removed) if removed else 'no aliases, none were set'}). To finish, in one pull request:\n"
           f"  1. set retired and retired_reason in configs/models/{args.model_name}.yaml, so nothing trains it again\n"
-          f"  2. delete the manifests in deploy/gitops/production/; Argo CD then removes the endpoint\n"
+          f"  2. delete the release in deploy/gitops/rendered/prod/; Argo CD then removes the endpoint\n"
           f"  Its versions, signatures and records stay in the registry for audit.", file=sys.stderr)
     return 0
 
@@ -396,20 +406,22 @@ def _cmd_serve(args: argparse.Namespace) -> int:
     import uvicorn
 
     from .serve.app import create_app
+    import math
+
+    from .serve.ratelimit import TicketLimiter
+    if not all(math.isfinite(v) and v > 0 for v in (args.tickets_per_minute, args.burst)):
+        print("smlops: --tickets-per-minute and --burst must be finite numbers above 0", file=sys.stderr)
+        return 2                        # float() takes nan and inf, and either one switches the budget off
+    limiter = TicketLimiter(per_minute=args.tickets_per_minute, burst=args.burst)
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     print(f"smlops: serving {served.name} v{served.version} ({served.digest}) on {args.host}:{args.port}", file=sys.stderr)
-    from .serve.ratelimit import TicketLimiter
-    try:
-        limiter = TicketLimiter(per_minute=args.tickets_per_minute, burst=args.burst)
-    except ValueError as exc:
-        print(f"smlops: {exc}", file=sys.stderr)
-        return 2
     uvicorn.run(create_app(served, api_keys, limiter), host=args.host, port=args.port, log_level="warning", server_header=False)
     return 0
 
 
 def _cmd_alert_relay(args: argparse.Namespace) -> int:
     import logging
+    import math
 
     from .relay import create_relay, github_dispatcher, log_dispatcher
     from .serve.auth import KeyFileError, load as load_keys
@@ -419,8 +431,8 @@ def _cmd_alert_relay(args: argparse.Namespace) -> int:
     if not args.dry_run and not (args.repo and args.github_token_file):
         print("smlops: --repo and --github-token-file go together", file=sys.stderr)
         return 2
-    if args.cooldown < 0:
-        print("smlops: --cooldown cannot be negative", file=sys.stderr)
+    if not (math.isfinite(args.cooldown) and args.cooldown >= 0):     # float() takes nan and inf
+        print("smlops: --cooldown must be a finite number of seconds, 0 or more", file=sys.stderr)
         return 2
     try:
         api_keys = load_keys(args.api_keys)            # refuses a file without keys
@@ -489,7 +501,11 @@ def _cmd_promotion_request(args: argparse.Namespace) -> int:
         print(f"smlops: {exc}", file=sys.stderr)
         return 1
     if args.output:
-        Path(args.output).write_text(text)
+        try:
+            Path(args.output).write_text(text)
+        except OSError as exc:
+            print(f"smlops: {exc}", file=sys.stderr)
+            return 2
     else:
         print(text, end="")
     return 0
@@ -546,9 +562,13 @@ def _cmd_load(args: argparse.Namespace) -> int:
     except (LoadError, OSError) as exc:
         print(f"smlops: {exc}", file=sys.stderr)
         return 2
+    print(markdown(report, verdict), end="")          # first: a run's measurements are never lost to -o
     if args.output:
-        Path(args.output).write_text(json.dumps({**report, "verdict": verdict}, indent=2) + "\n")
-    print(markdown(report, verdict), end="")
+        try:
+            Path(args.output).write_text(json.dumps({**report, "verdict": verdict}, indent=2) + "\n")
+        except OSError as exc:
+            print(f"smlops: {exc}", file=sys.stderr)
+            return 2
     return 0 if verdict["passed"] else 1
 
 

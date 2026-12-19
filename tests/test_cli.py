@@ -230,6 +230,13 @@ class RetrainCheckCliTests(unittest.TestCase):
         self.assertEqual(self.run_check('["alerts"]')[0], 2)
         self.assertEqual(self.run_check('{"alerts": ["x"]}')[0], 2)
 
+    def test_alerts_that_are_not_a_list_are_garbage_not_a_traceback(self):
+        for payload in ('{"alerts": null}', '{"alerts": 3}'):
+            with self.subTest(payload=payload):
+                code, out, err = self.run_check(payload)
+                self.assertEqual((code, out), (2, ""))
+                self.assertIn("not an Alertmanager payload: alerts must be a list", err)
+
 
 class RenderReleaseCliTests(unittest.TestCase):
     def test_writes_manifests_or_refuses_a_tag(self):
@@ -433,3 +440,169 @@ class LoadCliTests(unittest.TestCase):
                 self.assertEqual(main(["load", "--url", "http://127.0.0.1:9/x"]), 2)
         self.assertIn("no API key", err.getvalue())
         self.assertIn("unknown serving objective", err.getvalue())
+
+
+class DataValidateUnreadableCliTests(unittest.TestCase):
+    def test_an_empty_or_non_utf8_csv_is_refused_with_a_message(self):
+        import tempfile
+        from contextlib import redirect_stderr
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as d, redirect_stderr(io.StringIO()) as err:
+            empty, binary = Path(d, "empty.csv"), Path(d, "export.csv")
+            empty.write_text("")
+            binary.write_bytes("ticket_id,text\nT1,caf\xe9 au lait\n".encode("latin-1"))
+            self.assertEqual(main(["data", "validate", str(empty)]), 2)
+            self.assertEqual(main(["data", "validate", str(binary)]), 2)
+        self.assertIn("No columns to parse", err.getvalue())
+        self.assertIn("utf-8", err.getvalue())
+
+
+class RollbackAndRetireHintsCliTests(unittest.TestCase):
+    def test_the_next_steps_name_the_directory_prod_is_released_from(self):
+        import re
+        from contextlib import redirect_stderr
+        from unittest import mock
+
+        from secure_mlops import registry
+        from secure_mlops.gitops import ROOT, release_dir
+        with redirect_stderr(io.StringIO()) as err, \
+                mock.patch.object(registry, "rollback", return_value=registry.Version("ticket-router", "1")), \
+                mock.patch.object(registry, "retire", return_value=["champion"]):
+            self.assertEqual(main(["rollback", "--tracking-uri", "sqlite:///:memory:"]), 0)
+            self.assertEqual(main(["retire", "--reason", "replaced", "--by", "@owner",
+                                   "--tracking-uri", "sqlite:///:memory:"]), 0)
+        named = set(re.findall(r"deploy/gitops/[\w/-]+", err.getvalue()))
+        self.assertEqual(named, {release_dir("prod").relative_to(ROOT).as_posix() + "/"})
+        for path in re.findall(r"configs/models/[\w.-]+", err.getvalue()):
+            self.assertTrue((ROOT / path).is_file(), path)
+
+
+class VerifyMissingVersionCliTests(unittest.TestCase):
+    def test_a_version_the_registry_does_not_have_is_an_error_not_a_failed_check(self):
+        import tempfile
+        from contextlib import redirect_stderr
+        from pathlib import Path
+
+        import mlflow
+        with tempfile.TemporaryDirectory() as d, redirect_stderr(io.StringIO()) as err:
+            key = Path(d, "signing-key.pub.pem")
+            key.write_text("")
+            try:
+                for version in ("99", "abc"):
+                    self.assertEqual(main(["verify", "--version", version, "--public-key", str(key),
+                                           "--tracking-uri", f"sqlite:///{d}/mlflow.db"]), 2)
+            finally:
+                mlflow.set_tracking_uri("")
+        self.assertIn("smlops: Model Version (name=ticket-router, version=99) not found", err.getvalue())
+        self.assertNotIn("NOT VERIFIED", err.getvalue())
+
+
+class DataCombineUnreadableCliTests(unittest.TestCase):
+    def test_an_empty_recent_split_is_refused_with_a_message(self):
+        import shutil
+        import tempfile
+        from contextlib import redirect_stderr
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as d, redirect_stderr(io.StringIO()) as err:
+            base, recent = Path(d, "base"), Path(d, "recent")
+            self.assertEqual(main(["data", "generate", "--n", "1000", "-o", str(base)]), 0)
+            shutil.copytree(base, recent)
+            Path(recent, "test.csv").write_text("")              # an export that wrote nothing
+            self.assertEqual(main(["data", "combine", "--base", str(base), "--recent", str(recent),
+                                   "-o", str(Path(d, "c"))]), 2)
+        self.assertIn("No columns to parse", err.getvalue())
+
+
+class RunLocalCliTests(unittest.TestCase):
+    def test_a_failed_run_is_not_reported_with_the_previous_runs_model(self):
+        # raise_on_error=False: a failed step leaves the aliases as the last successful run set them, and that
+        # run's champion must not be announced as this run's result.
+        import tempfile
+        from contextlib import redirect_stderr
+        from unittest import mock
+
+        import mlflow
+
+        from secure_mlops import pipeline, registry
+        earlier = registry.Version("ticket-router", "3")            # the last run's model, champion and challenger
+        with tempfile.TemporaryDirectory() as d, redirect_stderr(io.StringIO()) as err, \
+                mock.patch("kfp.local.init"), mock.patch.object(pipeline, "training_pipeline") as run, \
+                mock.patch.object(registry, "by_alias", return_value=earlier):
+            try:
+                code = main(["pipeline", "run-local", "--tracking-uri", f"sqlite:///{d}/mlflow.db", "-o", d])
+            finally:
+                mlflow.set_tracking_uri("")
+        run.assert_called_once()
+        self.assertEqual(code, 2)
+        self.assertIn("the pipeline failed before publishing a model", err.getvalue())
+        self.assertNotIn("is the new champion", err.getvalue())
+
+
+class ServeBudgetCliTests(unittest.TestCase):
+    def test_a_ticket_budget_that_is_not_a_finite_number_is_refused(self):
+        # float() takes "nan" and "inf": a NaN rate let every batch through and an infinite burst lifted the cap,
+        # so a client's ticket budget (threat T9) silently disappeared.
+        import tempfile
+        from contextlib import redirect_stderr
+        from pathlib import Path
+        from unittest import mock
+
+        from secure_mlops.serve.auth import add_client
+        from tests.test_serve_bundle import make_bundle
+        with tempfile.TemporaryDirectory() as d, redirect_stderr(io.StringIO()) as err:
+            _, public = make_bundle(Path(d, "b"), Path(d, "keys"))
+            add_client(Path(d, "api-keys.txt"), "support")
+            common = ["serve", "--bundle", f"{d}/b", "--public-key", str(public), "--api-keys", f"{d}/api-keys.txt"]
+            for flag, value in (("--tickets-per-minute", "nan"), ("--tickets-per-minute", "inf"),
+                                ("--burst", "nan"), ("--burst", "inf")):
+                with self.subTest(flag=flag, value=value), mock.patch("uvicorn.run") as run:
+                    self.assertEqual(main([*common, flag, value]), 2)
+                    run.assert_not_called()
+        self.assertIn("--tickets-per-minute and --burst must be finite numbers above 0", err.getvalue())
+
+
+class AlertRelayCooldownCliTests(unittest.TestCase):
+    def test_a_cooldown_that_is_not_a_finite_number_is_refused(self):
+        # a NaN cooldown compares false, so every repeat of a firing alert would start a retraining run; an
+        # infinite one would let the first dispatch be the last until the relay restarts
+        import tempfile
+        from contextlib import redirect_stderr
+        from pathlib import Path
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as d, redirect_stderr(io.StringIO()) as err:
+            keys = Path(d, "keys.txt")
+            with redirect_stdout(io.StringIO()):
+                main(["api-keys", "add", "--client", "alertmanager", "--file", str(keys)])
+            for value in ("nan", "inf", "-1"):
+                with self.subTest(cooldown=value), mock.patch("uvicorn.run") as run:
+                    self.assertEqual(main(["alert-relay", "--api-keys", str(keys), "--dry-run", "--cooldown", value]), 2)
+                    run.assert_not_called()
+            with mock.patch("uvicorn.run") as run:
+                self.assertEqual(main(["alert-relay", "--api-keys", str(keys), "--dry-run", "--cooldown", "0"]), 0)
+        self.assertIn("--cooldown must be a finite number of seconds, 0 or more", err.getvalue())
+
+
+class UnwritableOutputCliTests(unittest.TestCase):
+    def test_an_output_path_that_cannot_be_written_is_an_error_and_the_result_is_still_shown(self):
+        # exit 1 means "objectives missed" or "gate failed" to the callers; a traceback from writing -o must not
+        # read as one, and a load run's measurements must not be lost to it
+        import tempfile
+        from contextlib import redirect_stderr
+        from pathlib import Path
+        from unittest import mock
+
+        from secure_mlops import load, promotion
+        with tempfile.TemporaryDirectory() as d, redirect_stdout(io.StringIO()) as out, \
+                redirect_stderr(io.StringIO()) as err:
+            missing = str(Path(d, "no-such-dir", "out"))
+            key = Path(d, "key")
+            key.write_text("smk_x")
+            with mock.patch.object(load, "run", return_value={"requests": 300}), \
+                    mock.patch.object(load, "judge", return_value={"passed": True}), \
+                    mock.patch.object(load, "markdown", return_value="load report\n"):
+                self.assertEqual(main(["load", "--url", "http://127.0.0.1:9/x", "--api-key-file", str(key),
+                                       "-o", missing]), 2)
+            self.assertIn("load report", out.getvalue())
+            with mock.patch.object(promotion, "promotion_request", return_value="body\n"):
+                self.assertEqual(main(["promotion-request", "-o", missing]), 2)
+        self.assertEqual(err.getvalue().count("No such file or directory"), 2)

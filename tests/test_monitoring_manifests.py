@@ -82,5 +82,17 @@ class MonitoringNetworkTests(unittest.TestCase):
         self.assertFalse(re.search(r"credentials:\s", config))
 
 
+class RetrainRoutingCommentTests(unittest.TestCase):
+    def test_the_routing_comment_counts_the_alerts_that_start_retraining(self):
+        import re
+        import yaml
+        root = Path(__file__).resolve().parents[1]
+        rules = [r for g in yaml.safe_load((root / "deploy/monitoring/alerts.yaml").read_text())["groups"]
+                 for r in g["rules"] if r.get("labels", {}).get("action") == "retrain"]
+        words = {2: "two", 3: "three", 4: "four"}
+        comment = (root / "deploy/monitoring/alertmanager.yml").read_text().split("route:")[0]
+        self.assertIn(f"(the {words[len(rules)]} critical drift alerts in", " ".join(comment.replace("#", " ").split()))
+
+
 if __name__ == "__main__":
     unittest.main()

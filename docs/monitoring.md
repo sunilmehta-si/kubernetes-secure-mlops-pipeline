@@ -182,10 +182,10 @@ summary.
 ## Rollback and retirement
 
 `smlops rollback` points the `champion` alias back at the previous champion in one step; production follows its
-release, so the matching step there is reverting the commit that last changed `deploy/gitops/production/`.
+release, so the matching step there is reverting the commit that last changed `deploy/gitops/rendered/prod/`.
 
 `smlops retire --reason ... --by ...` ends a model's life (gate G7): it removes the `champion`, `challenger` and
 `previous` aliases, so nothing can be packaged or promoted from it, records when, why and by whom on the
 registered model, and keeps every version, signature and record for audit. It then says what else belongs in the
 same pull request: `retired` and `retired_reason` in the model's risk entry, after which training refuses it, and
-deleting the release in `deploy/gitops/production/`, after which Argo CD removes the endpoint.
+deleting the release in `deploy/gitops/rendered/prod/`, after which Argo CD removes the endpoint.

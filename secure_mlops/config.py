@@ -7,10 +7,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
-import yaml
+from . import yamlfile
 
 
 class ConfigError(ValueError):
@@ -29,6 +30,19 @@ class TrainConfig:
     seed: int = 7
 
     def __post_init__(self):
+        # YAML gives whatever type was written: min_df: 1.0 is a float, which sklearn reads as a share of tickets
+        # (all of them), and true would pass as 1. Every value must have the type its parameter means.
+        for name in ("ngram_max", "min_df", "max_features", "max_iter", "seed"):
+            value = getattr(self, name)
+            if not isinstance(value, int) or isinstance(value, bool):
+                raise ConfigError(f"{name} must be a whole number, not {value!r}")
+        if not isinstance(self.sublinear_tf, bool):
+            raise ConfigError(f"sublinear_tf must be true or false, not {self.sublinear_tf!r}")
+        if not isinstance(self.c, (int, float)) or isinstance(self.c, bool) or not math.isfinite(self.c):
+            raise ConfigError(f"c must be a finite number, not {self.c!r}")
+        object.__setattr__(self, "c", float(self.c))   # c: 4 and c: 4.0 train the same model: one hash for both
+        if self.seed < 0:
+            raise ConfigError("seed must be 0 or more")
         if self.ngram_max < 1 or self.min_df < 1 or self.max_features < 1 or self.max_iter < 1:
             raise ConfigError("ngram_max, min_df, max_features and max_iter must be at least 1")
         if self.c <= 0:
@@ -42,11 +56,11 @@ class TrainConfig:
 
 
 def parse(text: str, source: str = "config") -> TrainConfig:
-    data = yaml.safe_load(text) or {}
+    data = yamlfile.parse(text, source, ConfigError) or {}
     if not isinstance(data, dict):
         raise ConfigError(f"{source}: expected a mapping of training parameters")
     known = {f.name for f in fields(TrainConfig)}
-    unknown = sorted(set(data) - known)
+    unknown = sorted((str(k) for k in data if k not in known))     # YAML keys can be numbers, true or null
     if unknown:
         raise ConfigError(f"{source}: unknown key(s) {', '.join(unknown)}; known: {', '.join(sorted(known))}")
     try:

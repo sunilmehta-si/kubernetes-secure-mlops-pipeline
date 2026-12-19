@@ -11,7 +11,7 @@ from dataclasses import dataclass
 import os
 from pathlib import Path
 
-import yaml
+from . import yamlfile
 
 TIERS = ("minimal", "limited", "high")
 PERSONAL_DATA = ("none", "pseudonymised", "personal")
@@ -48,11 +48,17 @@ class RiskEntry:
             raise RiskError(f"{self.name}: risk review was due by {self.review_by}; review the entry before promoting")
 
 
+def _is_date(value) -> bool:
+    """A calendar day. YAML reads `2027-04-18 12:00` as a datetime, which is a date subclass that cannot be compared
+    with today's date."""
+    return isinstance(value, dt.date) and not isinstance(value, dt.datetime)
+
+
 def parse(data: dict, source: str = "risk entry") -> RiskEntry:
     if not isinstance(data, dict):
         raise RiskError(f"{source}: expected a mapping")
     missing = [k for k in REQUIRED if data.get(k) in (None, "", [])]
-    unknown = sorted(set(data) - set(REQUIRED) - set(OPTIONAL))
+    unknown = sorted(str(k) for k in set(data) - set(REQUIRED) - set(OPTIONAL))     # keys can be numbers or true
     if missing or unknown:
         raise RiskError(f"{source}: " + "; ".join(filter(None, [missing and f"missing {', '.join(missing)}",
                                                                    unknown and f"unknown {', '.join(unknown)}"])))
@@ -60,18 +66,23 @@ def parse(data: dict, source: str = "risk entry") -> RiskEntry:
         raise RiskError(f"{source}: risk_tier must be one of {', '.join(TIERS)}")
     if data["personal_data"] not in PERSONAL_DATA:
         raise RiskError(f"{source}: personal_data must be one of {', '.join(PERSONAL_DATA)}")
+    scope = data["out_of_scope"]
+    if not isinstance(scope, list) or not all(isinstance(item, str) and item.strip() for item in scope):
+        raise RiskError(f"{source}: out_of_scope must be a list of uses, one per line")
+    if not isinstance(data["human_in_the_loop"], bool):       # a quoted "no" would otherwise read as yes
+        raise RiskError(f"{source}: human_in_the_loop must be true or false")
     if data["risk_tier"] == "high" and data["human_in_the_loop"] is not True:
         raise RiskError(f"{source}: a high-risk model must keep a human in the loop")
     reviewed, review_by = data["reviewed"], data["review_by"]
-    if not isinstance(reviewed, dt.date) or not isinstance(review_by, dt.date) or review_by <= reviewed:
-        raise RiskError(f"{source}: reviewed and review_by must be dates, review_by after reviewed")
+    if not _is_date(reviewed) or not _is_date(review_by) or review_by <= reviewed:
+        raise RiskError(f"{source}: reviewed and review_by must be dates (YYYY-MM-DD), review_by after reviewed")
     retired, reason = data.get("retired"), str(data.get("retired_reason") or "").strip()
     if (retired is None) != (not reason):
         raise RiskError(f"{source}: retired and retired_reason go together")
-    if retired is not None and not isinstance(retired, dt.date):
+    if retired is not None and not _is_date(retired):
         raise RiskError(f"{source}: retired must be a date")
     return RiskEntry(data["name"], str(data["owner"]), data["intended_use"], tuple(data["out_of_scope"]),
-                     data["risk_tier"], data["affected_people"], bool(data["human_in_the_loop"]),
+                     data["risk_tier"], data["affected_people"], data["human_in_the_loop"],
                      data["personal_data"], reviewed, review_by, retired, reason)
 
 
@@ -84,7 +95,7 @@ def load(model_name: str, directory: str | Path | None = None) -> RiskEntry:
     path = Path(directory or register_dir()) / f"{model_name}.yaml"
     if not path.exists():
         raise RiskError(f"{model_name} has no risk register entry ({path}); add one before promoting")
-    entry = parse(yaml.safe_load(path.read_text()), str(path))
+    entry = parse(yamlfile.parse(path.read_text(), str(path), RiskError), str(path))
     if entry.name != model_name:
         raise RiskError(f"{path}: entry is for {entry.name}, not {model_name}")
     return entry

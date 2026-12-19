@@ -17,7 +17,7 @@ from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
 import pandas as pd
-import yaml
+from . import yamlfile
 
 from .train import features
 
@@ -38,16 +38,26 @@ class DriftPolicy:
 
 
 def load_policy(path: str | Path) -> DriftPolicy:
-    data = yaml.safe_load(Path(path).read_text()) or {}
-    unknown = sorted(set(data) - {f.name for f in fields(DriftPolicy)})
+    data = yamlfile.parse(Path(path).read_text(), str(path)) or {}
+    if not isinstance(data, dict):
+        raise ValueError(f"{path}: expected a mapping of drift settings")
+    unknown = sorted(str(k) for k in set(data) - {f.name for f in fields(DriftPolicy)})     # keys can be numbers or true
     if unknown:
         raise ValueError(f"{path}: unknown drift key(s) {', '.join(unknown)}")
+    for key, value in data.items():
+        # a threshold of "high" fails mid-check and NaN passes every comparison, so a check would never fire
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
+            raise ValueError(f"{path}: {key} must be a number of at least 0, not {value!r}")
+        if key == "min_batch" and (not isinstance(value, int) or value < 1):
+            raise ValueError(f"{path}: min_batch must be a whole number of at least 1, not {value!r}")
     return DriftPolicy(**data)
 
 
 def psi(reference: Counter, current: Counter, floor: float = 1e-4) -> float:
     """Population stability index between two categorical distributions; empty bins get a small floor."""
     r_total, c_total = sum(reference.values()), sum(current.values())
+    if r_total <= 0 or c_total <= 0:
+        raise ValueError("PSI needs two non-empty distributions")
     total = 0.0
     for key in set(reference) | set(current):
         r = max(reference.get(key, 0) / r_total, floor)
@@ -66,6 +76,8 @@ def _level(value: float, warn: float, alert: float) -> str:
 
 def check(model, reference: pd.DataFrame, current: pd.DataFrame, policy: DriftPolicy,
           reference_accuracy: float | None = None) -> dict:
+    if len(reference) == 0:
+        raise ValueError("the reference has no tickets to compare the batch with")
     if len(current) < policy.min_batch:
         raise ValueError(f"batch has {len(current)} tickets; at least {policy.min_batch} are needed to judge drift")
     checks = []
@@ -82,11 +94,13 @@ def check(model, reference: pd.DataFrame, current: pd.DataFrame, policy: DriftPo
     rate = sum(w not in vocab for w in words) / max(1, len(words))
     checks.append({"name": "new word rate", "value": round(rate, 4),
                    "level": _level(rate, policy.new_word_rate_warn, policy.new_word_rate_alert)})
-    labelled = current[current["label"].fillna("").astype(str).str.strip() != ""] if "label" in current else current[:0]
+    labels = current["label"].fillna("").astype(str).str.strip() if "label" in current else pd.Series("", current.index)
+    labelled = current[labels != ""]
     # Agents re-route only some tickets: accuracy is measured on the labelled ones, and only once there are as many
-    # as a batch needs, since a blank label is not a wrong prediction and a few labels are not a measurement.
+    # as a batch needs, since a blank label is not a wrong prediction and a few labels are not a measurement. The
+    # label is compared without surrounding spaces, as it is judged blank without them.
     if reference_accuracy is not None and len(labelled) >= policy.min_batch:
-        accuracy = float((model.predict(features(labelled)) == labelled["label"]).mean())
+        accuracy = float((model.predict(features(labelled)) == labels[labels != ""].to_numpy()).mean())
         drop = reference_accuracy - accuracy
         checks.append({"name": "accuracy drop", "value": round(drop, 4),
                        "level": "alert" if drop > policy.max_accuracy_drop else "ok"})

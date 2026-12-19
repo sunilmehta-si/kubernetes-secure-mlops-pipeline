@@ -58,3 +58,53 @@ class DriftTests(unittest.TestCase):
             Path(d, "d.yaml").write_text("psi_warm: 0.1\n")
             with self.assertRaisesRegex(ValueError, "unknown drift key"):
                 load_policy(Path(d, "d.yaml"))
+
+    def test_an_empty_reference_is_refused_not_divided_by(self):
+        with self.assertRaisesRegex(ValueError, "reference has no tickets"):
+            check(MODEL, SPLITS.train[:0], batch(0.0), DriftPolicy())
+        with self.assertRaisesRegex(ValueError, "empty"):
+            psi(Counter(), Counter(a=3))
+
+    def test_a_policy_file_that_is_not_a_mapping_is_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            for body, error in (("- psi_warn: 0.1\n", "expected a mapping"), ("psi_warn\n", "expected a mapping"),
+                                ("psi_warn: 0.1\n  psi_alert: [\n", "not valid YAML")):
+                with self.subTest(body=body):
+                    Path(d, "d.yaml").write_text(body)
+                    with self.assertRaisesRegex(ValueError, f"d.yaml: {error}"):
+                        load_policy(Path(d, "d.yaml"))
+
+    def test_thresholds_that_are_not_numbers_are_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            for body in ("psi_warn: high\n", "psi_alert: .nan\n", "max_accuracy_drop: true\n", "min_batch: 0\n",
+                         "min_batch: 12.5\n", "new_word_rate_alert: -0.1\n"):
+                with self.subTest(body=body):
+                    Path(d, "d.yaml").write_text(body)
+                    with self.assertRaisesRegex(ValueError, f"d.yaml: {body.split(':')[0]} must be"):
+                        load_policy(Path(d, "d.yaml"))
+            Path(d, "d.yaml").write_text("psi_warn: 0\nmin_batch: 50\n")
+            self.assertEqual(load_policy(Path(d, "d.yaml")), DriftPolicy(psi_warn=0, min_batch=50))
+
+    def test_a_label_with_surrounding_spaces_is_the_same_team(self):
+        clean = batch(0.0)
+        padded = clean.assign(label=" " + clean["label"] + " ")         # "billing, " exported with a space
+        def drop(b):
+            return {c["name"]: c for c in check(MODEL, SPLITS.train, b, DriftPolicy(), REF_ACC)["checks"]}["accuracy drop"]
+        self.assertEqual(drop(padded), drop(clean))
+
+    def test_a_threshold_set_twice_is_refused(self):
+        from secure_mlops.drift import load_policy
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "drift.yaml"
+            p.write_text("psi_alert: 0.25\nmin_batch: 200\npsi_alert: 5\n")        # 5 would silence every PSI alert
+            with self.assertRaisesRegex(ValueError, "psi_alert is set twice; keep one"):
+                load_policy(p)
+
+    def test_a_policy_key_that_is_not_text_is_named_not_a_crash(self):
+        from secure_mlops.drift import load_policy
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "drift.yaml"
+            for text in ("1: 0.2\n", "true: 0.2\npsi_alrt: 0.3\n"):
+                p.write_text(text)
+                with self.subTest(policy=text), self.assertRaisesRegex(ValueError, "unknown drift key"):
+                    load_policy(p)

@@ -19,7 +19,8 @@ from dataclasses import dataclass, fields
 from pathlib import Path
 
 import requests
-import yaml
+
+from . import yamlfile
 
 TICKETS = ("please refund the $40 charge from last week", "my parcel never arrived",
            "I cannot log in to my account since the update", "the app crashes when I open settings",
@@ -38,10 +39,25 @@ class ServingObjectives:
 
 
 def load_objectives(path: str | Path) -> ServingObjectives:
-    data = yaml.safe_load(Path(path).read_text()) or {}
-    unknown = sorted(set(data) - {f.name for f in fields(ServingObjectives)})
+    data = yamlfile.parse(Path(path).read_text(), str(path), LoadError) or {}
+    if not isinstance(data, dict):
+        raise LoadError(f"{path}: expected a mapping of serving objectives")
+    unknown = sorted(str(k) for k in set(data) - {f.name for f in fields(ServingObjectives)})
     if unknown:
         raise LoadError(f"{path}: unknown serving objective(s) {', '.join(unknown)}")
+
+    def number(name: str) -> bool:
+        value = data.get(name, 0.0)
+        return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+    # A wrong value would not stop the run, only make the verdict meaningless: p95_ms: .nan or "fast" fails every
+    # run (or crashes the comparison), max_error_rate: 1.5 passes every run, min_requests: 0 judges a single request.
+    if not number("p95_ms") or data.get("p95_ms", 1) <= 0:
+        raise LoadError(f"{path}: p95_ms must be a number of milliseconds above 0")
+    if not number("max_error_rate") or not 0 <= data.get("max_error_rate", 0) <= 1:
+        raise LoadError(f"{path}: max_error_rate must be a share between 0 and 1")
+    requests_needed = data.get("min_requests", 1)
+    if not isinstance(requests_needed, int) or isinstance(requests_needed, bool) or requests_needed < 1:
+        raise LoadError(f"{path}: min_requests must be a whole number of at least 1")
     return ServingObjectives(**data)
 
 
@@ -67,7 +83,7 @@ def run(url: str, api_key: str, requests_total: int, concurrency: int, tickets_p
     the measurements."""
     if requests_total < 1 or concurrency < 1 or not 1 <= tickets_per_request <= 64:
         raise LoadError("requests and concurrency must be positive, tickets per request between 1 and 64")
-    if rate is not None and rate <= 0:
+    if rate is not None and not (math.isfinite(rate) and rate > 0):
         raise LoadError("rate must be positive (requests a second), or left unset to go as fast as the workers go")
     headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
     bodies = [{"instances": [{"text": TICKETS[(i + j) % len(TICKETS)]} for j in range(tickets_per_request)]}
@@ -114,7 +130,9 @@ def judge(report: dict, objectives: ServingObjectives) -> dict:
     checks = [{"name": "p95 latency (ms)", "value": report["latency_ms"]["p95"], "limit": objectives.p95_ms,
                "passed": report["latency_ms"]["p95"] <= objectives.p95_ms},
               {"name": "error rate", "value": report["error_rate"], "limit": objectives.max_error_rate,
-               "passed": report["error_rate"] <= objectives.max_error_rate}]
+               # judged on the count: the reported rate is rounded, and 101 errors in 10,050 requests show as 0.01
+               "passed": report.get("errors", report["error_rate"] * report["requests"]) / report["requests"]
+               <= objectives.max_error_rate}]
     return {"passed": all(c["passed"] for c in checks), "checks": checks}
 
 

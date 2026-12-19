@@ -17,16 +17,20 @@ from dataclasses import dataclass
 
 EMAIL = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
 # +country code and 7-14 more digits, the trunk 0 in brackets allowed after it (+44 (0)20 ...), or 10-11 digits
-# written as a phone number (with spaces, dots or dashes)
-PHONE = re.compile(r"(?<![\w#])(?:\+\d{1,3}[\s.-]?(?:\(0\)[\s.-]?)?\d(?:[\s.-]?\d){6,13}|\(?\d{3}\)?[\s.-]\d{3}[\s.-]\d{4})(?!\w)")
-CARD = re.compile(r"(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)")
+# written as a phone number (with spaces, dots or dashes): 3-3-4 ((415)555-0134, 415.555.0134), or a national
+# number after its trunk 0 (020 7946 0958, 07700 900123), whose digit count is checked in scan
+PHONE = re.compile(r"(?<![\w#])(?:\+\d{1,3}[\s.-]?(?:\(0\)[\s.-]?)?\d(?:[\s.-]?\d){6,13}"
+                   r"|(?:\(\d{3}\)[\s.-]?|\(?\d{3}\)?[\s.-])\d{3}[\s.-]\d{4}"
+                   r"|(?P<national>0\d{1,5}(?:[\s.-]\d{2,6}){1,3}))(?!\w)")
+# A run of digit groups split by single spaces or dashes; the card number is found inside it (see _card_in)
+CARD = re.compile(r"(?<!\d)\d+(?:[ -]\d+)*(?!\d)")
 # Written in capitals or not; the mod-97 check, made on the capitalised value, keeps out words that look like one
 IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b", re.IGNORECASE)
 # A capitalised word, allowing O'Brien, Jean-Luc and particles inside a name (van, de, da, al, bin)
 _NAME = r"[A-Z][a-z]+(?:['-][A-Z]?[a-z]+)?(?:\s+(?:(?:van|von|de|da|del|di|al|bin|der|den)\s+)?[A-Z][a-z]+(?:['-][A-Z]?[a-z]+)?){0,2}"
 NAME_CUES = re.compile(
     r"(?:\b(?:[Mm]y name is|[Tt]his is|[Ii] am|[Ii]'m)\s+(?P<intro>" + _NAME + r")"
-    r"|\b(?:Dear|Hi|Hello)\s+(?:(?:Mr|Mrs|Ms|Dr)\.?\s+)?(?P<greeting>" + _NAME + r")"
+    r"|\b(?:[Dd]ear|[Hh]i|[Hh]ello)\s+(?:(?:Mr|Mrs|Ms|Dr)\.?\s+)?(?P<greeting>" + _NAME + r")"
     r"|\b(?:[Rr]egards|[Tt]hanks|[Tt]hank you|[Cc]heers|[Ss]incerely|[Bb]est)\s*,\s*(?P<signoff>" + _NAME + r"))")
 # Words that follow those cues without being a person: "this is Urgent", "Thanks, Support Team", "Hi All"
 NOT_A_NAME = {"all", "team", "support", "there", "everyone", "again", "urgent", "still", "not", "unable", "the",
@@ -50,12 +54,35 @@ def _luhn(digits: str) -> bool:
     return total % 10 == 0
 
 
+def _card_in(run: str) -> str | None:
+    """The longest stretch of whole digit groups in a run that is a card number (13-19 digits, Luhn). A card is often
+    written next to another number, an expiry, a CVV or a reference, and the run as a whole then fails the check."""
+    groups = re.split(r"[ -]", run)
+    for size in range(len(groups), 0, -1):
+        for start in range(len(groups) - size + 1):
+            digits = "".join(groups[start:start + size])
+            if 13 <= len(digits) <= 19 and _luhn(digits):
+                return digits
+    return None
+
+
 def _iban_ok(value: str) -> bool:
     s = value.replace(" ", "").upper()
     if not 15 <= len(s) <= 34:
         return False
     rearranged = s[4:] + s[:4]
     return int("".join(str(int(ch, 36)) for ch in rearranged)) % 97 == 1
+
+
+def _iban_in(value: str) -> str | None:
+    """The IBAN at the start of a match. The pattern also takes a short word after it ("... 7034 for the refund"),
+    which fails mod 97, so words are dropped from the end until the value passes or is too short to be one."""
+    while True:
+        if _iban_ok(value):
+            return value
+        if " " not in value:
+            return None
+        value = value.rsplit(" ", 1)[0]
 
 
 def _mask(value: str, keep: int = 2) -> str:
@@ -65,13 +92,17 @@ def _mask(value: str, keep: int = 2) -> str:
 
 def scan(text: str) -> list[Finding]:
     found = [Finding("email", _mask(m.group(), 1)) for m in EMAIL.finditer(text)]
+    ibans = [(m.start(), m.start() + len(v), v) for m in IBAN.finditer(text) if (v := _iban_in(m.group()))]
+    taken = []                                  # spans of cards and IBANs, whose digit groups are not phones
     for m in CARD.finditer(text):
-        digits = re.sub(r"\D", "", m.group())
-        if 13 <= len(digits) <= 19 and _luhn(digits):
+        if any(start <= m.start() < end for start, end, _ in ibans):        # an IBAN's digits are not also a card
+            continue
+        digits = _card_in(m.group())
+        if digits:
             found.append(Finding("payment card", _mask(digits)))
-    for m in IBAN.finditer(text):
-        if _iban_ok(m.group()):
-            found.append(Finding("IBAN", _mask(m.group().upper())))
+            taken.append((m.start(), m.end()))
+    found += [Finding("IBAN", _mask(v.upper())) for _, _, v in ibans]
+    taken += [(start, end) for start, end, _ in ibans]
     for m in NAME_CUES.finditer(text):
         name = next(g for g in (m["intro"], m["greeting"], m["signoff"]) if g)
         if name.split()[0].lower() not in NOT_A_NAME:
@@ -79,6 +110,10 @@ def scan(text: str) -> list[Finding]:
     cards = {f.masked for f in found if f.kind == "payment card"}
     for m in PHONE.finditer(text):
         digits = re.sub(r"\D", "", m.group())
+        if m["national"] and not 10 <= len(digits) <= 11:          # a date or a short reference, not a phone
+            continue
+        if any(start <= m.start() < end for start, end in taken):
+            continue
         if _mask(digits) not in cards:                          # a card number is not also a phone number
             found.append(Finding("phone", _mask(digits)))
     return found

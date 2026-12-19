@@ -101,6 +101,43 @@ class PromotionTests(unittest.TestCase):
             isvc.write_text(isvc.read_text().replace("maxReplicas: 1", "maxReplicas: 9"))
             self.assertEqual(stale_releases(rendered), {"dev": ["inferenceservice.yaml"]})
 
+    def test_re_rendering_removes_a_kind_the_release_no_longer_has(self):
+        # prod at one replica renders no disruption budget. The budget file from the two-replica release must go:
+        # left behind, the kustomization no longer lists it (so it reads as released but is not applied) and
+        # stale_releases flags the release for ever.
+        import shutil
+        from unittest import mock
+
+        from secure_mlops import gitops
+        with tempfile.TemporaryDirectory() as d:
+            rendered, envs = Path(d, "rendered"), Path(d, "envs")
+            shutil.copytree(gitops.ENVS, envs)
+            Path(rendered, "prod").mkdir(parents=True)
+            Path(rendered, "prod", "README.md").write_text("not ours\n")
+            with mock.patch.object(gitops, "ENVS", envs):
+                render(MODEL, SERVER, rendered / "prod", "prod")
+                self.assertTrue((rendered / "prod/poddisruptionbudget.yaml").is_file())
+                (envs / "prod/values.yaml").write_text("replicas: {min: 1, max: 4}\n")
+                files = render(MODEL, SERVER, rendered / "prod", "prod")
+                self.assertEqual(sorted(p.name for p in rendered.joinpath("prod").iterdir()),
+                                 sorted([*(f.name for f in files), "target.yaml", "README.md"]))
+                self.assertNotIn("poddisruptionbudget.yaml", [f.name for f in files])
+                self.assertEqual(stale_releases(rendered), {})
+
+    def test_a_kustomization_that_names_no_images_is_refused_with_a_reason(self):
+        # promote and stale_releases read the images from here; a hand edit that empties or breaks it must stop
+        # them with a ReleaseError (exit 2 from the CLI), not an AttributeError traceback
+        with tempfile.TemporaryDirectory() as d:
+            rendered = Path(d)
+            (rendered / "dev").mkdir()
+            for text in ("", "commonAnnotations:\n", "- a list\n", "commonAnnotations: [1]\n", "a: [unclosed\n",
+                         "commonAnnotations:\n  smlops.io/model-image: 3\n  smlops.io/server-image: 4\n"):
+                (rendered / "dev/kustomization.yaml").write_text(text)
+                with self.subTest(text=text), self.assertRaisesRegex(ReleaseError, "does not say which images it runs"):
+                    released_images("dev", rendered)
+                with self.subTest(text=text), self.assertRaisesRegex(ReleaseError, "does not say which images"):
+                    promote("dev", "staging", rendered)
+
     def test_the_order_covers_every_environment(self):
         envs = sorted(p.name for p in (Path(__file__).resolve().parents[1] / "deploy/gitops/envs").iterdir())
         self.assertEqual(sorted(ORDER), envs)
@@ -202,6 +239,22 @@ class CiArgoCdTests(unittest.TestCase):
                                  (self.SOURCE, "v1; rm -rf /"), (self.SOURCE + "\n", "v1")):
             with self.subTest(source=source, revision=revision), self.assertRaises(ReleaseError):
                 ci_argocd(source, revision)
+
+
+class ReleasePathDocsTests(unittest.TestCase):
+    def test_the_docs_name_the_directory_releases_are_rendered_to(self):
+        # releases live in deploy/gitops/rendered/<env>/; deploy/gitops/production/ never existed
+        import re
+        root = Path(__file__).resolve().parents[1]
+        envs = {"dev", "staging", "prod", "<env>", "*", "{{ .env }}"}
+        for doc in sorted((root / "docs").glob("*.md")) + [root / "README.md"]:
+            for path in re.findall(r"deploy/gitops/[\w./<>{} *-]*?(?=[`)\s,]|$)", doc.read_text(), re.M):
+                parts = path.rstrip("/.").split("/")
+                with self.subTest(doc=doc.name, path=path):
+                    if len(parts) > 2 and parts[2] not in ("argocd", "envs", "rendered"):
+                        self.fail(f"{doc.name} names {path}, which is not under argocd/, envs/ or rendered/")
+                    if len(parts) > 3 and parts[2] == "rendered":
+                        self.assertIn(parts[3], envs | {"README.md"})
 
 
 if __name__ == "__main__":

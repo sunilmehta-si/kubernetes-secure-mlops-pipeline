@@ -1,3 +1,6 @@
+import base64
+import json
+import os
 import stat
 import tempfile
 import unittest
@@ -52,3 +55,55 @@ class SigningTests(unittest.TestCase):
             verify(self.model, self.root / "missing.json", self.public)
         with self.assertRaisesRegex(SignatureError, "outside the model directory"):
             sign(self.model, self.model / "sig.json", self.private)
+
+    def test_files_named_like_git_metadata_are_covered_too(self):
+        sig = sign(self.model, self.root / "model.sig.json", self.private)
+        for name in (".gitignore", ".gitattributes", ".github/workflows/x.py", ".git/hooks/post-checkout"):
+            path = self.model / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("added after signing")
+            with self.subTest(added=name), self.assertRaises(SignatureError):
+                verify(self.model, sig, self.public)
+            path.unlink()
+        (self.model / ".gitignore").write_text("*.tmp\n")
+        sig = sign(self.model, self.root / "model2.sig.json", self.private)
+        (self.model / ".gitignore").write_text("changed")
+        with self.assertRaises(SignatureError):
+            verify(self.model, sig, self.public)
+
+    def test_a_missing_key_or_an_unreadable_signature_is_refused_not_a_crash(self):
+        sig = sign(self.model, self.root / "model.sig.json", self.private)
+        with self.assertRaisesRegex(SignatureError, "public key .* not found"):
+            verify(self.model, sig, self.root / "no-such-key.pub.pem")
+        bundle = json.loads(sig.read_text())
+        forged = {**bundle, "dsseEnvelope": {**bundle["dsseEnvelope"], "payload": base64.b64encode(b"{}").decode()}}
+        unsigned = {**bundle, "dsseEnvelope": {**bundle["dsseEnvelope"], "signatures": []}}
+        for name, content in (("empty.json", "{}"), ("list.json", "[]"), ("text.json", "not json"),
+                              ("forged.json", json.dumps(forged)), ("unsigned.json", json.dumps(unsigned))):
+            bad = self.root / name
+            bad.write_text(content)
+            with self.subTest(signature=name), self.assertRaises(SignatureError):
+                verify(self.model, bad, self.public)
+        with self.assertRaisesRegex(SignatureError, "has no signature"):
+            verify(self.model, self.root / "keys", self.public)         # a directory is not a signature file
+
+    def test_a_wrong_key_or_a_corrupt_signature_is_not_reported_as_a_changed_model(self):
+        sig = sign(self.model, self.root / "model.sig.json", self.private)
+        _, other = generate_keys(self.root / "other")
+        with self.assertRaisesRegex(SignatureError, "signed with a different key") as caught:
+            verify(self.model, sig, other)
+        self.assertNotIn("changed after signing", str(caught.exception))
+        (self.root / "corrupt.json").write_text(sig.read_text()[:40])
+        with self.assertRaises(SignatureError) as caught:
+            verify(self.model, self.root / "corrupt.json", self.public)
+        self.assertNotIn("changed after signing", str(caught.exception))
+
+    def test_registry_bookkeeping_is_excluded_when_the_model_path_is_relative(self):
+        cwd = os.getcwd()
+        os.chdir(self.root)                          # signing and verifying "model" from its parent directory
+        try:
+            sig = sign("model", "model.sig.json", self.private)
+            (self.model / "registered_model_meta").write_text("model_name: router\nmodel_version: '1'\n")
+            verify("model", sig, self.public)
+        finally:
+            os.chdir(cwd)

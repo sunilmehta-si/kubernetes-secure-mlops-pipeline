@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import os
 import platform
+import re
 import subprocess
 from importlib import metadata
 from pathlib import Path
@@ -28,20 +29,23 @@ def git_info(root: str | Path | None = None) -> dict[str, str]:
     root = Path(root) if root else Path(__file__).resolve().parents[1]
     commit = _git(root, "rev-parse", "HEAD")
     if commit:
-        dirty = bool(_git(root, "status", "--porcelain", "--untracked-files=no"))
-        return {"code.git_commit": commit, "code.git_dirty": str(dirty).lower(), "code.source": "git"}
+        status = _git(root, "status", "--porcelain", "--untracked-files=no")
+        dirty = UNKNOWN if status is None else str(bool(status)).lower()     # a failed check proves nothing
+        return {"code.git_commit": commit, "code.git_dirty": dirty, "code.source": "git"}
     env = os.environ.get("SMLOPS_GIT_COMMIT") or os.environ.get("GITHUB_SHA")
     return {"code.git_commit": env or UNKNOWN, "code.git_dirty": UNKNOWN, "code.source": "environment" if env else UNKNOWN}
 
 
 def frozen_requirements() -> str:
-    """Every installed distribution as name==version, sorted: what pip would need to rebuild this environment."""
+    """Every installed distribution as name==version, sorted: what pip would need to rebuild this environment.
+    When a package is installed twice on the path, the first copy is the one Python imports, so it is the one kept;
+    names are compared as packaging does (case, "-", "_" and "." alike)."""
     names = {}
-    for dist in metadata.distributions():
+    for dist in metadata.distributions():                # in sys.path order
         name = (dist.metadata.get("Name") or "").strip()
         if name:
-            names[name.lower()] = f"{name}=={dist.version}"
-    return "\n".join(names[k] for k in sorted(names)) + "\n"
+            names.setdefault(re.sub(r"[-_.]+", "-", name).lower(), (name.lower(), f"{name}=={dist.version}"))
+    return "\n".join(line for _, line in sorted(names.values())) + "\n"
 
 
 def environment_info() -> dict[str, str]:

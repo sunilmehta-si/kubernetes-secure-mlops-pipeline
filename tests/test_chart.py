@@ -40,6 +40,20 @@ class ChartTests(unittest.TestCase):
         self.assertEqual(pdb["spec"]["minAvailable"], 1)
         self.assertEqual(pdb["spec"]["selector"]["matchLabels"], {"serving.kserve.io/inferenceservice": "ticket-router"})
 
+    def test_a_budget_that_would_block_every_drain_is_refused(self):
+        # minAvailable at replicas.min leaves no replica to evict at the usual size: drains and upgrades hang
+        with tempfile.TemporaryDirectory() as d:
+            for min_available in (2, 3):
+                values = Path(d, f"values-{min_available}.yaml")
+                values.write_text(f"replicas: {{min: 2, max: 4}}\ndisruptionBudget: {{minAvailable: {min_available}}}\n")
+                with self.subTest(min_available=min_available), self.assertRaisesRegex(
+                        HelmError, rf"disruptionBudget.minAvailable \({min_available}\) must be below replicas.min \(2\)"):
+                    template(CHART, [values], IMAGES)
+            spare = Path(d, "spare.yaml")
+            spare.write_text("replicas: {min: 3, max: 4}\ndisruptionBudget: {minAvailable: 2}\n")
+            pdb = objects(template(CHART, [spare], IMAGES))[("PodDisruptionBudget", "ticket-router")]
+            self.assertEqual(pdb["spec"]["minAvailable"], 2)
+
     def test_the_predictor_scales_on_cpu_between_min_and_max(self):
         pred = objects(template(CHART, values=IMAGES))[("InferenceService", "ticket-router")]["spec"]["predictor"]
         self.assertEqual((pred["scaleMetric"], pred["scaleTarget"]), ("cpu", 70))

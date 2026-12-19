@@ -68,3 +68,11 @@ class RegistryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "retired"):
             registry.promote(v2, {"passed": True})
         self.assertIsNotNone(registry.load(v1))                            # the versions stay, for audit
+
+    def test_a_retired_model_gets_no_new_challenger_to_package(self):
+        v1 = registry.register(logged_model(), "router", {})
+        registry.promote(v1, {"passed": True})
+        registry.retire("router", "replaced by a vendor router", "@owner")
+        with self.assertRaisesRegex(ValueError, "router is retired"):
+            registry.register(logged_model(), "router", {})
+        self.assertIsNone(registry.by_alias("router", registry.CHALLENGER))

@@ -31,6 +31,14 @@ def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def _bom_sha256(component: dict) -> str:
+    """The SHA-256 a CycloneDX component lists, whatever order its hashes come in."""
+    for h in component.get("hashes") or []:
+        if h.get("alg") == "SHA-256" and h.get("content"):
+            return h["content"]
+    raise ProvenanceError(f"ML-BOM dataset {component.get('name')} has no SHA-256 fingerprint")
+
+
 def _builder(env: dict) -> tuple[str, str | None]:
     """(builder id, invocation id): the GitHub workflow run when in Actions, else a local build."""
     if env.get("GITHUB_ACTIONS") == "true" and env.get("GITHUB_REPOSITORY") and env.get("GITHUB_RUN_ID"):
@@ -55,7 +63,7 @@ def predicate(kind: str, commit: str, bundle: str | Path | None = None, env: dic
         bundle = Path(bundle)
         release = json.loads((bundle / "release.json").read_text())
         bom = json.loads((bundle / "mlbom.cdx.json").read_text())
-        datasets = [{"uri": f"smlops:dataset/{c['name']}", "digest": {"sha256": c["hashes"][0]["content"]}}
+        datasets = [{"uri": f"smlops:dataset/{c['name']}", "digest": {"sha256": _bom_sha256(c)}}
                     for c in bom.get("components", []) if c.get("type") == "data"]
         if not datasets:
             raise ProvenanceError(f"{bundle}/mlbom.cdx.json names no datasets; a model's provenance must")

@@ -72,6 +72,9 @@ jobs:
           smlops train --data data/retrain --signing-key "$RUNNER_TEMP/keys/signing-key.pem" \
             --public-key "$RUNNER_TEMP/keys/signing-key.pub.pem" -o runs/retrain > gate.md || status=$?
           [ "$status" -le 1 ] || exit "$status"            # 2 is an error; 1 is a challenger the gate blocked
+          if [ "$status" = 1 ] && [ ! -f runs/retrain/gate.json ]; then   # a traceback exits 1 too, before any gate
+            echo "::error::smlops train failed before the evaluation gate decided"; exit 1
+          fi
           {
             echo "## Retraining ($EVENT, recent drift $DRIFT)"
             cat gate.md

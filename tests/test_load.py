@@ -141,5 +141,49 @@ class LoadTests(unittest.TestCase):
                 run("http://127.0.0.1:9/never-reached", "k", requests_total=5, **{"concurrency": 1, **kwargs})
 
 
+class ObjectivesTests(unittest.TestCase):
+    def test_objectives_of_the_wrong_type_or_range_are_refused(self):
+        for text in ("250\n", "p95_ms: fast\n", "p95_ms: 0\n", "p95_ms: .nan\n", "p95_ms: .inf\n", "p95_ms: true\n",
+                     "max_error_rate: -0.1\n", "max_error_rate: 1.5\n", "max_error_rate: .nan\n",
+                     "min_requests: 0\n", "min_requests: 2.5\n", "min_requests: '200'\n"):
+            with self.subTest(text=text), tempfile.TemporaryDirectory() as d:
+                Path(d, "s.yaml").write_text(text)
+                with self.assertRaisesRegex(LoadError, "s.yaml: "):
+                    load_objectives(Path(d, "s.yaml"))
+
+
+    def test_a_rate_that_is_not_a_finite_number_is_refused(self):
+        # --rate nan or inf parses as a float; the run would go unpaced while its report says otherwise
+        for rate in (float("nan"), float("inf")):
+            with self.subTest(rate=rate), self.assertRaisesRegex(LoadError, "rate must be positive"):
+                run("http://127.0.0.1:9/never-reached", "k", requests_total=1, concurrency=1, rate=rate)
+
+
+    def test_a_file_that_is_not_yaml_is_a_load_error(self):
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "s.yaml").write_text("p95_ms: [250\n")
+            with self.assertRaisesRegex(LoadError, "s.yaml: "):
+                load_objectives(Path(d, "s.yaml"))
+
+
+    def test_an_error_rate_just_over_the_objective_is_not_rounded_into_a_pass(self):
+        report = {"requests": 10050, "errors": 101, "error_rate": round(101 / 10050, 4),    # 1.005%, shown as 0.01
+                  "latency_ms": {"p95": 10.0}, "status_counts": {"200": 9949, "500": 101}}
+        verdict = judge(report, ServingObjectives())
+        self.assertFalse(verdict["passed"])
+        self.assertEqual(verdict["checks"][1]["value"], 0.01)          # still shown rounded
+
+
+class ObjectivesRepeatTests(unittest.TestCase):
+    def test_an_objective_set_twice_is_refused(self):
+        import tempfile
+        from secure_mlops.load import LoadError, load_objectives
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "serving.yaml"
+            p.write_text("p95_ms: 250\nmax_error_rate: 0.01\np95_ms: 5000\n")     # reviewed at 250, run at 5000
+            with self.assertRaisesRegex(LoadError, "p95_ms is set twice; keep one"):
+                load_objectives(p)
+
+
 if __name__ == "__main__":
     unittest.main()

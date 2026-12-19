@@ -2,7 +2,7 @@
 
 Row checks come from a pandera schema; dataset checks (enough examples of every team, no team swamping the rest,
 no duplicated tickets, no personal data) are what make a training set usable, not just well-typed. Validation reports every failure
-at once, so a broken export is fixed in one pass.
+at once, row and dataset checks alike, so a broken export is fixed in one pass.
 """
 from __future__ import annotations
 
@@ -14,10 +14,16 @@ import pandera.pandas as pa
 from .data import CHANNELS, LABELS, TIERS
 from .pii import summary as pii_summary
 
+
+def _not_blank(min_length: int) -> pa.Check:
+    """At least min_length characters besides surrounding whitespace: a blank id or ticket is not one."""
+    return pa.Check(lambda s: s.str.strip().str.len() >= min_length, name=f"str_length({min_length}) without whitespace")
+
+
 SCHEMA = pa.DataFrameSchema(
     {
-        "ticket_id": pa.Column(str, pa.Check.str_length(min_value=1), unique=True),
-        "text": pa.Column(str, pa.Check.str_length(min_value=5, max_value=2000)),
+        "ticket_id": pa.Column(str, _not_blank(1), unique=True),
+        "text": pa.Column(str, [_not_blank(5), pa.Check.str_length(max_value=2000)]),
         "channel": pa.Column(str, pa.Check.isin(CHANNELS)),
         "tier": pa.Column(str, pa.Check.isin(TIERS)),
         "label": pa.Column(str, pa.Check.isin(LABELS)),
@@ -47,22 +53,31 @@ def validate(frame: pd.DataFrame) -> Report:
     except pa.errors.SchemaErrors as exc:
         cases = exc.failure_cases.fillna("")
         for (column, check), group in cases.groupby(["column", "check"], sort=True):
-            examples = ", ".join(repr(v) for v in group["failure_case"].astype(str).unique()[:3])
+            values = group["failure_case"].astype(str).unique()[:3]
+            # A ticket's text may hold personal data, and a report must not become a copy of it: give its length
+            examples = ", ".join(f"{len(v)} characters" if column == "text" else repr(v) for v in values)
             report.problems.append(f"{column or 'table'}: {check} failed for {len(group)} row(s), e.g. {examples}")
-        return report                       # dataset checks assume the columns are there and typed
-    counts = frame["label"].value_counts()
-    for label in LABELS:
-        if counts.get(label, 0) < MIN_PER_LABEL:
-            report.problems.append(f"label: only {counts.get(label, 0)} '{label}' tickets (need {MIN_PER_LABEL})")
-    if len(frame) and counts.max() / len(frame) > MAX_LABEL_SHARE:
-        report.problems.append(f"label: '{counts.idxmax()}' is {counts.max() / len(frame):.0%} of tickets "
-                               f"(more than {MAX_LABEL_SHARE:.0%})")
-    rows, kinds, examples = pii_summary(frame["text"])
-    if rows:
-        found = ", ".join(f"{kind}: {n}" for kind, n in sorted(kinds.items()))
-        report.problems.append(f"text: {rows} ticket(s) contain personal data ({found}), e.g. {'; '.join(examples)}")
-    dup = frame["text"].duplicated().mean() if len(frame) else 0.0
-    if dup > MAX_DUPLICATE_TEXT_SHARE:
-        report.problems.append(f"text: {dup:.0%} of tickets duplicate another ticket's text "
-                               f"(more than {MAX_DUPLICATE_TEXT_SHARE:.0%})")
+    # Dataset checks run even when some rows failed, on every column that is there and holds text, so a broken export
+    # is fixed in one pass: a bad channel in one row must not hide personal data in another.
+    if _text_column(frame, "label"):
+        counts = frame["label"].value_counts()
+        for label in LABELS:
+            if counts.get(label, 0) < MIN_PER_LABEL:
+                report.problems.append(f"label: only {counts.get(label, 0)} '{label}' tickets (need {MIN_PER_LABEL})")
+        if len(frame) and counts.max() / len(frame) > MAX_LABEL_SHARE:
+            report.problems.append(f"label: '{counts.idxmax()}' is {counts.max() / len(frame):.0%} of tickets "
+                                   f"(more than {MAX_LABEL_SHARE:.0%})")
+    if _text_column(frame, "text"):
+        rows, kinds, examples = pii_summary(frame["text"])
+        if rows:
+            found = ", ".join(f"{kind}: {n}" for kind, n in sorted(kinds.items()))
+            report.problems.append(f"text: {rows} ticket(s) contain personal data ({found}), e.g. {'; '.join(examples)}")
+        dup = frame["text"].duplicated().mean() if len(frame) else 0.0
+        if dup > MAX_DUPLICATE_TEXT_SHARE:
+            report.problems.append(f"text: {dup:.0%} of tickets duplicate another ticket's text "
+                                   f"(more than {MAX_DUPLICATE_TEXT_SHARE:.0%})")
     return report
+
+
+def _text_column(frame: pd.DataFrame, column: str) -> bool:
+    return column in frame.columns and bool(frame[column].map(lambda v: isinstance(v, str)).all())

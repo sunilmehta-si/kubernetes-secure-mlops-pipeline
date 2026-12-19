@@ -5,7 +5,6 @@ A single accuracy number hides the failures that matter in routing: one team's t
 """
 from __future__ import annotations
 
-import statistics
 import time
 
 import numpy as np
@@ -13,6 +12,7 @@ import pandas as pd
 from sklearn.metrics import accuracy_score, f1_score, recall_score
 
 from .data import LABELS
+from .load import percentile
 from .train import features
 
 SLICE_COLUMNS = ("channel", "tier", "length")
@@ -45,13 +45,16 @@ def latency_ms(model, frame: pd.DataFrame, samples: int = 200) -> dict:
         start = time.perf_counter()
         model.predict(t)
         times.append((time.perf_counter() - start) * 1000)
-    times.sort()
-    return {"p50": round(statistics.median(times), 3), "p95": round(times[int(0.95 * (len(times) - 1))], 3)}
+    times.sort()                                  # nearest rank, as smlops load takes the serving percentiles
+    return {"p50": round(percentile(times, 50), 3), "p95": round(percentile(times, 95), 3)}
 
 
 def _scores(truth: pd.Series, pred: np.ndarray) -> dict:
+    """Macro F1 over the teams that occur in this set, as truth or as prediction: a team with no tickets and no
+    predictions here has no F1, and counting it as 0 would mark a slice down for teams it never held."""
+    present = [lab for lab in LABELS if lab in set(truth) or lab in set(pred)]
     return {"n": int(len(truth)), "accuracy": round(float(accuracy_score(truth, pred)), 4),
-            "macro_f1": round(float(f1_score(truth, pred, labels=list(LABELS), average="macro", zero_division=0)), 4)}
+            "macro_f1": round(float(f1_score(truth, pred, labels=present, average="macro", zero_division=0)), 4)}
 
 
 def evaluate(model, frame: pd.DataFrame, measure_latency: bool = True) -> dict:

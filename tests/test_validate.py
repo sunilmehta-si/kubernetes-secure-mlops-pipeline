@@ -38,6 +38,16 @@ class ValidateTests(unittest.TestCase):
         dup = pd.concat([f] + [f.assign(ticket_id=f["ticket_id"] + f"-{k}") for k in range(2)])
         self.assertIn("duplicate another ticket", " ".join(validate(dup).problems))
 
+    def test_text_that_is_only_whitespace_is_not_a_ticket(self):
+        f = frame()
+        f.loc[0, "text"] = "        "
+        f.loc[1, "text"] = "   ok   "
+        f.loc[2, "ticket_id"] = "  "
+        problems = validate(f).problems
+        self.assertEqual(len(problems), 2, problems)
+        self.assertTrue(any(p.startswith("text:") and "2 row(s)" in p for p in problems), problems)
+        self.assertTrue(any(p.startswith("ticket_id:") for p in problems), problems)
+
 
 class PersonalDataTests(unittest.TestCase):
     def test_personal_data_fails_the_contract_with_masked_examples(self):
@@ -49,3 +59,24 @@ class PersonalDataTests(unittest.TestCase):
         self.assertIn("2 ticket(s) contain personal data (email: 1, payment card: 1)", problems[0])
         self.assertNotIn("jane.doe", problems[0])
         self.assertNotIn("4111 1111", problems[0])
+
+    def test_a_bad_row_does_not_hide_personal_data_or_dataset_problems(self):
+        f = frame()
+        f.loc[0, "channel"] = "fax"
+        f.loc[3, "text"] += " email me at jane.doe@example.com"
+        lopsided = pd.concat([f[f["label"] != "security"], f[f["label"] == "security"].head(5)])
+        problems = validate(lopsided).problems
+        self.assertEqual(len(problems), 3, problems)
+        self.assertTrue(any(p.startswith("channel") for p in problems), problems)
+        self.assertTrue(any("contain personal data (email: 1)" in p for p in problems), problems)
+        self.assertTrue(any("only 5 'security' tickets" in p for p in problems), problems)
+        missing = validate(f.drop(columns=["label"])).problems              # checks that need no label still run
+        self.assertTrue(any("personal data" in p for p in missing), missing)
+
+    def test_a_rejected_ticket_is_not_copied_into_the_report(self):
+        f = frame()
+        f.loc[0, "text"] = "please refund me, write to jane.doe@example.com " + "x" * 2000
+        problems = validate(f).problems
+        self.assertEqual(len(problems), 2, problems)
+        self.assertTrue(any(p.startswith("text: str_length") and "2048 characters" in p for p in problems), problems)
+        self.assertFalse(any("jane.doe" in p or "refund me" in p for p in problems), problems)

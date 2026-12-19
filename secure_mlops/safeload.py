@@ -1,10 +1,13 @@
 """Load models only in a format that cannot run code: skops, never pickle.
 
 The format is read from the model's MLmodel metadata before anything is deserialised, so a pickled model, whether
-an old one or one planted in the registry, is refused without being opened.
+an old one or one planted in the registry, is refused without being opened. So is a skops model whose metadata
+widens skops' allow-list of types it may create, since that list is what keeps skops from running code, and one
+that ships a code directory, which loading would put on the import path.
 """
 from __future__ import annotations
 
+import tempfile
 from pathlib import Path
 
 import mlflow
@@ -24,19 +27,51 @@ def _local_flavors(path: Path) -> dict:
     meta = path / "MLmodel"
     if not meta.is_file():
         raise UnsafeModelError(f"{path} has no MLmodel file; refusing to load it")
-    return (yaml.safe_load(meta.read_text()) or {}).get("flavors", {})
+    try:
+        data = yaml.safe_load(meta.read_text()) or {}
+    except yaml.YAMLError as exc:
+        raise UnsafeModelError(f"{meta} is not valid YAML; refusing to load it") from exc
+    if not isinstance(data, dict):
+        raise UnsafeModelError(f"{meta} is not a mapping; refusing to load it")
+    return data.get("flavors") or {}
+
+
+def _sklearn_flavor(uri: str, name: str | None = None) -> dict:
+    local = Path(uri)
+    flavors = _local_flavors(local) if local.is_dir() else mlflow.models.get_model_info(uri).flavors
+    flavor = flavors.get("sklearn") if isinstance(flavors, dict) else None
+    if not isinstance(flavor, dict):
+        raise UnsafeModelError(f"{name or uri} is not a scikit-learn model; refusing to load it")
+    return flavor
 
 
 def model_format(uri: str) -> str:
-    local = Path(uri)
-    flavors = _local_flavors(local) if local.is_dir() else mlflow.models.get_model_info(uri).flavors
-    if "sklearn" not in flavors:
-        raise UnsafeModelError(f"{uri} is not a scikit-learn model; refusing to load it")
-    return flavors["sklearn"].get("serialization_format", "cloudpickle")
+    return _sklearn_flavor(uri).get("serialization_format", "cloudpickle")
 
 
 def load(uri: str):
-    fmt = model_format(uri)
+    """Load a model checked as described above. A remote model is downloaded once and that copy is both checked and
+    loaded: reading the metadata and the model separately would let a store answer the check with skops and the
+    load with a pickle."""
+    if Path(uri).is_dir():
+        return _load_checked(uri, uri)
+    with tempfile.TemporaryDirectory() as d:
+        return _load_checked(mlflow.artifacts.download_artifacts(artifact_uri=uri, dst_path=d), uri)
+
+
+def _load_checked(path: str, uri: str):
+    flavor = _sklearn_flavor(path, uri)
+    fmt = flavor.get("serialization_format", "cloudpickle")
     if fmt != SAFE_FORMAT:
         raise UnsafeModelError(f"{uri} is stored as {fmt}, which can run code when loaded; only {SAFE_FORMAT} is allowed")
-    return mlflow.sklearn.load_model(uri)
+    # skops refuses every type outside its own allow-list, but MLflow widens that list with the model's own
+    # skops_trusted_types: a model listing os.system there would have it called while it loads.
+    if flavor.get("skops_trusted_types"):
+        raise UnsafeModelError(f"{uri} adds its own trusted types {flavor['skops_trusted_types']!r} to skops' "
+                               f"allow-list; refusing to load it")
+    # MLflow puts a model's code directory first on sys.path while loading it, so a later import of any module
+    # named there would run the model's own files
+    if flavor.get("code"):
+        raise UnsafeModelError(f"{uri} ships code ({flavor['code']!r}) that loading would put on the import path; "
+                               f"refusing to load it")
+    return mlflow.sklearn.load_model(path)

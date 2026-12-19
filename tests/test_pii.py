@@ -53,3 +53,36 @@ class PiiTests(unittest.TestCase):
                      "I am not getting emails", "Thanks for the help"):
             with self.subTest(text=text):
                 self.assertEqual(scan(text), [])
+
+    def test_a_card_next_to_another_number_is_still_found(self):
+        for text in ("card 4111 1111 1111 1111 09/27 please refund", "card 4111 1111 1111 1111 123 thanks",
+                     "ref 12 4111-1111-1111-1111 was charged twice"):
+            with self.subTest(text=text):
+                self.assertEqual([(f.kind, f.masked) for f in scan(text)], [("payment card", "41************11")])
+
+    def test_an_iban_followed_by_a_short_word_is_still_found(self):
+        for text, masked in (("IBAN BE68 5390 0754 7034 for the refund", "BE************34"),
+                             ("ES91 2100 0418 4502 0005 1332 is my account", "ES********************32"),
+                             ("send it to BE68539007547034 ok", "BE************34")):
+            with self.subTest(text=text):
+                self.assertEqual([(f.kind, f.masked) for f in scan(text)], [("IBAN", masked)])
+
+    def test_phone_numbers_in_national_formats(self):
+        for text, masked in (("call me on (415)555-0134 today", "41******34"),
+                             ("my number is 020 7946 0958", "02*******58"),
+                             ("text 07700 900123 after 5", "07*******23"),
+                             ("ring 098290 12345 please", "09*******45")):
+            with self.subTest(text=text):
+                self.assertEqual([(f.kind, f.masked) for f in scan(text)], [("phone", masked)])
+        for text in ("on 01 12 2026 at 10", "ref 0123 4567", "error 0 404 500"):
+            with self.subTest(text=text):
+                self.assertEqual(scan(text), [])
+        self.assertEqual([f.kind for f in scan("IBAN GB48 WEST 1234 0123 4567 89")], ["IBAN"])
+        self.assertEqual([f.kind for f in scan("amex 3782 000002 10005 ok")], ["payment card"])
+
+    def test_a_greeting_typed_in_lower_case_still_names_the_person(self):
+        for text, name in (("hi Priya, the app crashes on login", "Priya"), ("hello Sam my parcel is late", "Sam"),
+                           ("dear Mr Okafor, the refund never came", "Okafor")):
+            with self.subTest(text=text):
+                self.assertEqual([(f.kind, f.masked) for f in scan(text)], [("name", name[0] + "*" * max(3, len(name) - 2) + name[-1])])
+        self.assertEqual(scan("hi team, hi All, hello there"), [])

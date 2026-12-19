@@ -1,10 +1,16 @@
+import json
 import os
+import shutil
+import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
+from unittest import mock
 
 import mlflow.sklearn
 import pandas as pd
+import yaml
 
 from secure_mlops.config import TrainConfig
 from secure_mlops.data import DataSpec, generate
@@ -32,3 +38,73 @@ class SafeLoadTests(unittest.TestCase):
                 mlflow.sklearn.save_model(MODEL, str(path), serialization_format=fmt)
                 with self.assertRaisesRegex(UnsafeModelError, f"stored as {fmt}"):
                     load(str(path))
+
+    def test_a_model_that_trusts_its_own_types_is_refused_before_it_runs_them(self):
+        with tempfile.TemporaryDirectory() as d:
+            path, ran = Path(d) / "m", Path(d) / "ran"
+            save_model(MODEL, path)
+            # A skops file whose loading calls os.mkdir(ran), and an MLmodel that adds os.mkdir to skops' allow-list
+            call = {"__class__": "mkdir", "__module__": "os", "__loader__": "ConstructorFromReduceNode",
+                    "content": {"__class__": "tuple", "__module__": "builtins", "__loader__": "TupleNode",
+                                "content": [{"__class__": "str", "__module__": "builtins", "__loader__": "JsonNode",
+                                             "content": json.dumps(str(ran)), "is_json": True, "__id__": 2}],
+                                "__id__": 1},
+                    "__id__": 0, "protocol": 2}
+            with zipfile.ZipFile(path / "model.skops", "w") as z:
+                z.writestr("schema.json", json.dumps(call))
+            meta = yaml.safe_load((path / "MLmodel").read_text())
+            meta["flavors"]["sklearn"]["skops_trusted_types"] = ["os.mkdir"]
+            (path / "MLmodel").write_text(yaml.safe_dump(meta))
+            with self.assertRaisesRegex(UnsafeModelError, "trusted types"):
+                load(str(path))
+            self.assertFalse(ran.exists())
+
+    def test_a_model_that_ships_code_is_refused_before_its_code_can_be_imported(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "m"
+            save_model(MODEL, path)
+            (path / "code").mkdir()
+            (path / "code" / "smlops_planted.py").write_text("raise SystemExit('model code ran')\n")
+            meta = yaml.safe_load((path / "MLmodel").read_text())
+            meta["flavors"]["sklearn"]["code"] = "code"         # MLflow puts this directory first on sys.path
+            (path / "MLmodel").write_text(yaml.safe_dump(meta))
+            before = list(sys.path)
+            try:
+                with self.assertRaisesRegex(UnsafeModelError, "ships code"):
+                    load(str(path))
+                self.assertEqual(sys.path, before)
+            finally:
+                sys.path[:] = before
+
+    def test_a_malformed_mlmodel_file_is_refused_not_a_crash(self):
+        with tempfile.TemporaryDirectory() as d:
+            for body in ("- flavors\n", "flavors:\n", "flavors:\n  sklearn:\n", "flavors: [sklearn]\n",
+                         "flavors: {sklearn: skops\n"):
+                with self.subTest(body=body):
+                    Path(d, "MLmodel").write_text(body)
+                    with self.assertRaises(UnsafeModelError):
+                        load(d)
+
+    def test_a_remote_model_is_loaded_from_the_copy_that_was_checked(self):
+        from sklearn.dummy import DummyClassifier
+        pickled = DummyClassifier(strategy="constant", constant="security").fit([[0]], ["security"])
+        with tempfile.TemporaryDirectory() as d:
+            store = Path(d) / "store"
+            save_model(MODEL, store)
+            swapped = []
+
+            def then_swap(real):                # a store that answers the first read with skops, later ones with pickle
+                def wrapper(*args, **kwargs):
+                    result = real(*args, **kwargs)
+                    if not swapped:
+                        shutil.rmtree(store)
+                        mlflow.sklearn.save_model(pickled, str(store), serialization_format="cloudpickle")
+                        swapped.append(True)
+                    return result
+                return wrapper
+            info = mlflow.models.get_model_info         # reads a file:// store by its path
+            with mock.patch("mlflow.models.get_model_info", then_swap(lambda uri: info(str(store)))), \
+                    mock.patch("mlflow.artifacts.download_artifacts", then_swap(mlflow.artifacts.download_artifacts)):
+                model = load(store.as_uri())
+            x = pd.DataFrame({"text": ["please refund the $40 charge from last week"]})
+            self.assertEqual(list(model.predict(x)), ["billing"])

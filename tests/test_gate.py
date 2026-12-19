@@ -44,3 +44,36 @@ class GateTests(unittest.TestCase):
             p.write_text("min_acuracy: 0.9\n")
             with self.assertRaisesRegex(ValueError, "unknown gate key"):
                 load_policy(p)
+
+    def test_limits_that_are_not_numbers_are_refused_when_the_policy_is_read(self):
+        from secure_mlops.gate import parse_policy
+        for text in ('min_accuracy: "0.9"\n', "max_drop_overall: null\n", "min_recall_per_label: true\n",
+                     "min_slice_size: [30]\n"):
+            with self.subTest(policy=text), self.assertRaisesRegex(ValueError, "must be a number"):
+                parse_policy(text)
+        self.assertEqual(parse_policy("min_accuracy: 1\nmax_latency_p95_ms: 30\n").min_accuracy, 1)
+
+    def test_a_limit_set_twice_or_text_that_is_not_yaml_is_refused(self):
+        from secure_mlops.gate import parse_policy
+        # YAML keeps the last of two equal keys: a reviewer reading 0.95 would approve a gate of 0.5
+        with self.assertRaisesRegex(ValueError, "g.yaml: min_accuracy is set twice; keep one"):
+            parse_policy("min_accuracy: 0.95\nmin_macro_f1: 0.9\nmin_accuracy: 0.5\n", "g.yaml")
+        with self.assertRaisesRegex(ValueError, "g.yaml: not valid YAML"):
+            parse_policy("min_accuracy: [0.9\n", "g.yaml")
+
+    def test_a_key_that_is_not_text_is_named_not_a_crash(self):
+        from secure_mlops.gate import parse_policy
+        for text in ("1: 0.9\n", "true: 0.9\nmin_acuracy: 0.9\n", "null: 0.9\n"):
+            with self.subTest(policy=text), self.assertRaisesRegex(ValueError, "unknown gate key"):
+                parse_policy(text)
+
+    def test_limits_outside_their_range_are_refused(self):
+        from secure_mlops.gate import parse_policy
+        # .nan fails every comparison, so its check never passes; 1.5 or -0.1 as a share and inf as a latency make
+        # a check that no model, or every model, meets
+        for text in ("min_accuracy: .nan\n", "min_macro_f1: 1.5\n", "max_drop_overall: -0.01\n",
+                     "max_calibration_error: .inf\n", "max_latency_p95_ms: .inf\n", "max_latency_p95_ms: 0\n",
+                     "min_slice_size: 0\n", "min_slice_size: 2.5\n"):
+            with self.subTest(policy=text), self.assertRaisesRegex(ValueError, "must be"):
+                parse_policy(text)
+        self.assertEqual(parse_policy("min_accuracy: 1\nmax_drop_overall: 0\nmin_slice_size: 1\n").min_slice_size, 1)

@@ -49,6 +49,10 @@ def sign_stored_model(model_uri: str, run_id: str, private_key: str | Path) -> s
 
 
 def register(model_uri: str, name: str, tags: dict[str, str]) -> Version:
+    """Register a new version as the challenger. A retired model takes no new versions: the challenger alias would
+    give it something to package again."""
+    if retired(name):
+        raise ValueError(f"{name} is retired; nothing is promoted or registered for it")
     mv = mlflow.register_model(model_uri, name, tags=tags)
     MlflowClient().set_registered_model_alias(name, CHALLENGER, mv.version)
     return Version(name, str(mv.version))

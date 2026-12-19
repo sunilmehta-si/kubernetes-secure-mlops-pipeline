@@ -1,4 +1,4 @@
-# Alertmanager routing for the ticket router. Alerts labelled action=retrain (the two critical drift alerts in
+# Alertmanager routing for the ticket router. Alerts labelled action=retrain (the three critical drift alerts in
 # alerts.yaml) go to the alert relay, which starts the retraining workflow (`smlops alert-relay`). Everything else
 # goes to "on-call", which has no integration here: a real deployment adds its pager or chat receiver to it.
 # The relay token is a file mounted from a Secret, never part of this config.

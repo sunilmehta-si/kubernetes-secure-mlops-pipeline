@@ -87,6 +87,46 @@ class WorkflowTests(unittest.TestCase):
         for name, job in flow["jobs"].items():
             self.assertNotIn("latest", str(job["runs-on"]), name)     # ubuntu-latest moved to 26.04 under us once
 
+    def test_a_package_pip_installs_in_a_workflow_is_the_version_uv_lock_pins(self):
+        # A pin outside uv.lock does not move when the lock is bumped: pyyaml stayed at 6.0.3 here after 6.0.4.
+        import tomllib
+        locked = {p["name"]: p.get("version") for p in tomllib.loads((ROOT / "uv.lock").read_text())["package"]}
+        pins = 0
+        for path in WORKFLOWS:
+            for name, version in re.findall(r"pip install[^\n]*?\b([A-Za-z0-9_.-]+)==([0-9][^\s\"']*)", path.read_text()):
+                pins += 1
+                with self.subTest(workflow=path.name, package=name):
+                    self.assertEqual(version, locked.get(name.lower()), f"{name} is {locked.get(name.lower())} in uv.lock")
+        self.assertGreaterEqual(pins, 1)
+
+    def test_a_crashed_retrain_is_a_failure_not_a_blocked_challenger(self):
+        # Python exits 1 on a traceback, the same code smlops train uses for a challenger the gate blocked. The
+        # retrain step must tell them apart by the gate's own record, or a crash ends as a green run with a warning.
+        import os
+        import subprocess
+        import tempfile
+        flow = yaml.safe_load((ROOT / ".github/workflows/retrain.yml").read_text())
+        (step,) = [s for s in flow["jobs"]["retrain"]["steps"] if s.get("name") == "Retrain on existing plus recent tickets"]
+        fake = """#!/usr/bin/env bash
+out=""; while [ $# -gt 0 ]; do [ "$1" = -o ] && out="$2"; shift; done
+case "$FAKE" in
+  crash) [ -n "$out" ] && [[ "$out" == runs/* ]] && { echo Traceback >&2; exit 1; } ;;
+  blocked) [[ "$out" == runs/* ]] && { mkdir -p "$out"; echo '{"passed": false}' > "$out/gate.json"; exit 1; } ;;
+esac
+exit 0
+"""
+        for mode, expected in (("crash", 1), ("blocked", 0)):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as d:
+                Path(d, "bin").mkdir()
+                Path(d, "bin", "smlops").write_text(fake)
+                Path(d, "bin", "smlops").chmod(0o755)
+                env = {**os.environ, "PATH": f"{d}/bin:{os.environ['PATH']}", "FAKE": mode, "RUNNER_TEMP": d,
+                       "GITHUB_STEP_SUMMARY": f"{d}/summary.md", "GITHUB_RUN_NUMBER": "7", "EVENT": "schedule",
+                       "DRIFT": "0.6"}
+                run = subprocess.run(["bash", "-eo", "pipefail", "-c", step["run"]], cwd=d, env=env,
+                                     capture_output=True, text=True)
+                self.assertEqual(run.returncode, expected, run.stdout + run.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

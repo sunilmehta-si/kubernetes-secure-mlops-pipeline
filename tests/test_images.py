@@ -23,7 +23,8 @@ def envelope(predicate_type, predicate):
 def provenance(kind, build_type=BUILD_TYPE, model="ticket-router", version="4"):
     params = {"kind": kind, **({"model": model, "version": version} if kind == "model" else {})}
     return {"buildDefinition": {"buildType": build_type, "externalParameters": params,
-                                "resolvedDependencies": [{"uri": "git+x", "digest": {"gitCommit": "c" * 40}}]},
+                                "resolvedDependencies": [{"uri": "git+x", "digest": {"gitCommit": "c" * 40}},
+                                                         {"uri": "smlops:x", "digest": {"sha256": "d" * 64}}]},
             "runDetails": {"builder": {"id": "local"}}}
 
 
@@ -93,6 +94,12 @@ class VerifyImageTests(unittest.TestCase):
             verify_image("kind-registry:5000/ticket-router:v4", self.key, "model", cosign=self.cosign({}))
         with self.assertRaisesRegex(ImageError, "cosign is needed"):
             verify_image(MODEL, self.key, "model", cosign=str(Path(self.dir.name, "missing")))
+
+    def test_provenance_naming_only_its_source_is_refused_as_admission_refuses_it(self):
+        bare = provenance("server")
+        bare["buildDefinition"]["resolvedDependencies"] = bare["buildDefinition"]["resolvedDependencies"][:1]
+        with self.assertRaisesRegex(ImageError, "resolved dependencies"):
+            verify_image(SERVER, self.key, "server", cosign=self.cosign({"slsaprovenance1": [envelope(PREDICATE_TYPE, bare)]}))
 
 
 if __name__ == "__main__":

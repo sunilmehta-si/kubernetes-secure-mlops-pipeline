@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from secure_mlops.config import ConfigError, TrainConfig, load
+from secure_mlops.config import ConfigError, TrainConfig, load, parse
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -27,3 +27,29 @@ class ConfigTests(unittest.TestCase):
         for bad in ({"c": 0}, {"ngram_max": 0}, {"class_weight": "heavy"}):
             with self.assertRaises(ConfigError):
                 TrainConfig(**bad)
+
+    def test_values_of_the_wrong_type_are_errors(self):
+        # min_df: 1.0 is a share of tickets to sklearn (every ticket), not a count; true is not an n-gram size
+        for text in ("min_df: 1.0", "ngram_max: true", "max_features: 20000.0", "seed: 7.5", "seed: -1",
+                     "sublinear_tf: 'no'", "sublinear_tf: 1", "c: .nan", "c: .inf", "c: true", "c: '4'"):
+            with self.subTest(text=text), self.assertRaises(ConfigError):
+                parse(text)
+
+    def test_c_written_without_a_decimal_point_is_the_same_parameter(self):
+        self.assertEqual(parse("c: 4").params_hash(), TrainConfig().params_hash())
+        self.assertEqual(parse("c: 4"), TrainConfig())
+
+    def test_a_key_that_is_not_text_is_named_not_a_crash(self):
+        for text, named in (("1: 2\n", "1"), ("1: 2\nnull: 3\nc: 1.0\n", "1, None"), ("true: 1\n", "True")):
+            with self.subTest(text=text), self.assertRaisesRegex(ConfigError, f"unknown key\\(s\\) {named};"):
+                parse(text)
+
+    def test_a_parameter_set_twice_is_an_error_not_the_last_one_wins(self):
+        # a reviewer reading the first c would approve a different model than the second c trains
+        with self.assertRaisesRegex(ConfigError, "t.yaml: c is set twice"):
+            parse("c: 4.0\nmin_df: 2\nc: 0.1\n", "t.yaml")
+
+    def test_text_that_is_not_yaml_is_a_config_error(self):
+        for text in ("c: [4.0\n", "c: 4.0\n  seed: 7\n", "? [a]\n: 1\n"):
+            with self.subTest(text=text), self.assertRaisesRegex(ConfigError, "^t.yaml: "):
+                parse(text, "t.yaml")

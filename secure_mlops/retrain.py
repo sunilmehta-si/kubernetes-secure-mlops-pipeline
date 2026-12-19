@@ -33,6 +33,12 @@ def combine(base_dir: str | Path, recent_dir: str | Path, out_dir: str | Path) -
         if frame["ticket_id"].duplicated().any():
             raise StepError(f"{name}: the base and recent data share ticket ids; they must be different tickets")
         sides[name] = frame[~frame["text"].isin(held_out)].sort_values("ticket_id").reset_index(drop=True)
+    split_of: dict[str, str] = {}
+    for name, frame in (("train", sides["train"]), ("validation", sides["validation"]), ("test", recent["test"])):
+        for ticket in frame["ticket_id"]:
+            if split_of.setdefault(ticket, name) != name:
+                raise StepError(f"ticket {ticket} is in both {split_of[ticket]} and {name}; "
+                                f"a ticket belongs to one split only")
     fingerprints = write(Splits(sides["train"], sides["validation"], recent["test"]), out_dir)
     validate_splits(out_dir)
     manifest = {"combined": {"base": str(base_dir), "recent": str(recent_dir),
@@ -47,8 +53,11 @@ def combine(base_dir: str | Path, recent_dir: str | Path, out_dir: str | Path) -
 
 def retrain_reasons(payload: dict) -> list[str]:
     """Firing alerts labelled action=retrain, as 'AlertName: summary', from an Alertmanager webhook payload."""
+    alerts = payload.get("alerts", [])
+    if not isinstance(alerts, list):
+        raise ValueError("alerts must be a list")
     reasons = []
-    for alert in payload.get("alerts", []):
+    for alert in alerts:
         labels = alert.get("labels", {})
         if alert.get("status") == "firing" and labels.get("action") == "retrain":
             summary = alert.get("annotations", {}).get("summary", "")

@@ -35,6 +35,15 @@ class AuditSummaryTests(unittest.TestCase):
         self.assertIn("| nobody | 0 | 0 | 0 | - |", markdown({"clients": {"nobody": {
             "requests": 0, "tickets": 0, "confirmed": 0, "correct": 0, "accuracy": None}}, "models": {}, "skipped": 0}))
 
+    def test_feedback_with_an_impossible_correct_count_is_skipped_not_a_crash(self):
+        lines = [event("feedback", "a", 2, correct=2),
+                 event("feedback", "a", 2, correct="two"), event("feedback", "a", 2, correct=None),
+                 event("feedback", "a", 2, correct=5), event("feedback", "a", 2, correct=-1),
+                 event("feedback", "a", -3, correct=0), event("predict", "a", 2.5, digest="sha256:aa")]
+        s = summarize(lines)
+        self.assertEqual(s["clients"]["a"], {"requests": 0, "tickets": 0, "confirmed": 2, "correct": 2, "accuracy": 1.0})
+        self.assertEqual(s["skipped"], 6)
+
 
 if __name__ == "__main__":
     unittest.main()
