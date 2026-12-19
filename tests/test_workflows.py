@@ -87,6 +87,18 @@ class WorkflowTests(unittest.TestCase):
         for name, job in flow["jobs"].items():
             self.assertNotIn("latest", str(job["runs-on"]), name)     # ubuntu-latest moved to 26.04 under us once
 
+    def test_a_package_pip_installs_in_a_workflow_is_the_version_uv_lock_pins(self):
+        # A pin outside uv.lock does not move when the lock is bumped: pyyaml stayed at 6.0.3 here after 6.0.4.
+        import tomllib
+        locked = {p["name"]: p.get("version") for p in tomllib.loads((ROOT / "uv.lock").read_text())["package"]}
+        pins = 0
+        for path in WORKFLOWS:
+            for name, version in re.findall(r"pip install[^\n]*?\b([A-Za-z0-9_.-]+)==([0-9][^\s\"']*)", path.read_text()):
+                pins += 1
+                with self.subTest(workflow=path.name, package=name):
+                    self.assertEqual(version, locked.get(name.lower()), f"{name} is {locked.get(name.lower())} in uv.lock")
+        self.assertGreaterEqual(pins, 1)
+
 
 if __name__ == "__main__":
     unittest.main()
