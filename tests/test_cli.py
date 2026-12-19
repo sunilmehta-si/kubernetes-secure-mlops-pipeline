@@ -455,3 +455,23 @@ class DataValidateUnreadableCliTests(unittest.TestCase):
             self.assertEqual(main(["data", "validate", str(binary)]), 2)
         self.assertIn("No columns to parse", err.getvalue())
         self.assertIn("utf-8", err.getvalue())
+
+
+class RollbackAndRetireHintsCliTests(unittest.TestCase):
+    def test_the_next_steps_name_the_directory_prod_is_released_from(self):
+        import re
+        from contextlib import redirect_stderr
+        from unittest import mock
+
+        from secure_mlops import registry
+        from secure_mlops.gitops import ROOT, release_dir
+        with redirect_stderr(io.StringIO()) as err, \
+                mock.patch.object(registry, "rollback", return_value=registry.Version("ticket-router", "1")), \
+                mock.patch.object(registry, "retire", return_value=["champion"]):
+            self.assertEqual(main(["rollback", "--tracking-uri", "sqlite:///:memory:"]), 0)
+            self.assertEqual(main(["retire", "--reason", "replaced", "--by", "@owner",
+                                   "--tracking-uri", "sqlite:///:memory:"]), 0)
+        named = set(re.findall(r"deploy/gitops/[\w/-]+", err.getvalue()))
+        self.assertEqual(named, {release_dir("prod").relative_to(ROOT).as_posix() + "/"})
+        for path in re.findall(r"configs/models/[\w.-]+", err.getvalue()):
+            self.assertTrue((ROOT / path).is_file(), path)

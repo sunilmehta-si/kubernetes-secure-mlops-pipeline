@@ -323,7 +323,7 @@ def _cmd_rollback(args: argparse.Namespace) -> int:
         print(f"smlops: {exc}", file=sys.stderr)
         return 1
     print(f"smlops: {args.model_name} champion is v{version.version} again. The registry follows at once; "
-          f"production follows its release: revert the commit that last changed deploy/gitops/production/",
+          f"production follows its release: revert the commit that last changed deploy/gitops/rendered/prod/",
           file=sys.stderr)
     return 0
 
@@ -342,7 +342,7 @@ def _cmd_retire(args: argparse.Namespace) -> int:
     print(f"smlops: {args.model_name} retired in the registry"
           f" (removed {', '.join(removed) if removed else 'no aliases, none were set'}). To finish, in one pull request:\n"
           f"  1. set retired and retired_reason in configs/models/{args.model_name}.yaml, so nothing trains it again\n"
-          f"  2. delete the manifests in deploy/gitops/production/; Argo CD then removes the endpoint\n"
+          f"  2. delete the release in deploy/gitops/rendered/prod/; Argo CD then removes the endpoint\n"
           f"  Its versions, signatures and records stay in the registry for audit.", file=sys.stderr)
     return 0
 
