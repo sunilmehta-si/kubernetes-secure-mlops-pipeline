@@ -41,3 +41,11 @@ class RiskTests(unittest.TestCase):
                        {"retired": "soon", "retired_reason": "why"}):
             with self.subTest(change=change), self.assertRaisesRegex(RiskError, "retired"):
                 parse({**ENTRY, **change})
+
+    def test_a_date_with_a_time_of_day_is_refused_not_a_crash_later(self):
+        entry = yaml.safe_load(yaml.safe_dump(ENTRY).replace("review_by: 2027-04-18", "review_by: 2027-04-18 12:00:00"))
+        self.assertIsInstance(entry["review_by"], dt.datetime)                 # what YAML makes of it
+        with self.assertRaisesRegex(RiskError, "must be dates"):
+            parse(entry)
+        with self.assertRaisesRegex(RiskError, "retired must be a date"):
+            parse({**ENTRY, "retired": dt.datetime(2026, 11, 1, 9, 0), "retired_reason": "replaced"})

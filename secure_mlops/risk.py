@@ -48,6 +48,12 @@ class RiskEntry:
             raise RiskError(f"{self.name}: risk review was due by {self.review_by}; review the entry before promoting")
 
 
+def _is_date(value) -> bool:
+    """A calendar day. YAML reads `2027-04-18 12:00` as a datetime, which is a date subclass that cannot be compared
+    with today's date."""
+    return isinstance(value, dt.date) and not isinstance(value, dt.datetime)
+
+
 def parse(data: dict, source: str = "risk entry") -> RiskEntry:
     if not isinstance(data, dict):
         raise RiskError(f"{source}: expected a mapping")
@@ -63,12 +69,12 @@ def parse(data: dict, source: str = "risk entry") -> RiskEntry:
     if data["risk_tier"] == "high" and data["human_in_the_loop"] is not True:
         raise RiskError(f"{source}: a high-risk model must keep a human in the loop")
     reviewed, review_by = data["reviewed"], data["review_by"]
-    if not isinstance(reviewed, dt.date) or not isinstance(review_by, dt.date) or review_by <= reviewed:
-        raise RiskError(f"{source}: reviewed and review_by must be dates, review_by after reviewed")
+    if not _is_date(reviewed) or not _is_date(review_by) or review_by <= reviewed:
+        raise RiskError(f"{source}: reviewed and review_by must be dates (YYYY-MM-DD), review_by after reviewed")
     retired, reason = data.get("retired"), str(data.get("retired_reason") or "").strip()
     if (retired is None) != (not reason):
         raise RiskError(f"{source}: retired and retired_reason go together")
-    if retired is not None and not isinstance(retired, dt.date):
+    if retired is not None and not _is_date(retired):
         raise RiskError(f"{source}: retired must be a date")
     return RiskEntry(data["name"], str(data["owner"]), data["intended_use"], tuple(data["out_of_scope"]),
                      data["risk_tier"], data["affected_people"], bool(data["human_in_the_loop"]),
