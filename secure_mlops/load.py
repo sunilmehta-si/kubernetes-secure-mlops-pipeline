@@ -82,7 +82,7 @@ def run(url: str, api_key: str, requests_total: int, concurrency: int, tickets_p
     the measurements."""
     if requests_total < 1 or concurrency < 1 or not 1 <= tickets_per_request <= 64:
         raise LoadError("requests and concurrency must be positive, tickets per request between 1 and 64")
-    if rate is not None and rate <= 0:
+    if rate is not None and not (math.isfinite(rate) and rate > 0):
         raise LoadError("rate must be positive (requests a second), or left unset to go as fast as the workers go")
     headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
     bodies = [{"instances": [{"text": TICKETS[(i + j) % len(TICKETS)]} for j in range(tickets_per_request)]}

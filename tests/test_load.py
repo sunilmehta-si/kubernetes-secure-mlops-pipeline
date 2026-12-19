@@ -152,5 +152,12 @@ class ObjectivesTests(unittest.TestCase):
                     load_objectives(Path(d, "s.yaml"))
 
 
+    def test_a_rate_that_is_not_a_finite_number_is_refused(self):
+        # --rate nan or inf parses as a float; the run would go unpaced while its report says otherwise
+        for rate in (float("nan"), float("inf")):
+            with self.subTest(rate=rate), self.assertRaisesRegex(LoadError, "rate must be positive"):
+                run("http://127.0.0.1:9/never-reached", "k", requests_total=1, concurrency=1, rate=rate)
+
+
 if __name__ == "__main__":
     unittest.main()
