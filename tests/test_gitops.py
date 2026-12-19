@@ -241,5 +241,21 @@ class CiArgoCdTests(unittest.TestCase):
                 ci_argocd(source, revision)
 
 
+class ReleasePathDocsTests(unittest.TestCase):
+    def test_the_docs_name_the_directory_releases_are_rendered_to(self):
+        # releases live in deploy/gitops/rendered/<env>/; deploy/gitops/production/ never existed
+        import re
+        root = Path(__file__).resolve().parents[1]
+        envs = {"dev", "staging", "prod", "<env>", "*", "{{ .env }}"}
+        for doc in sorted((root / "docs").glob("*.md")) + [root / "README.md"]:
+            for path in re.findall(r"deploy/gitops/[\w./<>{} *-]*?(?=[`)\s,]|$)", doc.read_text(), re.M):
+                parts = path.rstrip("/.").split("/")
+                with self.subTest(doc=doc.name, path=path):
+                    if len(parts) > 2 and parts[2] not in ("argocd", "envs", "rendered"):
+                        self.fail(f"{doc.name} names {path}, which is not under argocd/, envs/ or rendered/")
+                    if len(parts) > 3 and parts[2] == "rendered":
+                        self.assertIn(parts[3], envs | {"README.md"})
+
+
 if __name__ == "__main__":
     unittest.main()
