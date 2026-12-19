@@ -1,5 +1,6 @@
 import json
 import os
+import sys
 import tempfile
 import unittest
 import zipfile
@@ -55,3 +56,20 @@ class SafeLoadTests(unittest.TestCase):
             with self.assertRaisesRegex(UnsafeModelError, "trusted types"):
                 load(str(path))
             self.assertFalse(ran.exists())
+
+    def test_a_model_that_ships_code_is_refused_before_its_code_can_be_imported(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "m"
+            save_model(MODEL, path)
+            (path / "code").mkdir()
+            (path / "code" / "smlops_planted.py").write_text("raise SystemExit('model code ran')\n")
+            meta = yaml.safe_load((path / "MLmodel").read_text())
+            meta["flavors"]["sklearn"]["code"] = "code"         # MLflow puts this directory first on sys.path
+            (path / "MLmodel").write_text(yaml.safe_dump(meta))
+            before = list(sys.path)
+            try:
+                with self.assertRaisesRegex(UnsafeModelError, "ships code"):
+                    load(str(path))
+                self.assertEqual(sys.path, before)
+            finally:
+                sys.path[:] = before

@@ -2,7 +2,8 @@
 
 The format is read from the model's MLmodel metadata before anything is deserialised, so a pickled model, whether
 an old one or one planted in the registry, is refused without being opened. So is a skops model whose metadata
-widens skops' allow-list of types it may create, since that list is what keeps skops from running code.
+widens skops' allow-list of types it may create, since that list is what keeps skops from running code, and one
+that ships a code directory, which loading would put on the import path.
 """
 from __future__ import annotations
 
@@ -50,4 +51,9 @@ def load(uri: str):
     if flavor.get("skops_trusted_types"):
         raise UnsafeModelError(f"{uri} adds its own trusted types {flavor['skops_trusted_types']!r} to skops' "
                                f"allow-list; refusing to load it")
+    # MLflow puts a model's code directory first on sys.path while loading it, so a later import of any module
+    # named there would run the model's own files
+    if flavor.get("code"):
+        raise UnsafeModelError(f"{uri} ships code ({flavor['code']!r}) that loading would put on the import path; "
+                               f"refusing to load it")
     return mlflow.sklearn.load_model(uri)
