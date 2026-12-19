@@ -14,6 +14,7 @@ drift-alert. Everything else is acknowledged and dropped.
 """
 from __future__ import annotations
 
+import http.client
 import json
 import logging
 import re
@@ -35,6 +36,8 @@ EVENT_TYPE = "drift-alert"
 LOG = logging.getLogger("smlops.relay")
 Dispatch = Callable[[str, dict], None]          # (event type, client payload)
 REPO = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+# Alertmanager's webhook for a group of alerts is a few KB; refuse anything far larger before holding it in memory.
+MAX_BODY_BYTES = 1024 * 1024
 
 
 class DispatchError(RuntimeError):
@@ -50,7 +53,12 @@ def github_dispatcher(repo: str, token_file: str | Path, api: str = "https://api
     url = f"{api.rstrip('/')}/repos/{repo}/dispatches"
 
     def dispatch(event_type: str, client_payload: dict) -> None:
-        token = Path(token_file).read_text().strip()
+        try:
+            token = Path(token_file).read_text().strip()
+        except OSError as exc:                       # a Secret not mounted yet, or mid-rotation
+            raise DispatchError(f"the GitHub token could not be read: {exc.strerror or exc}") from None
+        if not token:
+            raise DispatchError("the GitHub token file is empty")
         body = json.dumps({"event_type": event_type, "client_payload": client_payload}).encode()
         request = urllib.request.Request(url, data=body, method="POST", headers={
             "Accept": "application/vnd.github+json", "Authorization": f"Bearer {token}",
@@ -61,8 +69,9 @@ def github_dispatcher(repo: str, token_file: str | Path, api: str = "https://api
                     raise DispatchError(f"GitHub answered {response.status}, expected 204")
         except urllib.error.HTTPError as exc:
             raise DispatchError(f"GitHub refused the dispatch: HTTP {exc.code}") from None
-        except (urllib.error.URLError, TimeoutError) as exc:
-            raise DispatchError(f"GitHub could not be reached: {exc}") from None
+        except (urllib.error.URLError, OSError, http.client.HTTPException) as exc:
+            # a dropped connection surfaces as http.client.RemoteDisconnected, which urllib does not wrap
+            raise DispatchError(f"GitHub could not be reached: {exc!r}") from None
 
     return dispatch
 
@@ -113,8 +122,17 @@ def create_relay(dispatch: Dispatch, api_keys: dict[str, str], cooldown_seconds:
         if authenticate(api_keys, presented) is None:
             raise HTTPException(status_code=401, detail="a valid token is required",
                                 headers={"WWW-Authenticate": "Bearer"})
+        declared = request.headers.get("content-length")
+        if declared is not None and (not declared.isdigit() or int(declared) > MAX_BODY_BYTES):
+            raise HTTPException(status_code=413, detail=f"request body over {MAX_BODY_BYTES} bytes")
+        body, size = [], 0
+        async for chunk in request.stream():          # a chunked body is cut off at the limit, not read in full
+            size += len(chunk)
+            if size > MAX_BODY_BYTES:
+                raise HTTPException(status_code=413, detail=f"request body over {MAX_BODY_BYTES} bytes")
+            body.append(chunk)
         try:
-            payload = json.loads(await request.body())
+            payload = json.loads(b"".join(body))
             if not isinstance(payload, dict):
                 raise ValueError("not a JSON object")
             alerts = forwarded(payload)
@@ -132,7 +150,7 @@ def create_relay(dispatch: Dispatch, api_keys: dict[str, str], cooldown_seconds:
             previous, state["last"] = state["last"], now
         try:
             dispatch(EVENT_TYPE, {"alerts": alerts})
-        except DispatchError as exc:
+        except Exception as exc:                 # noqa: BLE001 - any failure must release the cooldown and be counted
             with lock:
                 state["last"] = previous       # a failed dispatch must not hold back the next alert
             LOG.error(json.dumps({"event": "retrain-dispatch-failed", "error": str(exc)}))

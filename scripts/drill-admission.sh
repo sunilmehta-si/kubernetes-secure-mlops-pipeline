@@ -3,6 +3,7 @@
 #   1. an unsigned image in serving        -> rejected by verify-model-signatures (G6, T7)
 #   1b. an image signed with the pipeline's key but without provenance -> rejected by the same policy (G5)
 #   1c. `smlops verify-image`, the pre-release check, refuses both of those images too
+#   1d. a debug container (kubectl debug) with the unsigned image, added to the running model pod -> rejected too
 #   2. a signed image referenced by tag    -> rejected by require-registry-and-digest
 #   3. a client outside the allowed namespaces calls the model -> blocked by the network policy
 #   4. an allowed client without an API key                    -> 401 from the server (T9)
@@ -66,6 +67,24 @@ elif grep -q "verify-model-signatures" <<<"$out" && grep -qi "attestation" <<<"$
   echo "PASS: an image signed by the pipeline's key but without provenance rejected by verify-model-signatures"
 else
   echo "FAIL: the signed-only image was rejected, but not for missing provenance: $out"; failed=1
+fi
+
+# 1d. a debug container added to the running model pod (what `kubectl debug` does): the unsigned image again. It
+# arrives through the pods/ephemeralcontainers subresource, which the CEL policies cover only because they list it.
+# Server-side dry run: nothing is added either way. The container meets Pod Security "restricted", so only the
+# policy can refuse it.
+predictor="$(kubectl -n serving get pod -l serving.kserve.io/inferenceservice=ticket-router \
+  -o jsonpath='{.items[0].metadata.name}')"
+patch="$(jq -cn --arg image "$unsigned" '{spec: {ephemeralContainers: [{name: "drill-debug", image: $image,
+  command: ["sleep", "60"], targetContainerName: "kserve-container",
+  securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: ["ALL"]}}}]}}')"
+if out="$(kubectl -n serving patch pod "$predictor" --subresource=ephemeralcontainers --type=merge \
+            -p "$patch" --dry-run=server 2>&1)"; then
+  echo "FAIL: a debug container with an unsigned image was added to $predictor"; failed=1
+elif grep -q "verify-model-signatures" <<<"$out"; then
+  echo "PASS: a debug container with an unsigned image rejected by verify-model-signatures"
+else
+  echo "FAIL: the debug container was rejected, but not by verify-model-signatures: $out"; failed=1
 fi
 
 # 1c. the pre-release check must agree with admission on both images

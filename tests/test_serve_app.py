@@ -82,6 +82,57 @@ class InputLimitTests(unittest.TestCase):
         self.assertEqual(r.status_code, 413)
 
 
+class StreamedBodyTests(unittest.TestCase):
+    """Raw ASGI, as a server delivers a chunked body: TestClient would read the whole body before the app sees it."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.dir = tempfile.TemporaryDirectory()
+        _, public = make_bundle(Path(cls.dir.name, "b"), Path(cls.dir.name, "keys"))
+        cls.app = create_app(load_verified(Path(cls.dir.name, "b"), public), KEYS)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.dir.cleanup()
+
+    def call(self, headers, chunks):
+        import asyncio
+        pulled, sent = [], []
+        scope = {"type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "POST", "scheme": "http",
+                 "path": "/v1/models/ticket-router:predict", "raw_path": b"/v1/models/ticket-router:predict",
+                 "query_string": b"", "root_path": "", "server": ("test", 80), "client": ("test", 1),
+                 "headers": [(k.lower().encode(), v.encode()) for k, v in headers.items()]}
+
+        async def receive():
+            if len(pulled) < len(chunks):
+                pulled.append(chunks[len(pulled)])
+                return {"type": "http.request", "body": pulled[-1], "more_body": len(pulled) < len(chunks)}
+            await asyncio.sleep(3600)          # nothing more is coming
+
+        async def send(message):
+            sent.append(message)
+        asyncio.run(asyncio.wait_for(self.app(scope, receive, send), 30))
+        status = next(m["status"] for m in sent if m["type"] == "http.response.start")
+        return status, len(pulled)
+
+    def test_a_chunked_body_is_cut_off_at_the_limit_not_read_in_full(self):
+        from secure_mlops.serve.app import MAX_BODY_BYTES
+        chunk = b"x" * 65536
+        chunks = [chunk] * (16 * MAX_BODY_BYTES // len(chunk))             # 16 times the limit, no Content-Length
+        status, pulled = self.call({"content-type": "application/json", **AUTH}, chunks)
+        self.assertEqual(status, 413)
+        self.assertLessEqual(pulled * len(chunk), MAX_BODY_BYTES + len(chunk))
+
+    def test_a_caller_without_a_key_is_refused_before_any_of_the_body_is_read(self):
+        status, pulled = self.call({"content-type": "application/json"}, [b"x" * 65536] * 64)
+        self.assertEqual((status, pulled), (401, 0))
+
+    def test_a_chunked_body_within_the_limit_still_reaches_the_route(self):
+        body = json.dumps({"instances": [{"text": "my parcel never arrived"}]}).encode()
+        status, _ = self.call({"content-type": "application/json", **AUTH}, [body[:10], body[10:]])
+        self.assertEqual(status, 200)
+
+
 class AuditLogTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

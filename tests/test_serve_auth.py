@@ -32,3 +32,23 @@ class AuthTests(unittest.TestCase):
                     load(path)
             with self.assertRaisesRegex(KeyFileError, "lowercase"):
                 add_client(path, "Bad Client")
+
+    def test_a_client_id_with_a_trailing_newline_is_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d, "keys.txt")
+            with self.assertRaisesRegex(KeyFileError, "lowercase"):
+                add_client(path, "ops\n")
+            self.assertFalse(path.exists())
+            path.write_text("ops\n:" + "a" * 64 + "\n")   # nor does load() take one split across lines
+            with self.assertRaises(KeyFileError):
+                load(path)
+
+    def test_a_client_is_added_to_a_hand_edited_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d, "keys.txt")
+            path.write_text("# API keys for ticket-router\n")              # comments only: the first client
+            first = add_client(path, "support-tool")
+            path.write_text(path.read_text().rstrip("\n"))                  # last line without its newline
+            second = add_client(path, "ops")
+            entries = load(path)
+            self.assertEqual((authenticate(entries, first), authenticate(entries, second)), ("support-tool", "ops"))

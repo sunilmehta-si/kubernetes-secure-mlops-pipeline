@@ -40,13 +40,17 @@ jobs:
           python-version: "3.12"
       - uses: ./.github/actions/setup-uv
       - run: uv sync --frozen --python "$(which python)" && echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+      # kind and cosign at the versions pinned in deploy/versions.env, the one place a bump is made.
+      - name: Pins
+        id: pins
+        run: grep -E '^[A-Z0-9_]+=' deploy/versions.env >> "$GITHUB_OUTPUT"
       - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
         with:
-          version: v0.33.0
+          version: ${{ steps.pins.outputs.KIND_VERSION }}
           install_only: true
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
-          cosign-release: v3.1.4
+          cosign-release: ${{ steps.pins.outputs.COSIGN_VERSION }}
       - name: Cluster and registry
         run: |
           echo "127.0.0.1 kind-registry" | sudo tee -a /etc/hosts

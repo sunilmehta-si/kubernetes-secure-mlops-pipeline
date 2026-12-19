@@ -18,7 +18,8 @@ results:
     result: pass
   - policy: require-registry-and-digest
     isValidatingPolicy: true
-    resources: ["serving/uses-a-tag", "serving/other-registry", "serving/init-container-by-tag"]
+    resources: ["serving/uses-a-tag", "serving/other-registry", "serving/init-container-by-tag",
+                "serving/ephemeral-container-by-tag"]
     kind: Pod
     result: fail
   - policy: harden-serving-pods

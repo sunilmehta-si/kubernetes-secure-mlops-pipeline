@@ -239,6 +239,12 @@ class NodeImageTests(unittest.TestCase):
         self.assertEqual(seen, [("kubernetes-sigs/kind", "v0.33.0")])
         pins["KIND_NODE_IMAGE"] = "kindest/node:v1.37.0@sha256:" + "c" * 64      # same tag, another release's build
         self.assertFalse(versions.node_image_listed(pins, body))
+        pins["KIND_NODE_IMAGE"] = "kindest/node:v1.37.0"                         # the tag alone pins nothing
+        self.assertFalse(versions.node_image_listed(pins, body))
+
+    def test_the_committed_node_image_is_pinned_by_digest(self):
+        image = versions.load_pins(ROOT / "deploy/versions.env")["KIND_NODE_IMAGE"]
+        self.assertRegex(image, r"^kindest/node:v\d+\.\d+\.\d+@sha256:[0-9a-f]{64}$")
 
     def test_the_committed_pins_pass_against_the_real_notes_shape(self):
         pins = versions.load_pins(ROOT / "deploy/versions.env")
