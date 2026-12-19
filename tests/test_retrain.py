@@ -36,6 +36,18 @@ class CombineTests(unittest.TestCase):
         with self.assertRaisesRegex(StepError, "share ticket ids"):
             combine(self.base, self.base, Path(self.dir.name, "twice"))
 
+    def test_a_ticket_in_two_combined_splits_is_refused(self):
+        # A ticket the base trained on, exported again in the recent validation split, would sit in both training
+        # and validation: early stopping and thresholds would be tuned on a ticket the model has seen.
+        import shutil
+        recent = Path(self.dir.name, "recent-overlap")
+        shutil.copytree(self.recent, recent)
+        seen = (self.base / "train.csv").read_text().splitlines()[1]
+        with open(recent / "validation.csv", "a") as f:
+            f.write(seen + "\n")
+        with self.assertRaisesRegex(StepError, f"{seen.split(',')[0]} is in both train and validation"):
+            combine(self.base, recent, Path(self.dir.name, "overlap"))
+
 
 class AlertTests(unittest.TestCase):
     def alert(self, name, status="firing", **labels):
