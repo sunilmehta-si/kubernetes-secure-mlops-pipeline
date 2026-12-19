@@ -4,8 +4,9 @@ Kyverno checks signatures and attestations when a pod is created; this checks th
 cosign, so a release that would be rejected on the cluster never reaches a pull request:
 
 - the image is signed with the pipeline's cosign key;
-- it carries a SLSA v1 provenance attestation from this repository's publish step, naming the expected model
-  and version for a model image;
+- it carries a SLSA v1 provenance attestation from this repository's publish step, naming at least two resolved
+  dependencies (the source commit and what the image was built from) and, for a model image, the expected model and
+  version;
 - a model image also carries its CycloneDX ML-BOM attestation, describing a machine-learning model.
 
 The key was made for the pipeline and never uploaded to a transparency log, so the log is ignored on purpose.
@@ -78,6 +79,9 @@ def verify_image(ref: str, public_key: str | Path, kind: str, model: str | None 
     ours = [p for p in provenance if p.get("buildDefinition", {}).get("buildType") == BUILD_TYPE]
     if not ours:
         raise ImageError(f"{ref}: provenance was not produced by this repository's publish step")
+    if len(ours[0]["buildDefinition"].get("resolvedDependencies") or []) < 2:      # as the admission policy requires
+        raise ImageError(f"{ref}: provenance names fewer than two resolved dependencies (the source and what the "
+                         "image was built from)")
     params = ours[0]["buildDefinition"].get("externalParameters", {})
     if params.get("kind") != kind:
         raise ImageError(f"{ref}: provenance says this is a {params.get('kind')!r} image, expected {kind}")
