@@ -79,3 +79,10 @@ class PiiTests(unittest.TestCase):
                 self.assertEqual(scan(text), [])
         self.assertEqual([f.kind for f in scan("IBAN GB48 WEST 1234 0123 4567 89")], ["IBAN"])
         self.assertEqual([f.kind for f in scan("amex 3782 000002 10005 ok")], ["payment card"])
+
+    def test_a_greeting_typed_in_lower_case_still_names_the_person(self):
+        for text, name in (("hi Priya, the app crashes on login", "Priya"), ("hello Sam my parcel is late", "Sam"),
+                           ("dear Mr Okafor, the refund never came", "Okafor")):
+            with self.subTest(text=text):
+                self.assertEqual([(f.kind, f.masked) for f in scan(text)], [("name", name[0] + "*" * max(3, len(name) - 2) + name[-1])])
+        self.assertEqual(scan("hi team, hi All, hello there"), [])

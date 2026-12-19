@@ -30,7 +30,7 @@ IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b"
 _NAME = r"[A-Z][a-z]+(?:['-][A-Z]?[a-z]+)?(?:\s+(?:(?:van|von|de|da|del|di|al|bin|der|den)\s+)?[A-Z][a-z]+(?:['-][A-Z]?[a-z]+)?){0,2}"
 NAME_CUES = re.compile(
     r"(?:\b(?:[Mm]y name is|[Tt]his is|[Ii] am|[Ii]'m)\s+(?P<intro>" + _NAME + r")"
-    r"|\b(?:Dear|Hi|Hello)\s+(?:(?:Mr|Mrs|Ms|Dr)\.?\s+)?(?P<greeting>" + _NAME + r")"
+    r"|\b(?:[Dd]ear|[Hh]i|[Hh]ello)\s+(?:(?:Mr|Mrs|Ms|Dr)\.?\s+)?(?P<greeting>" + _NAME + r")"
     r"|\b(?:[Rr]egards|[Tt]hanks|[Tt]hank you|[Cc]heers|[Ss]incerely|[Bb]est)\s*,\s*(?P<signoff>" + _NAME + r"))")
 # Words that follow those cues without being a person: "this is Urgent", "Thanks, Support Team", "Hi All"
 NOT_A_NAME = {"all", "team", "support", "there", "everyone", "again", "urgent", "still", "not", "unable", "the",
