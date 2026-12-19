@@ -11,7 +11,7 @@ from dataclasses import dataclass
 import os
 from pathlib import Path
 
-import yaml
+from . import yamlfile
 
 TIERS = ("minimal", "limited", "high")
 PERSONAL_DATA = ("none", "pseudonymised", "personal")
@@ -95,7 +95,7 @@ def load(model_name: str, directory: str | Path | None = None) -> RiskEntry:
     path = Path(directory or register_dir()) / f"{model_name}.yaml"
     if not path.exists():
         raise RiskError(f"{model_name} has no risk register entry ({path}); add one before promoting")
-    entry = parse(yaml.safe_load(path.read_text()), str(path))
+    entry = parse(yamlfile.parse(path.read_text(), str(path), RiskError), str(path))
     if entry.name != model_name:
         raise RiskError(f"{path}: entry is for {entry.name}, not {model_name}")
     return entry

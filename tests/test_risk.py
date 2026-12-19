@@ -62,3 +62,15 @@ class RiskTests(unittest.TestCase):
             with self.subTest(value=value), self.assertRaisesRegex(RiskError, "human_in_the_loop must be true or false"):
                 parse({**ENTRY, "human_in_the_loop": value})
         self.assertFalse(parse({**ENTRY, "human_in_the_loop": False}).human_in_the_loop)
+
+    def test_an_entry_that_sets_a_field_twice_or_is_not_yaml_is_refused(self):
+        text = (ROOT / "configs/models/ticket-router.yaml").read_text()
+        with tempfile.TemporaryDirectory() as d:
+            # a reviewer reads risk_tier: high and the gate acts on the later risk_tier: minimal
+            (Path(d) / "ticket-router.yaml").write_text(text.replace("risk_tier: minimal", "risk_tier: high") +
+                                                       "risk_tier: minimal\n")
+            with self.assertRaisesRegex(RiskError, "risk_tier is set twice; keep one"):
+                load("ticket-router", d)
+            (Path(d) / "ticket-router.yaml").write_text(text + "out_of_scope: [\n")
+            with self.assertRaisesRegex(RiskError, "not valid YAML"):
+                load("ticket-router", d)
