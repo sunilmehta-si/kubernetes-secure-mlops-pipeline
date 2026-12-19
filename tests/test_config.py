@@ -38,3 +38,8 @@ class ConfigTests(unittest.TestCase):
     def test_c_written_without_a_decimal_point_is_the_same_parameter(self):
         self.assertEqual(parse("c: 4").params_hash(), TrainConfig().params_hash())
         self.assertEqual(parse("c: 4"), TrainConfig())
+
+    def test_a_key_that_is_not_text_is_named_not_a_crash(self):
+        for text, named in (("1: 2\n", "1"), ("1: 2\nnull: 3\nc: 1.0\n", "1, None"), ("true: 1\n", "True")):
+            with self.subTest(text=text), self.assertRaisesRegex(ConfigError, f"unknown key\\(s\\) {named};"):
+                parse(text)
