@@ -57,7 +57,7 @@ The bundle layout is what KServe mounts at `/mnt/models` from the model image:
 |---|---|
 | Starts only if the model's signature verifies against the mounted key; no flag to skip it | [`serve/bundle.py`](../secure_mlops/serve/bundle.py), `smlops serve` |
 | Loads only the skops format | [`safeload.py`](../secure_mlops/safeload.py) |
-| 1-64 tickets per request, 1-2000 characters each, no extra fields, bodies up to 256 KB | [`serve/app.py`](../secure_mlops/serve/app.py) |
+| 1-64 tickets per request, 1-2000 characters each, no extra fields, bodies up to 256 KB, cut off there when sent without a length; a caller without a key is refused before any of its body is read | [`serve/app.py`](../secure_mlops/serve/app.py) |
 | Every prediction needs an API key; keys are stored only as SHA-256 hashes and compared in constant time; 401 otherwise. Health and metrics stay open for the platform | [`serve/auth.py`](../secure_mlops/serve/auth.py) |
 | Per-client ticket budget (600 a minute, bursts of 120 by default): 429 with Retry-After, or 413 for a batch over the burst | [`serve/ratelimit.py`](../secure_mlops/serve/ratelimit.py) |
 | Live drift of its own traffic against the training profile signed into the model ([monitoring](monitoring.md)) | [`serve/live_drift.py`](../secure_mlops/serve/live_drift.py) |
@@ -117,23 +117,26 @@ itself, so switching kubectl to another cluster while a drill runs does not move
 On macOS, port 5000 is used by AirPlay Receiver; turn it off (System Settings → General → AirDrop & Handoff) or
 the registry cannot start.
 
-The [`cluster` workflow](../.github/workflows/cluster.yml) runs these steps on every push. The drill must see four
-rejections: an unsigned image, an image referenced by tag, a client outside the allowed namespaces (curl's own "no
-connection", never a kubectl error), and a request without an API key (401). Every step runs with `pipefail`: an
+The [`cluster` workflow](../.github/workflows/cluster.yml) runs these steps on every push. The drill must see six
+rejections: an unsigned image, an image signed by the pipeline's key but without provenance, a debug container with
+the unsigned image added to the running model pod (as `kubectl debug` does), an image referenced by tag, a client
+outside the allowed namespaces (curl's own "no connection", never a kubectl error), and a request without an API key
+(401). Every step runs with `pipefail`: an
 earlier version piped the drill into `tee`, which hid a failing drill behind a green run until the monitoring
-check exposed it. The latest run, all twenty-four checks:
+check exposed it. The latest run, all twenty-five checks:
 
 ```text
-Argo CD synced release release-40088520433 into serving
+Argo CD synced release release-50471434450 into serving
 ticket-router answered: ["billing","shipping"], model 1
 PASS: an unsigned image rejected by verify-model-signatures
 PASS: an image signed by the pipeline's key but without provenance rejected by verify-model-signatures
+PASS: a debug container with an unsigned image rejected by verify-model-signatures
 PASS: smlops verify-image refused the unsigned image before any release was rendered
 PASS: smlops verify-image refused the signed without provenance image before any release was rendered
 PASS: an image referenced by tag rejected by require-registry-and-digest
 PASS: a client outside the allowed namespaces could not reach the model
 PASS: a request without an API key was refused (401)
-PASS: Prometheus scrapes the served model, digest sha256:c8cbb55c61c2...
+PASS: Prometheus scrapes the served model, digest sha256:e55fba06b4f7...
 PASS: all 13 alert rules loaded
 PASS: live drift is measuring the 2 tickets served so far
 PASS: the keyless drill request is visible to monitoring as a 401
@@ -146,7 +149,7 @@ PASS: the same feedback a second time was refused (409), so no ticket counts twi
 PASS: Prometheus sees the agent-confirmed tickets in live accuracy
 PASS: the audit log shows the support tool's confirmed tickets, without any ticket text
 PASS: 300 requests from inside the cluster met the serving objectives (client view)
-PASS: the server's own p95 over the run was 46.2 ms, within the 250 ms objective (Prometheus view)
+PASS: the server's own p95 over the run was 4.8 ms, within the 250 ms objective (Prometheus view)
 PASS: the endpoint runs the dev release of chart ticket-router-0.3.0, synced under project ml-serving-dev
 PASS: a hand edit to the endpoint was reverted to the release by Argo CD
 PASS: a release adding a ClusterRole and a Secret was refused by the project; neither was created

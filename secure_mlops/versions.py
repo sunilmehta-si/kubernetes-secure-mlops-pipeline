@@ -49,6 +49,10 @@ NOT_COMPARED = {
     "KIND_CONTEXT": "the kubectl context the scripts refuse to act outside of",
     "REGISTRY": "the in-cluster registry address the scripts push to",
     "KYVERNO_CLI_SHA256_LINUX_X86_64": "the checksum of the pinned download",
+    "KYVERNO_SHA256_INSTALL_YAML": "the checksum of the pinned manifest",
+    "CERT_MANAGER_SHA256_MANIFEST": "the checksum of the pinned manifest",
+    "KSERVE_SHA256_CRDS": "the checksum of the pinned manifest",
+    "KSERVE_SHA256_MANIFEST": "the checksum of the pinned manifest",
     "PROMETHEUS_SHA256_LINUX_AMD64": "the checksum of the pinned download",
     "ALERTMANAGER_SHA256_LINUX_AMD64": "the checksum of the pinned download",
     "ORAS_SHA256_LINUX_AMD64": "the checksum of the pinned download",
@@ -191,8 +195,12 @@ def node_image_listed(pins: dict[str, str], fetch_body: Callable[[str, str], str
     kind builds node images per release and says to use them by digest; an image from another release can start
     and fail in ways that look like the platform under test. The notes list every image as
     `kindest/node:<k8s>@sha256:<digest>`, so the check is that exact string."""
+    image = pins["KIND_NODE_IMAGE"]
+    # A tag alone is a substring of the listed `tag@sha256:...`, so it would pass while pinning nothing.
+    if not re.fullmatch(r"kindest/node:v\d+\.\d+\.\d+@sha256:[0-9a-f]{64}", image):
+        return False
     fetch_body = fetch_body or github_release_body
-    return pins["KIND_NODE_IMAGE"] in fetch_body(COMPONENTS["KIND_VERSION"], pins["KIND_VERSION"])
+    return image in fetch_body(COMPONENTS["KIND_VERSION"], pins["KIND_VERSION"])
 
 
 def compare(pinned: str, latest: str) -> str:

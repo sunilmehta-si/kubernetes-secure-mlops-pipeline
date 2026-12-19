@@ -24,7 +24,7 @@ class VersionTests(unittest.TestCase):
                                   "KYVERNO_VERSION", "ZOT_VERSION", "COSIGN_VERSION", "PROMETHEUS_VERSION", "ALERTMANAGER_VERSION", "ARGOCD_VERSION",
                                   "ORAS_VERSION", "HELM_VERSION", "UV_VERSION", "UV_SHA256_LINUX_X86_64",
                                   "OSV_SCANNER_VERSION", "OSV_SCANNER_SHA256_LINUX_AMD64",
-                                  "HELM_SHA256_LINUX_AMD64", "KYVERNO_CLI_SHA256_LINUX_X86_64", "PROMETHEUS_SHA256_LINUX_AMD64",
+                                  "HELM_SHA256_LINUX_AMD64", "KYVERNO_CLI_SHA256_LINUX_X86_64", "KYVERNO_SHA256_INSTALL_YAML", "CERT_MANAGER_SHA256_MANIFEST", "KSERVE_SHA256_CRDS", "KSERVE_SHA256_MANIFEST", "PROMETHEUS_SHA256_LINUX_AMD64",
                                   "ALERTMANAGER_SHA256_LINUX_AMD64", "ORAS_SHA256_LINUX_AMD64",
                                   "REGISTRY",
                                   "KIND_CONTEXT"})
@@ -34,6 +34,7 @@ class VersionTests(unittest.TestCase):
         for key in [k for k in v if "_SHA256_" in k]:
             self.assertRegex(v.pop(key), r"^[0-9a-f]{64}$", key)
         self.assertRegex(v.pop("UV_VERSION"), r"^\d+\.\d+\.\d+$")                   # uv has no v prefix
+        self.assertRegex(v.pop("KIND_NODE_IMAGE"), r"^kindest/node:v\d+\.\d+\.\d+@sha256:[0-9a-f]{64}$")   # by digest
         policy = (ROOT / "deploy/policy/require-digests.yaml").read_text()
         self.assertIn("'^kind-registry:5000/[^@]+@sha256:", policy)                 # policy and scripts agree
         for key, value in v.items():
@@ -164,6 +165,60 @@ class SignaturePolicyTests(unittest.TestCase):
                                                                   "machine-learning-model"))
 
 
+class InstallerTests(unittest.TestCase):
+    def test_kyverno_stays_below_1_20_while_a_legacy_policy_is_needed(self):
+        # Kyverno 1.20 refuses kyverno.io/v1 policies and does not run them; its ImageValidatingPolicy cannot check
+        # attestations signed without a transparency log (see verify-signatures.yaml). Bumping Kyverno past 1.19
+        # before that changes would leave serving with no signature check at all.
+        legacy = [p for p in (ROOT / "deploy/policy").glob("*.yaml")
+                  if any(isinstance(d, dict) and d.get("apiVersion") == "kyverno.io/v1"
+                         for d in yaml.safe_load_all(p.read_text()))]
+        self.assertEqual([p.name for p in legacy], ["verify-signatures.yaml"])
+        major, minor, _ = (int(n) for n in versions()["KYVERNO_VERSION"].lstrip("v").split("."))
+        self.assertLess((major, minor), (1, 20))
+        self.assertIn("insecureIgnoreTlog", (ROOT / "deploy/policy/verify-signatures.yaml").read_text())
+        install = (ROOT / "scripts/install-platform.sh").read_text()
+        self.assertIn("kubectl wait --for=condition=Ready clusterpolicy --all", install)
+
+    def test_the_installer_applies_only_manifests_it_checked(self):
+        install = (ROOT / "scripts/install-platform.sh").read_text().replace("\\\n", " ")
+        for line in (l for l in install.splitlines() if "kubectl apply" in l):    # never a URL straight into the cluster
+            self.assertNotRegex(line, r"https://|\$base/", line)
+        fetched = re.findall(r'fetch "([^"]+)"\s+"\$([A-Z0-9_]+)"', install)
+        self.assertIn(("https://github.com/kyverno/kyverno/releases/download/${KYVERNO_VERSION}/install.yaml",
+                       "KYVERNO_SHA256_INSTALL_YAML"), fetched)
+        self.assertIn(("https://github.com/cert-manager/cert-manager/releases/download/${CERT_MANAGER_VERSION}/"
+                       "cert-manager.yaml", "CERT_MANAGER_SHA256_MANIFEST"), fetched)
+        self.assertIn(("$base/kserve-crds.yaml", "KSERVE_SHA256_CRDS"), fetched)
+        self.assertIn(("$base/kserve.yaml", "KSERVE_SHA256_MANIFEST"), fetched)
+        self.assertNotIn("$(fetch", " ".join(l for l in install.splitlines() if "apply" in l))   # set -e sees a mismatch
+        self.assertIn("applied only if\ntheir SHA-256 matches", (ROOT / "SECURITY.md").read_text())   # what it promises
+        for _, pin in fetched:
+            self.assertRegex(versions()[pin], r"^[0-9a-f]{64}$")
+
+    def test_every_download_in_the_workflows_is_checked_before_use(self):
+        files = [*(ROOT / ".github/workflows").glob("*.yml"), *(ROOT / ".github/actions").rglob("*.yml")]
+        for path in files:
+            lines = path.read_text().splitlines()
+            for i, line in enumerate(lines):
+                if "curl " in line and " -o " in line:
+                    target = re.search(r'-o "([^"]+)"', line).group(1)
+                    self.assertRegex(lines[i + 1], r'^\s*echo "\$\{[A-Z0-9_]+_SHA256_[A-Z0-9_]+\}  ' + re.escape(target)
+                                     + r'" \| sha256sum -c -$', f"{path.name}: {line.strip()}")
+
+    def test_the_cluster_run_installs_kind_and_cosign_at_the_pinned_versions(self):
+        # They were typed into cluster.yml as well, so a bump in versions.env left the cluster run on the old ones.
+        workflow = yaml.safe_load((ROOT / ".github/workflows/cluster.yml").read_text())
+        steps = workflow["jobs"]["serve"]["steps"]
+        by_action = {s["uses"].split("@")[0]: s for s in steps if "uses" in s}
+        self.assertEqual(by_action["helm/kind-action"]["with"]["version"], "${{ steps.pins.outputs.KIND_VERSION }}")
+        self.assertEqual(by_action["sigstore/cosign-installer"]["with"]["cosign-release"],
+                         "${{ steps.pins.outputs.COSIGN_VERSION }}")
+        (pins,) = [s for s in steps if s.get("id") == "pins"]
+        self.assertLess(steps.index(pins), steps.index(by_action["helm/kind-action"]))
+        self.assertIn("deploy/versions.env", pins["run"])
+        self.assertNotRegex((ROOT / ".github/workflows/cluster.yml").read_text(), r"v0\.33\.0|v3\.1\.4")
+
 
 class DigestPolicyTests(unittest.TestCase):
     def test_containers_and_init_containers_need_the_registry_and_a_digest(self):
@@ -176,6 +231,9 @@ class DigestPolicyTests(unittest.TestCase):
         (images,) = spec["variables"]
         self.assertIn("object.spec.containers", images["expression"])
         self.assertIn("object.spec.initContainers", images["expression"])
+        self.assertIn("object.spec.ephemeralContainers", images["expression"])
+        # kubectl debug adds a container through pods/ephemeralcontainers; CEL policies match it only when listed
+        self.assertEqual(spec["matchConstraints"]["resourceRules"][0]["resources"], ["pods", "pods/ephemeralcontainers"])
         (check,) = spec["validations"]
         pattern = re.search(r"matches\('([^']+)'\)", check["expression"]).group(1)
         self.assertTrue(re.search(pattern, "kind-registry:5000/ticket-router@sha256:" + "a" * 64))

@@ -1,4 +1,4 @@
-# In the serving namespace, every image (containers and init containers) must come from the cluster's registry,
+# In the serving namespace, every image (containers, init containers and ephemeral debug containers) must come from the cluster's registry,
 # kind-registry:5000, and be pinned by digest. The registry is a container on the kind network, so the same name works
 # for containerd on the nodes, for Kyverno inside a pod checking signatures, and (through /etc/hosts) for the host
 # that pushes images; "localhost" would mean a different machine to each of them. A tag can be moved to different
@@ -22,7 +22,9 @@ spec:
       - apiGroups: [""]
         apiVersions: [v1]
         operations: [CREATE, UPDATE]
-        resources: [pods]
+        # A debug container is added through the pods/ephemeralcontainers subresource, which a CEL policy covers
+        # only when it is listed (a legacy ClusterPolicy matched it under "pods").
+        resources: [pods, pods/ephemeralcontainers]
   matchConditions:
     - name: in-serving
       expression: request.namespace == 'serving'
@@ -30,7 +32,8 @@ spec:
     - name: images
       expression: >-
         object.spec.containers.map(c, c.image) +
-        (has(object.spec.initContainers) ? object.spec.initContainers.map(c, c.image) : [])
+        (has(object.spec.initContainers) ? object.spec.initContainers.map(c, c.image) : []) +
+        (has(object.spec.ephemeralContainers) ? object.spec.ephemeralContainers.map(c, c.image) : [])
   validations:
     - expression: "variables.images.all(i, i.matches('^kind-registry:5000/[^@]+@sha256:[0-9a-f]{64}$'))"
       message: "serving images must come from kind-registry:5000 and be pinned by digest (image@sha256:...)"

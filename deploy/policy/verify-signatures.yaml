@@ -8,6 +8,12 @@
 # from this repository's publish step (scripts/publish-model.sh, smlops provenance). A signature says who published
 # an image; the attestation says what it was built from, and an image signed by hand without it is rejected.
 # Model images also need their CycloneDX ML-BOM attested: what the model contains, with its datasets by fingerprint.
+# Still a kyverno.io/v1 ClusterPolicy, on Kyverno v1.19.2: Kyverno v1.20 runs only the CEL policy types, and its
+# ImageValidatingPolicy cannot check these attestations. Its cosign verifier accepts a signature made without a
+# transparency log when ctlog.insecureIgnoreTlog is set, but refuses every such attestation ("cosign bundle
+# verification failed"; pkg/image/verifiers/ivpol/cosign/verifier.go, v1.20.0 and main on 2026-12-19). The cluster
+# run showed it: the predictor pod was refused for its provenance. Kyverno stays on v1.19.2 until that is fixed.
+# This policy also covers debug containers: a ClusterPolicy matching Pod includes pods/ephemeralcontainers.
 apiVersion: kyverno.io/v1
 kind: ClusterPolicy
 metadata:

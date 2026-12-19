@@ -27,19 +27,24 @@ def digest(key: str) -> str:
 
 def load(path: str | Path) -> dict[str, str]:
     """{hash: client id}. Blank lines and comments are allowed; anything else malformed is an error."""
+    entries = _entries(path)
+    if not entries:
+        raise KeyFileError(f"{path}: no keys; an endpoint nobody can call should not start")
+    return entries
+
+
+def _entries(path: str | Path) -> dict[str, str]:
     entries: dict[str, str] = {}
     for n, line in enumerate(Path(path).read_text().splitlines(), 1):
         line = line.strip()
         if not line or line.startswith("#"):
             continue
         client, _, h = line.partition(":")
-        if not CLIENT_ID.match(client) or not HASH.match(h):
+        if not CLIENT_ID.fullmatch(client) or not HASH.fullmatch(h):
             raise KeyFileError(f"{path}:{n}: expected client-id:sha256-hex")
         if h in entries:
             raise KeyFileError(f"{path}:{n}: duplicate key for {client} and {entries[h]}")
         entries[h] = client
-    if not entries:
-        raise KeyFileError(f"{path}: no keys; an endpoint nobody can call should not start")
     return entries
 
 
@@ -57,13 +62,14 @@ def authenticate(entries: dict[str, str], presented: str | None) -> str | None:
 
 def add_client(path: str | Path, client: str) -> str:
     """Append a new client and return its key, which is shown once and stored nowhere."""
-    if not CLIENT_ID.match(client):
+    if not CLIENT_ID.fullmatch(client):   # match() would let "ops\n" through: $ matches before a final newline
         raise KeyFileError(f"client id {client!r} must be lowercase letters, digits and dashes")
     path = Path(path)
-    existing = load(path) if path.exists() and path.read_text().strip() else {}
-    if client in existing.values():
+    text = path.read_text() if path.exists() else ""
+    if text and client in _entries(path).values():   # not load(): a file of comments only still takes its first client
         raise KeyFileError(f"{client} already has a key; remove its line to rotate it")
     key = "smk_" + secrets.token_urlsafe(32)
     with path.open("a") as f:
-        f.write(f"{client}:{digest(key)}\n")
+        # a last line without its newline (a file edited by hand) would otherwise run into the new entry
+        f.write(("\n" if text and not text.endswith("\n") else "") + f"{client}:{digest(key)}\n")
     return key

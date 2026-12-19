@@ -12,7 +12,38 @@
   CVE-2026-107494 and CVE-2026-124709 (high: denial of service through QUIC frames and a QUIC memory leak), upgraded
   from the security archive before apt is removed, as zlib1g and libzstd1 already are; the image scan failed on them.
 
+### Changed
+- Kyverno stays on v1.19.2, and the image signature policy stays a ClusterPolicy. Kyverno v1.20 runs only the CEL
+  policy types, and its ImageValidatingPolicy refuses every attestation signed without a transparency log, as this
+  pipeline signs them, while accepting such signatures (v1.20.0 and main on 19 Dec). Tried on the cluster: the model
+  pod was refused for its provenance. A test keeps Kyverno below v1.20 while the policy needs the older engine.
+- `scripts/install-platform.sh` downloads Kyverno's install.yaml and applies it only if its SHA-256 is the one in
+  `deploy/versions.env` (the release's checksums.txt); it applied the URL as served. cert-manager's manifest likewise,
+  against a checksum taken from the release asset, as cert-manager publishes none, and KServe's CRDs and controller
+  manifest. The installer now applies no URL directly.
+
 ### Fixed
+- The kind node image is pinned by digest (`kindest/node:v1.37.0@sha256:a1ed56cf...`, the one kind v0.33.0 lists), as
+  `smlops versions` said it was. It was pinned by tag, and the check passed anyway because the tag is part of the
+  listed `tag@sha256:...`; it now fails on a pin without a digest.
+- The cluster run installs kind and cosign at the versions in `deploy/versions.env`; `cluster.yml` repeated them, so a
+  bump there left the cluster on the old ones.
+- A debug container added to a serving pod (`kubectl debug`, the pods/ephemeralcontainers subresource) is checked
+  for registry and digest again. A CEL policy matches a subresource only when it is listed, where a ClusterPolicy
+  matches it under Pod, so since the digest policy moved to a ValidatingPolicy an ephemeral container could run any
+  image by tag. The admission drill now adds one with an unsigned image, and the signature policy must refuse it.
+- The model server stops reading a body at its 256 KB limit. A body sent without a Content-Length (chunked) was read
+  in full before its size was checked, so one request, with or without an API key, could fill the server's memory. A
+  caller without a key is now refused before any of its body is read.
+- The alert relay releases its retrain cooldown and counts a failure whatever the dispatcher raised. An unreadable
+  token file (a Secret not mounted yet) or a connection GitHub dropped escaped as a 500 and held the cooldown, so the
+  next drift alert was suppressed for an hour and the failure was missing from `smlops_relay_retrain_requests`. An
+  empty token file is refused before anything is sent.
+- `smlops api-keys add` adds a client to a key file that holds only comments, which it refused as having no keys,
+  and to one whose last line has no newline, which it ran into that line and broke. A client id with a trailing
+  newline is refused, by `api-keys add` and in the key file: the check used `re.match` with `$`, which allows one.
+- The alert relay refuses a body over 1 MB (413), whether its length is declared or it is sent in chunks; it read
+  any body in full.
 - A caller without an API key is refused (401) before its body is parsed: it used to get a 422 listing the fields
   the model endpoint expects, with the values it sent.
 - A caller's `X-Request-ID` can no longer replace a logged prediction: one client could take over another's, so the
