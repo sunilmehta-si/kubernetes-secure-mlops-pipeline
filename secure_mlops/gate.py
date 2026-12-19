@@ -42,7 +42,7 @@ def parse_policy(text: str, source: str = "gate policy") -> GatePolicy:
     if not isinstance(data, dict):
         raise ValueError(f"{source}: expected a mapping of gate settings")
     known = {f.name for f in fields(GatePolicy)}
-    unknown = sorted(set(data) - known)
+    unknown = sorted(str(k) for k in set(data) - known)          # YAML keys can be numbers, true or null
     if unknown:
         raise ValueError(f"{source}: unknown gate key(s) {', '.join(unknown)}")
     for key, value in data.items():                 # a quoted or empty limit would only fail after training

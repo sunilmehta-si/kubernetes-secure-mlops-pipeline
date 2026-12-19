@@ -60,3 +60,9 @@ class GateTests(unittest.TestCase):
             parse_policy("min_accuracy: 0.95\nmin_macro_f1: 0.9\nmin_accuracy: 0.5\n", "g.yaml")
         with self.assertRaisesRegex(ValueError, "g.yaml: not valid YAML"):
             parse_policy("min_accuracy: [0.9\n", "g.yaml")
+
+    def test_a_key_that_is_not_text_is_named_not_a_crash(self):
+        from secure_mlops.gate import parse_policy
+        for text in ("1: 0.9\n", "true: 0.9\nmin_acuracy: 0.9\n", "null: 0.9\n"):
+            with self.subTest(policy=text), self.assertRaisesRegex(ValueError, "unknown gate key"):
+                parse_policy(text)
