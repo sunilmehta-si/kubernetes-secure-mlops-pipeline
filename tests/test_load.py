@@ -166,5 +166,13 @@ class ObjectivesTests(unittest.TestCase):
                 load_objectives(Path(d, "s.yaml"))
 
 
+    def test_an_error_rate_just_over_the_objective_is_not_rounded_into_a_pass(self):
+        report = {"requests": 10050, "errors": 101, "error_rate": round(101 / 10050, 4),    # 1.005%, shown as 0.01
+                  "latency_ms": {"p95": 10.0}, "status_counts": {"200": 9949, "500": 101}}
+        verdict = judge(report, ServingObjectives())
+        self.assertFalse(verdict["passed"])
+        self.assertEqual(verdict["checks"][1]["value"], 0.01)          # still shown rounded
+
+
 if __name__ == "__main__":
     unittest.main()

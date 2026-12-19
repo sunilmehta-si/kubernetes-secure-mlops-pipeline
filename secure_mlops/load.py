@@ -132,7 +132,9 @@ def judge(report: dict, objectives: ServingObjectives) -> dict:
     checks = [{"name": "p95 latency (ms)", "value": report["latency_ms"]["p95"], "limit": objectives.p95_ms,
                "passed": report["latency_ms"]["p95"] <= objectives.p95_ms},
               {"name": "error rate", "value": report["error_rate"], "limit": objectives.max_error_rate,
-               "passed": report["error_rate"] <= objectives.max_error_rate}]
+               # judged on the count: the reported rate is rounded, and 101 errors in 10,050 requests show as 0.01
+               "passed": report.get("errors", report["error_rate"] * report["requests"]) / report["requests"]
+               <= objectives.max_error_rate}]
     return {"passed": all(c["passed"] for c in checks), "checks": checks}
 
 
