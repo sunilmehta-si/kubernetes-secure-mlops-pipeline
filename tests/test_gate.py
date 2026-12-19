@@ -52,3 +52,11 @@ class GateTests(unittest.TestCase):
             with self.subTest(policy=text), self.assertRaisesRegex(ValueError, "must be a number"):
                 parse_policy(text)
         self.assertEqual(parse_policy("min_accuracy: 1\nmax_latency_p95_ms: 30\n").min_accuracy, 1)
+
+    def test_a_limit_set_twice_or_text_that_is_not_yaml_is_refused(self):
+        from secure_mlops.gate import parse_policy
+        # YAML keeps the last of two equal keys: a reviewer reading 0.95 would approve a gate of 0.5
+        with self.assertRaisesRegex(ValueError, "g.yaml: min_accuracy is set twice; keep one"):
+            parse_policy("min_accuracy: 0.95\nmin_macro_f1: 0.9\nmin_accuracy: 0.5\n", "g.yaml")
+        with self.assertRaisesRegex(ValueError, "g.yaml: not valid YAML"):
+            parse_policy("min_accuracy: [0.9\n", "g.yaml")

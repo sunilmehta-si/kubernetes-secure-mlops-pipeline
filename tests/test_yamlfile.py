@@ -1,0 +1,34 @@
+import unittest
+
+from secure_mlops import yamlfile
+
+
+class ParseTests(unittest.TestCase):
+    def test_a_key_repeated_at_any_depth_is_refused(self):
+        for text, key in (("a: 1\na: 2\n", "a"), ("outer:\n  x: 1\n  x: 2\n", "x"), ("- {k: 1, k: 1}\n", "k"),
+                          ("1: one\n1: uno\n", "1")):
+            with self.subTest(text=text), self.assertRaisesRegex(ValueError, f"f.yaml: {key} is set twice"):
+                yamlfile.parse(text, "f.yaml")
+
+    def test_the_same_key_in_different_mappings_is_fine(self):
+        self.assertEqual(yamlfile.parse("a: {x: 1}\nb: {x: 2}\n", "f.yaml"), {"a": {"x": 1}, "b": {"x": 2}})
+
+    def test_it_reads_what_safe_load_reads(self):
+        import yaml
+        text = "a: 1\nb: [1, 2.5, null, true]\nc: {d: '2027-01-01', e: 2027-01-01}\n"
+        self.assertEqual(yamlfile.parse(text, "f.yaml"), yaml.safe_load(text))
+        self.assertIsNone(yamlfile.parse("", "f.yaml"))
+
+    def test_text_that_is_not_yaml_raises_the_callers_error(self):
+        class Mine(ValueError):
+            pass
+        with self.assertRaisesRegex(Mine, "f.yaml: not valid YAML"):
+            yamlfile.parse("a: [1\n", "f.yaml", Mine)
+
+    def test_it_will_not_build_python_objects(self):
+        with self.assertRaisesRegex(ValueError, "not valid YAML"):
+            yamlfile.parse("!!python/object/apply:os.system ['true']\n", "f.yaml")
+
+
+if __name__ == "__main__":
+    unittest.main()

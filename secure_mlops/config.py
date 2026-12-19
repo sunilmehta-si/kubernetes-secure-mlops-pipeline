@@ -11,7 +11,7 @@ import math
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
-import yaml
+from . import yamlfile
 
 
 class ConfigError(ValueError):
@@ -55,23 +55,8 @@ class TrainConfig:
         return "sha256:" + hashlib.sha256(canonical.encode()).hexdigest()
 
 
-def _top_level_keys(text: str) -> list:
-    """The keys of the top-level mapping as written, repeats included (yaml.safe_load keeps only the last)."""
-    node = yaml.compose(text, Loader=yaml.SafeLoader)
-    if not isinstance(node, yaml.MappingNode):
-        return []
-    return [yaml.safe_load(yaml.serialize(key)) for key, _ in node.value]
-
-
 def parse(text: str, source: str = "config") -> TrainConfig:
-    try:
-        data = yaml.safe_load(text) or {}
-        keys = _top_level_keys(text) if isinstance(data, dict) else []
-    except yaml.YAMLError as exc:            # not a ValueError: smlops train would print a traceback
-        raise ConfigError(f"{source}: not valid YAML: {exc}") from exc
-    repeated = sorted({str(k) for k in keys if keys.count(k) > 1})
-    if repeated:        # the last one would win silently, while a reviewer may have read the first
-        raise ConfigError(f"{source}: {', '.join(repeated)} is set twice; keep one")
+    data = yamlfile.parse(text, source, ConfigError) or {}
     if not isinstance(data, dict):
         raise ConfigError(f"{source}: expected a mapping of training parameters")
     known = {f.name for f in fields(TrainConfig)}

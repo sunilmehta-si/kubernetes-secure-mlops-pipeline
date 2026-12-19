@@ -12,7 +12,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
-import yaml
+from . import yamlfile
 
 
 @dataclass(frozen=True)
@@ -38,7 +38,7 @@ class Check:
 
 
 def parse_policy(text: str, source: str = "gate policy") -> GatePolicy:
-    data = yaml.safe_load(text) or {}
+    data = yamlfile.parse(text, source) or {}
     if not isinstance(data, dict):
         raise ValueError(f"{source}: expected a mapping of gate settings")
     known = {f.name for f in fields(GatePolicy)}
