@@ -21,6 +21,11 @@
   manifest. The installer now applies no URL directly.
 
 ### Fixed
+- The kind node image is pinned by digest (`kindest/node:v1.37.0@sha256:a1ed56cf...`, the one kind v0.33.0 lists), as
+  `smlops versions` said it was. It was pinned by tag, and the check passed anyway because the tag is part of the
+  listed `tag@sha256:...`; it now fails on a pin without a digest.
+- The cluster run installs kind and cosign at the versions in `deploy/versions.env`; `cluster.yml` repeated them, so a
+  bump there left the cluster on the old ones.
 - The image signature policy is an ImageValidatingPolicy (policies.kyverno.io/v1). It was the last kyverno.io/v1
   ClusterPolicy: Kyverno v1.20 refuses those and no longer runs them, so on v1.20 no signature, provenance or ML-BOM
   would have been checked in serving. The same checks are CEL validations, over containers, init containers and

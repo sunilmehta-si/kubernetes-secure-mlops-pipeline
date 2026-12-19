@@ -34,6 +34,7 @@ class VersionTests(unittest.TestCase):
         for key in [k for k in v if "_SHA256_" in k]:
             self.assertRegex(v.pop(key), r"^[0-9a-f]{64}$", key)
         self.assertRegex(v.pop("UV_VERSION"), r"^\d+\.\d+\.\d+$")                   # uv has no v prefix
+        self.assertRegex(v.pop("KIND_NODE_IMAGE"), r"^kindest/node:v\d+\.\d+\.\d+@sha256:[0-9a-f]{64}$")   # by digest
         policy = (ROOT / "deploy/policy/require-digests.yaml").read_text()
         self.assertIn("'^kind-registry:5000/[^@]+@sha256:", policy)                 # policy and scripts agree
         for key, value in v.items():
