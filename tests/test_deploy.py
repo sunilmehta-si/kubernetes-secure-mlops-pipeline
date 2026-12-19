@@ -126,43 +126,70 @@ class NetworkPolicyTests(unittest.TestCase):
 
 
 class SignaturePolicyTests(unittest.TestCase):
-    def test_every_serving_image_needs_the_pipeline_signature_and_failures_block(self):
+    # Kyverno 1.20 refuses kyverno.io/v1 ClusterPolicies and no longer runs them: this policy must be the CEL type.
+    def policy(self):
         (policy,) = docs("deploy/policy/verify-signatures.yaml")
-        self.assertEqual((policy["spec"]["failurePolicy"], policy["spec"]["background"]), ("Fail", False))
-        (rule,) = policy["spec"]["rules"]
-        self.assertEqual(rule["match"]["any"][0]["resources"]["namespaces"], ["serving"])
-        check, _ = rule["verifyImages"]
-        self.assertEqual((check["imageReferences"], check["failureAction"], check["required"], check["verifyDigest"]),
-                         (["*"], "Enforce", True, True))
-        key = check["attestors"][0]["entries"][0]["keys"]
-        self.assertEqual(key["secret"], {"name": "smlops-signing-key", "namespace": "kyverno"})
+        self.assertEqual((policy["apiVersion"], policy["kind"]), ("policies.kyverno.io/v1", "ImageValidatingPolicy"))
+        return policy["spec"]
+
+    def test_every_serving_image_needs_the_pipeline_signature_and_failures_block(self):
+        spec = self.policy()
+        self.assertEqual((spec["validationActions"], spec["failurePolicy"]), (["Deny"], "Fail"))
+        self.assertFalse(spec["evaluation"]["background"]["enabled"])
+        self.assertEqual(spec["matchConditions"][0]["expression"], "request.namespace == 'serving'")
+        (rule,) = spec["matchConstraints"]["resourceRules"]
+        self.assertEqual((rule["resources"], rule["operations"]), (["pods"], ["CREATE", "UPDATE"]))
+        self.assertEqual(spec["matchImageReferences"], [{"glob": "*"}])
+        self.assertEqual(spec["validationConfigurations"], {"required": True, "verifyDigest": True, "mutateDigest": False})
+        signed = spec["validations"][0]["expression"]
+        self.assertIn("images.all(kind, images[kind].all(image,", signed)    # containers, init and ephemeral ones
+        self.assertIn("verifyImageSignatures(image, [attestors.pipeline]) > 0", signed)
+
+    def test_the_key_is_the_configmap_the_installer_creates_and_no_transparency_log_is_used(self):
+        spec = self.policy()
+        (variable,) = spec["variables"]
+        self.assertEqual(variable["expression"], 'resource.get("v1", "configmaps", "kyverno", "smlops-signing-key")')
+        (attestor,) = spec["attestors"]
+        self.assertEqual(attestor["cosign"]["key"], {"expression": "variables.signingKey.data['cosign.pub']"})
+        self.assertEqual(attestor["cosign"]["ctlog"], {"insecureIgnoreTlog": True, "insecureIgnoreSCT": True})
+        install = (ROOT / "scripts/install-platform.sh").read_text()
+        self.assertIn('kubectl -n kyverno create configmap smlops-signing-key --from-file=cosign.pub="$keys/cosign.pub"',
+                      install)
+        self.assertIn("imagevalidatingpolicy/verify-model-signatures", install)
+        self.assertNotIn("clusterpolicy", install)
+        for name in ("publish-model.sh", "drill-admission.sh"):     # signed the way Kyverno reads without a log
+            text = (ROOT / "scripts" / name).read_text().replace("\\\n", " ")     # one line per command
+            for line in (l for l in text.splitlines() if "cosign sign " in l or "cosign attest " in l):
+                self.assertIn("--tlog-upload=false", line)
 
     def test_every_serving_image_needs_provenance_from_this_publish_step(self):
         from secure_mlops.attest import BUILD_TYPE, PREDICATE_TYPE
-        (policy,) = docs("deploy/policy/verify-signatures.yaml")
-        check, _ = policy["spec"]["rules"][0]["verifyImages"]
-        (attestation,) = check["attestations"]
-        self.assertEqual(attestation["type"], PREDICATE_TYPE)
-        self.assertEqual(attestation["attestors"], check["attestors"])                # the same key signs both
-        (condition, sources) = attestation["conditions"][0]["all"]
-        self.assertEqual((condition["key"], condition["operator"], condition["value"]),
-                         ("{{ buildDefinition.buildType }}", "Equals", BUILD_TYPE))
-        self.assertEqual(sources["operator"], "GreaterThanOrEquals")                   # source plus data or lock
+        spec = self.policy()
+        types = {a["name"]: a["intoto"]["type"] for a in spec["attestations"]}
+        self.assertEqual(types["provenance"], PREDICATE_TYPE)
+        check = spec["validations"][1]["expression"]
+        self.assertIn("verifyAttestationSignatures(image, attestations.provenance, [attestors.pipeline]) > 0", check)
+        self.assertIn(f"predicate.buildDefinition.buildType == '{BUILD_TYPE}'", " ".join(check.split()))
+        self.assertIn("resolvedDependencies) >= 2", check)                    # source plus data or lock
+        self.assertIn("attestation", spec["validations"][1]["message"])          # what the drill looks for
 
     def test_model_images_need_their_ml_bom_signed_by_the_same_key(self):
-        (policy,) = docs("deploy/policy/verify-signatures.yaml")
-        everything, models = policy["spec"]["rules"][0]["verifyImages"]
+        spec = self.policy()
         registry = versions()["REGISTRY"]
         publish = (ROOT / "scripts/publish-model.sh").read_text()
         self.assertIn('"${REGISTRY}/ticket-router:v${version}"', publish)          # where model images are pushed
-        self.assertEqual(models["imageReferences"], [f"{registry}/ticket-router*"])
-        (bom,) = models["attestations"]
-        self.assertEqual(bom["type"], "https://cyclonedx.org/bom")
-        self.assertEqual(bom["attestors"], everything["attestors"])
-        (condition,) = bom["conditions"][0]["all"]
-        self.assertEqual((condition["key"], condition["value"]), ("{{ metadata.component.type }}",
-                                                                  "machine-learning-model"))
+        types = {a["name"]: a["intoto"]["type"] for a in spec["attestations"]}
+        self.assertEqual(types["mlbom"], "https://cyclonedx.org/bom")
+        check = " ".join(spec["validations"][2]["expression"].split())
+        self.assertIn(f"!image.startsWith('{registry}/ticket-router')", check)
+        self.assertIn("verifyAttestationSignatures(image, attestations.mlbom, [attestors.pipeline]) > 0", check)
+        self.assertIn("predicate.metadata.component.type == 'machine-learning-model'", check)
 
+    def test_no_legacy_cluster_policy_is_left(self):
+        for path in (ROOT / "deploy").rglob("*.yaml"):
+            for doc in yaml.safe_load_all(path.read_text()):
+                if isinstance(doc, dict):
+                    self.assertNotEqual(doc.get("apiVersion"), "kyverno.io/v1", path)
 
 
 class DigestPolicyTests(unittest.TestCase):

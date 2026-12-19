@@ -13,6 +13,10 @@
   from the security archive before apt is removed, as zlib1g and libzstd1 already are; the image scan failed on them.
 
 ### Fixed
+- The image signature policy is an ImageValidatingPolicy (policies.kyverno.io/v1). It was the last kyverno.io/v1
+  ClusterPolicy: Kyverno v1.20 refuses those and no longer runs them, so on v1.20 no signature, provenance or ML-BOM
+  would have been checked in serving. The same checks are CEL validations, over containers, init containers and
+  ephemeral containers; the public key is read from the ConfigMap `kyverno/smlops-signing-key`, where it was a Secret.
 - A caller without an API key is refused (401) before its body is parsed: it used to get a 422 listing the fields
   the model endpoint expects, with the values it sent.
 - A caller's `X-Request-ID` can no longer replace a logged prediction: one client could take over another's, so the
