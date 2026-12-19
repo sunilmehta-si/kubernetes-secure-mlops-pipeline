@@ -211,6 +211,19 @@ class SignaturePolicyTests(unittest.TestCase):
                     self.assertRegex(lines[i + 1], r'^\s*echo "\$\{[A-Z0-9_]+_SHA256_[A-Z0-9_]+\}  ' + re.escape(target)
                                      + r'" \| sha256sum -c -$', f"{path.name}: {line.strip()}")
 
+    def test_the_cluster_run_installs_kind_and_cosign_at_the_pinned_versions(self):
+        # They were typed into cluster.yml as well, so a bump in versions.env left the cluster run on the old ones.
+        workflow = yaml.safe_load((ROOT / ".github/workflows/cluster.yml").read_text())
+        steps = workflow["jobs"]["serve"]["steps"]
+        by_action = {s["uses"].split("@")[0]: s for s in steps if "uses" in s}
+        self.assertEqual(by_action["helm/kind-action"]["with"]["version"], "${{ steps.pins.outputs.KIND_VERSION }}")
+        self.assertEqual(by_action["sigstore/cosign-installer"]["with"]["cosign-release"],
+                         "${{ steps.pins.outputs.COSIGN_VERSION }}")
+        (pins,) = [s for s in steps if s.get("id") == "pins"]
+        self.assertLess(steps.index(pins), steps.index(by_action["helm/kind-action"]))
+        self.assertIn("deploy/versions.env", pins["run"])
+        self.assertNotRegex((ROOT / ".github/workflows/cluster.yml").read_text(), r"v0\.33\.0|v3\.1\.4")
+
     def test_kyverno_is_a_release_that_runs_only_the_cel_policy_types(self):
         # v1.20 is the release that dropped kyverno.io/v1 policies; an older pin would also run a legacy policy
         # someone added back, and the drill would pass on a cluster that production no longer matches.
