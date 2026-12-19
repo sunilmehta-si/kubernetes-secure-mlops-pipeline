@@ -76,6 +76,15 @@ class RelayTests(unittest.TestCase):
             with self.subTest(body=body):
                 self.assertEqual(self.client.post("/alerts", content=body, headers=AUTH).status_code, 400)
 
+    def test_an_oversized_body_is_refused_with_or_without_a_length(self):
+        from secure_mlops.relay import MAX_BODY_BYTES
+        big = b"x" * (MAX_BODY_BYTES + 1)
+        self.assertEqual(self.client.post("/alerts", content=big, headers=AUTH).status_code, 413)
+        self.assertEqual(self.client.post("/alerts", content=iter([big]), headers=AUTH).status_code, 413)
+        r = self.client.post("/alerts", content=b"{}", headers={**AUTH, "content-length": "abc"})
+        self.assertEqual(r.status_code, 413)
+        self.assertEqual(self.sent, [])
+
     def test_forwarded_caps_the_summary(self):
         long = {"alerts": [{"status": "firing", "labels": {"alertname": "A", "action": "retrain"},
                             "annotations": {"summary": "x" * 5000}}]}

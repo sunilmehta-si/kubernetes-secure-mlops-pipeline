@@ -37,6 +37,8 @@
   token file (a Secret not mounted yet) or a connection GitHub dropped escaped as a 500 and held the cooldown, so the
   next drift alert was suppressed for an hour and the failure was missing from `smlops_relay_retrain_requests`. An
   empty token file is refused before anything is sent.
+- The alert relay refuses a body over 1 MB (413), whether its length is declared or it is sent in chunks; it read
+  any body in full.
 - The image signature policy is an ImageValidatingPolicy (policies.kyverno.io/v1). It was the last kyverno.io/v1
   ClusterPolicy: Kyverno v1.20 refuses those and no longer runs them, so on v1.20 no signature, provenance or ML-BOM
   would have been checked in serving. The same checks are CEL validations, over containers, init containers and

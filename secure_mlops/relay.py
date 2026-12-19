@@ -36,6 +36,8 @@ EVENT_TYPE = "drift-alert"
 LOG = logging.getLogger("smlops.relay")
 Dispatch = Callable[[str, dict], None]          # (event type, client payload)
 REPO = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+# Alertmanager's webhook for a group of alerts is a few KB; refuse anything far larger before holding it in memory.
+MAX_BODY_BYTES = 1024 * 1024
 
 
 class DispatchError(RuntimeError):
@@ -120,8 +122,17 @@ def create_relay(dispatch: Dispatch, api_keys: dict[str, str], cooldown_seconds:
         if authenticate(api_keys, presented) is None:
             raise HTTPException(status_code=401, detail="a valid token is required",
                                 headers={"WWW-Authenticate": "Bearer"})
+        declared = request.headers.get("content-length")
+        if declared is not None and (not declared.isdigit() or int(declared) > MAX_BODY_BYTES):
+            raise HTTPException(status_code=413, detail=f"request body over {MAX_BODY_BYTES} bytes")
+        body, size = [], 0
+        async for chunk in request.stream():          # a chunked body is cut off at the limit, not read in full
+            size += len(chunk)
+            if size > MAX_BODY_BYTES:
+                raise HTTPException(status_code=413, detail=f"request body over {MAX_BODY_BYTES} bytes")
+            body.append(chunk)
         try:
-            payload = json.loads(await request.body())
+            payload = json.loads(b"".join(body))
             if not isinstance(payload, dict):
                 raise ValueError("not a JSON object")
             alerts = forwarded(payload)
