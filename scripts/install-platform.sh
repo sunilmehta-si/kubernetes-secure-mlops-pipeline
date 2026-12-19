@@ -17,6 +17,15 @@ keys="${1:?usage: install-platform.sh KEYS_DIR}"
 retry() {   # webhooks can lag their deployments becoming Available
   for i in 1 2 3 4 5 6; do "$@" && return 0; echo "retrying in 10s: $*" >&2; sleep 10; done; return 1
 }
+manifests="$(mktemp -d)"
+trap 'rm -rf "$manifests"' EXIT
+fetch() {   # URL SHA256 -> the downloaded manifest's path, only if its checksum is the one pinned in versions.env
+  local file="$manifests/$(basename "$1")" actual
+  curl -sSfL --retry 3 -o "$file" "$1"
+  actual="$( (sha256sum "$file" 2>/dev/null || shasum -a 256 "$file") | cut -d' ' -f1)"
+  [ "$actual" = "$2" ] || { echo "checksum mismatch for $1: $actual, pinned $2" >&2; return 1; }
+  echo "$file"
+}
 
 kubectl apply -f "https://github.com/cert-manager/cert-manager/releases/download/${CERT_MANAGER_VERSION}/cert-manager.yaml"
 kubectl -n cert-manager wait --for=condition=Available deployment --all --timeout=300s
@@ -37,7 +46,8 @@ kubectl -n kserve get configmap inferenceservice-config -o json \
 kubectl -n kserve rollout restart deployment/kserve-controller-manager
 kubectl -n kserve rollout status deployment/kserve-controller-manager --timeout=300s
 
-kubectl apply --server-side -f "https://github.com/kyverno/kyverno/releases/download/${KYVERNO_VERSION}/install.yaml"
+kyverno="$(fetch "https://github.com/kyverno/kyverno/releases/download/${KYVERNO_VERSION}/install.yaml" "$KYVERNO_SHA256_INSTALL_YAML")"
+kubectl apply --server-side -f "$kyverno"
 # The local registry speaks plain HTTP; Kyverno documents this flag as for testing only, which a kind cluster is.
 kubectl -n kyverno patch deployment kyverno-admission-controller --type json \
   -p '[{"op": "add", "path": "/spec/template/spec/containers/0/args/-", "value": "--allowInsecureRegistry=true"}]'

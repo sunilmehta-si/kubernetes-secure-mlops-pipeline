@@ -24,7 +24,7 @@ class VersionTests(unittest.TestCase):
                                   "KYVERNO_VERSION", "ZOT_VERSION", "COSIGN_VERSION", "PROMETHEUS_VERSION", "ALERTMANAGER_VERSION", "ARGOCD_VERSION",
                                   "ORAS_VERSION", "HELM_VERSION", "UV_VERSION", "UV_SHA256_LINUX_X86_64",
                                   "OSV_SCANNER_VERSION", "OSV_SCANNER_SHA256_LINUX_AMD64",
-                                  "HELM_SHA256_LINUX_AMD64", "KYVERNO_CLI_SHA256_LINUX_X86_64", "PROMETHEUS_SHA256_LINUX_AMD64",
+                                  "HELM_SHA256_LINUX_AMD64", "KYVERNO_CLI_SHA256_LINUX_X86_64", "KYVERNO_SHA256_INSTALL_YAML", "PROMETHEUS_SHA256_LINUX_AMD64",
                                   "ALERTMANAGER_SHA256_LINUX_AMD64", "ORAS_SHA256_LINUX_AMD64",
                                   "REGISTRY",
                                   "KIND_CONTEXT"})
@@ -184,6 +184,15 @@ class SignaturePolicyTests(unittest.TestCase):
         self.assertIn(f"!image.startsWith('{registry}/ticket-router')", check)
         self.assertIn("verifyAttestationSignatures(image, attestations.mlbom, [attestors.pipeline]) > 0", check)
         self.assertIn("predicate.metadata.component.type == 'machine-learning-model'", check)
+
+    def test_the_installer_applies_only_manifests_it_checked(self):
+        install = (ROOT / "scripts/install-platform.sh").read_text()
+        self.assertNotRegex(install, r"apply[^\n]*kyverno/releases")          # never a URL straight into the cluster
+        fetched = re.findall(r'fetch "([^"]+)" "\$([A-Z0-9_]+)"', install)
+        self.assertIn(("https://github.com/kyverno/kyverno/releases/download/${KYVERNO_VERSION}/install.yaml",
+                       "KYVERNO_SHA256_INSTALL_YAML"), fetched)
+        for _, pin in fetched:
+            self.assertRegex(versions()[pin], r"^[0-9a-f]{64}$")
 
     def test_kyverno_is_a_release_that_runs_only_the_cel_policy_types(self):
         # v1.20 is the release that dropped kyverno.io/v1 policies; an older pin would also run a legacy policy

@@ -15,6 +15,8 @@
 ### Changed
 - Kyverno v1.20.0 (was v1.19.2; published 12 Nov, adoptable from 26 Nov), in the cluster and as the CLI that tests the
   policies in CI, checked by the release's SHA-256. Every policy in `deploy/policy/` is now one of the CEL types it runs.
+- `scripts/install-platform.sh` downloads Kyverno's install.yaml and applies it only if its SHA-256 is the one in
+  `deploy/versions.env` (the release's checksums.txt); it applied the URL as served.
 
 ### Fixed
 - The image signature policy is an ImageValidatingPolicy (policies.kyverno.io/v1). It was the last kyverno.io/v1
