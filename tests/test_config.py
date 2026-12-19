@@ -34,3 +34,7 @@ class ConfigTests(unittest.TestCase):
                      "sublinear_tf: 'no'", "sublinear_tf: 1", "c: .nan", "c: .inf", "c: true", "c: '4'"):
             with self.subTest(text=text), self.assertRaises(ConfigError):
                 parse(text)
+
+    def test_c_written_without_a_decimal_point_is_the_same_parameter(self):
+        self.assertEqual(parse("c: 4").params_hash(), TrainConfig().params_hash())
+        self.assertEqual(parse("c: 4"), TrainConfig())

@@ -40,6 +40,7 @@ class TrainConfig:
             raise ConfigError(f"sublinear_tf must be true or false, not {self.sublinear_tf!r}")
         if not isinstance(self.c, (int, float)) or isinstance(self.c, bool) or not math.isfinite(self.c):
             raise ConfigError(f"c must be a finite number, not {self.c!r}")
+        object.__setattr__(self, "c", float(self.c))   # c: 4 and c: 4.0 train the same model: one hash for both
         if self.seed < 0:
             raise ConfigError("seed must be 0 or more")
         if self.ngram_max < 1 or self.min_df < 1 or self.max_features < 1 or self.max_iter < 1:
