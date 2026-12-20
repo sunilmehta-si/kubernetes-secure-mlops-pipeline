@@ -93,6 +93,20 @@ class ChartTests(unittest.TestCase):
             finally:
                 os.environ.pop("SMLOPS_HELM") if old is None else os.environ.__setitem__("SMLOPS_HELM", old)
 
+    def test_a_helm_that_cannot_be_run_is_a_helm_error_naming_it(self):
+        # SMLOPS_HELM pointing at a missing file or a directory raised FileNotFoundError or PermissionError out of
+        # subprocess, which render() does not turn into a ReleaseError, so promote and stale_releases crashed
+        from unittest import mock
+
+        from secure_mlops.gitops import ReleaseError, render
+        with tempfile.TemporaryDirectory() as d:
+            for helm in (str(Path(d, "missing")), d):
+                with self.subTest(helm=helm), mock.patch.dict(os.environ, {"SMLOPS_HELM": helm}):
+                    with self.assertRaisesRegex(HelmError, f"{helm} could not be run"):
+                        template(CHART, values=IMAGES)
+                    with self.assertRaisesRegex(ReleaseError, "could not be run"):
+                        render(MODEL, SERVER, Path(d, "out"))
+
     def test_the_readme_documents_every_value_and_app_version_tracks_the_package(self):
         from secure_mlops import __version__
         values = yaml.safe_load((CHART / "values.yaml").read_text())
