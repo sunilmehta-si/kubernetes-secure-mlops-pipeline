@@ -414,6 +414,10 @@ def _cmd_serve(args: argparse.Namespace) -> int:
     if not all(math.isfinite(v) and v > 0 for v in (args.tickets_per_minute, args.burst)):
         print("smlops: --tickets-per-minute and --burst must be finite numbers above 0", file=sys.stderr)
         return 2                        # float() takes nan and inf, and either one switches the budget off
+    if args.burst < 1:
+        print("smlops: --burst must be at least 1: a request carries at least one ticket, and a request larger than "
+              "the burst is refused every time", file=sys.stderr)
+        return 2
     limiter = TicketLimiter(per_minute=args.tickets_per_minute, burst=args.burst)
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     print(f"smlops: serving {served.name} v{served.version} ({served.digest}) on {args.host}:{args.port}", file=sys.stderr)

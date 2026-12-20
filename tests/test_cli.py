@@ -609,6 +609,25 @@ class ServeBudgetCliTests(unittest.TestCase):
         self.assertIn("--tickets-per-minute and --burst must be finite numbers above 0", err.getvalue())
 
 
+    def test_a_burst_below_one_ticket_is_refused(self):
+        # a request carries at least one ticket and one larger than the burst is refused for good: --burst 0.5
+        # started a server that answered 413 to every request
+        import tempfile
+        from contextlib import redirect_stderr
+        from pathlib import Path
+        from unittest import mock
+
+        from secure_mlops.serve.auth import add_client
+        from tests.test_serve_bundle import make_bundle
+        with tempfile.TemporaryDirectory() as d, redirect_stderr(io.StringIO()) as err, \
+                mock.patch("uvicorn.run") as run:
+            _, public = make_bundle(Path(d, "b"), Path(d, "keys"))
+            add_client(Path(d, "api-keys.txt"), "support")
+            self.assertEqual(main(["serve", "--bundle", f"{d}/b", "--public-key", str(public), "--api-keys",
+                                   f"{d}/api-keys.txt", "--burst", "0.5"]), 2)
+            run.assert_not_called()
+        self.assertIn("--burst must be at least 1", err.getvalue())
+
 class AlertRelayCooldownCliTests(unittest.TestCase):
     def test_a_cooldown_that_is_not_a_finite_number_is_refused(self):
         # a NaN cooldown compares false, so every repeat of a firing alert would start a retraining run; an
