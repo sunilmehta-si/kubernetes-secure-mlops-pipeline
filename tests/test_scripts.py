@@ -1,5 +1,6 @@
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -103,3 +104,36 @@ class PublishTests(unittest.TestCase):
             script = "set -euo pipefail\n" + function("publish-model.sh", "push") + "push ctx kind-registry:5000/x:v1\n"
             run = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True)
             self.assertEqual((run.returncode, run.stdout), (0, f"kind-registry:5000/x@{digest}\n"), run.stderr)
+
+
+class AlertRoutingScriptTests(unittest.TestCase):
+    def run_routing(self, python3: str) -> subprocess.CompletedProcess:
+        with tempfile.TemporaryDirectory() as d:
+            stub(d, "amtool", 'echo "$@" >> "$(dirname "$0")/calls"; exit 0')     # every route as expected
+            stub(d, "python3", python3)
+            env = {**os.environ, "PATH": f"{d}:{os.environ['PATH']}"}
+            run = subprocess.run(["bash", str(ROOT / "scripts/test-alert-routing.sh"), str(Path(d, "amtool"))],
+                                 env=env, capture_output=True, text=True)
+            run.calls = Path(d, "calls").read_text() if Path(d, "calls").exists() else ""
+            return run
+
+    def test_alerts_that_cannot_be_read_fail_the_routing_test(self):
+        # The alert list came from python3 in a process substitution, whose failure bash ignores: with pyyaml
+        # missing or alerts.yaml broken, no alert was tested and the script still passed on its two fixed cases.
+        run = self.run_routing("echo 'ModuleNotFoundError: yaml' >&2; exit 1")
+        self.assertNotEqual(run.returncode, 0, run.stdout)
+        self.assertNotIn("alertname=SomethingNew", run.calls)
+
+    def test_no_alerts_at_all_is_a_failure_not_a_pass(self):
+        run = self.run_routing("exit 0")
+        self.assertNotEqual(run.returncode, 0, run.stdout)
+        self.assertIn("no alerts", run.stderr)
+
+    def test_every_alert_is_routed(self):
+        import yaml
+        run = self.run_routing('exec "%s" "$@"' % sys.executable)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        alerts = [r["alert"] for g in yaml.safe_load((ROOT / "deploy/monitoring/alerts.yaml").read_text())["groups"]
+                  for r in g["rules"]]
+        for alert in alerts:
+            self.assertIn(f"PASS: alertname={alert} ", run.stdout)
