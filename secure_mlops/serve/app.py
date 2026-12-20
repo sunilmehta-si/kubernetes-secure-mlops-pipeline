@@ -142,7 +142,7 @@ def create_app(served: ServedModel, api_keys: dict[str, str], limiter: TicketLim
     feedback_requests = Metric("smlops_feedback_requests", "Feedback requests by outcome", ["outcome"],
                                registry=metrics)
     for outcome in ("counted", "unknown-team", "other-client", "unknown-request", "repeated", "wrong-count",
-                    "rate-limited"):
+                    "rate-limited", "no-key", "too-large", "invalid"):
         feedback_requests.labels(outcome)            # exported as 0 from the start, so "no feedback" can alert
 
     @app.middleware("http")
@@ -151,10 +151,13 @@ def create_app(served: ServedModel, api_keys: dict[str, str], limiter: TicketLim
         A caller without a key is refused before its body is parsed or validated, so it learns nothing about the
         request format: not even whether its JSON was well formed."""
         predicting = request.url.path.endswith(":predict")
+        feeding = request.method == "POST" and request.url.path.endswith(":feedback")
 
         def refuse(status: int, detail: str, headers: dict | None = None) -> JSONResponse:
             if predicting:                       # every refused prediction is counted, whichever check refused it
                 requests.labels(str(status)).inc()
+            if feeding:                          # and every refused feedback, with why: key guessing shows here too
+                feedback_requests.labels({401: "no-key", 413: "too-large"}[status]).inc()
             return JSONResponse({"detail": detail}, status_code=status, headers=headers)
 
         declared = request.headers.get("content-length")
@@ -189,6 +192,8 @@ def create_app(served: ServedModel, api_keys: dict[str, str], limiter: TicketLim
 
     @app.exception_handler(RequestValidationError)
     async def invalid(request: Request, exc: RequestValidationError) -> JSONResponse:
+        if request.method == "POST" and request.url.path.endswith(":feedback"):
+            feedback_requests.labels("invalid").inc()
         return _AsciiJSON({"detail": jsonable_encoder(exc.errors())}, status_code=422)
 
     @app.exception_handler(HTTPException)

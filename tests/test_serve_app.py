@@ -365,6 +365,18 @@ class FeedbackTests(unittest.TestCase):
         self.assertIn('smlops_feedback_requests_total{outcome="repeated"} 1.0', text)
         self.assertIn('smlops_feedback_requests_total{outcome="other-client"} 0.0', text)   # exported from the start
 
+    def test_feedback_refused_before_the_route_is_counted_with_its_reason(self):
+        # docs/monitoring.md: the outcome says "feedback counted, or refused and why"; refusals for a missing key,
+        # an oversized body or an invalid one never reached the counter, so key guessing on :feedback went unseen
+        from secure_mlops.serve.app import MAX_BODY_BYTES
+        self.send({"request_id": "fb-1", "teams": ["shipping", "billing"]}, {"Authorization": "Bearer smk_guess"})
+        self.client.post("/v1/models/ticket-router:feedback", content=b"x" * (MAX_BODY_BYTES + 1))
+        self.send({"request_id": "fb-1", "teams": []})
+        text = self.client.get("/metrics").text
+        for outcome in ("no-key", "too-large", "invalid"):
+            self.assertIn(f'smlops_feedback_requests_total{{outcome="{outcome}"}} 1.0', text)
+        self.assertNotIn('smlops_predict_requests_total{status="401"}', text)    # predictions are counted apart
+
     def test_feedback_spends_the_clients_ticket_budget(self):
         from secure_mlops.serve.ratelimit import TicketLimiter
         client = TestClient(create_app(self.served, KEYS, limiter=TicketLimiter(per_minute=60, burst=3)),
