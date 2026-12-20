@@ -65,3 +65,15 @@ class BundleTests(unittest.TestCase):
             sign(root / "model", root / "model.sig.json", private)
             with self.assertRaisesRegex(BundleError, "refusing to serve: .*cloudpickle"):
                 load_verified(root, public)
+
+    def test_a_malformed_release_file_is_a_bundle_error(self):
+        # each of these raised JSONDecodeError, KeyError or AttributeError past smlops serve, as a traceback
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d, "b")
+            _, public = make_bundle(root, Path(d, "keys"))
+            for content in (b"{not json", b'["ticket-router", "4"]', b'{"version": "4"}', b'{"name": "ticket-router"}',
+                            b'{"name": 7, "version": "4"}', b'{"name": "ticket-router", "version": "4", "run_id": 1}',
+                            b'{"name": "ticket-router", "version": "4", "run_id": "\xff"}'):
+                (root / "release.json").write_bytes(content)
+                with self.subTest(content=content), self.assertRaisesRegex(BundleError, "release.json"):
+                    load_verified(root, public)
