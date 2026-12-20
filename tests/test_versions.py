@@ -179,6 +179,26 @@ class VersionsTests(unittest.TestCase):
         self.assertFalse(rows[0].too_new)
 
 
+class PinFileTests(unittest.TestCase):
+    def test_pins_read_as_the_scripts_that_source_the_file_read_them(self):
+        # the scripts `. deploy/versions.env`; quotes, a trailing comment and a repeated pin read differently in
+        # Python, and helm and gitops each had their own reader that kept the first value of a repeated pin
+        import tempfile
+        from unittest import mock
+
+        from secure_mlops import gitops, helm
+        text = ("# a comment\nHELM_VERSION=v4.3.0\nHELM_VERSION=\"v4.3.1\"\nREGISTRY='kind-registry:5000'   # zot on kind\n"
+                "KIND_VERSION=v0.33.0 # checked 2026-12-19\nODD=a#b\n")
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d, "versions.env")
+            path.write_text(text)
+            self.assertEqual(versions.load_pins(path), {"HELM_VERSION": "v4.3.1", "REGISTRY": "kind-registry:5000",
+                                                        "KIND_VERSION": "v0.33.0", "ODD": "a#b"})
+            with mock.patch.object(versions, "VERSIONS", path):
+                self.assertEqual(helm.pinned_version(), "v4.3.1")
+                self.assertEqual(gitops.cluster_registry(), "kind-registry:5000")
+
+
 class EarlierReleaseTests(unittest.TestCase):
     # uv on 12 Nov 2026: 0.13.7 (3 Nov) is too new, 0.13.6 (27 Oct) has been adoptable since 10 Nov
     UV = [versions.Release("0.13.7", date(2026, 11, 3)), versions.Release("0.13.6", date(2026, 10, 27)),

@@ -43,10 +43,11 @@ class ReleaseError(ValueError):
 
 
 def cluster_registry() -> str:
-    for line in (ROOT / "deploy" / "versions.env").read_text().splitlines():
-        if line.startswith("REGISTRY="):
-            return line.split("=", 1)[1].strip()
-    raise ReleaseError("deploy/versions.env names no REGISTRY")
+    from .versions import load_pins
+    registry = load_pins().get("REGISTRY")
+    if not registry:
+        raise ReleaseError("deploy/versions.env names no REGISTRY")
+    return registry
 
 
 def check_image(ref: str, what: str) -> None:

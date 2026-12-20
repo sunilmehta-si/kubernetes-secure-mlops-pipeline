@@ -11,18 +11,17 @@ import shutil
 import subprocess
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-
 
 class HelmError(RuntimeError):
     pass
 
 
 def pinned_version() -> str:
-    for line in (ROOT / "deploy" / "versions.env").read_text().splitlines():
-        if line.startswith("HELM_VERSION="):
-            return line.split("=", 1)[1].strip()
-    raise HelmError("deploy/versions.env names no HELM_VERSION")
+    from .versions import load_pins
+    version = load_pins().get("HELM_VERSION")
+    if not version:
+        raise HelmError("deploy/versions.env names no HELM_VERSION")
+    return version
 
 
 def binary() -> str:

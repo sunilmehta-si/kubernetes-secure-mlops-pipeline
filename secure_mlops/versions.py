@@ -110,13 +110,18 @@ class Row:
         return self.behind and (not self.too_new or self.ready is not None)
 
 
-def load_pins(path: Path = VERSIONS) -> dict[str, str]:
+def load_pins(path: Path | None = None) -> dict[str, str]:
+    """The pins as the scripts that source the file see them: a later line wins, a comment after whitespace is not
+    part of the value, and surrounding quotes are not either. helm.py and gitops.py read their pins through here."""
     pins = {}
-    for line in path.read_text().splitlines():
+    for line in (path or VERSIONS).read_text().splitlines():
         line = line.strip()
         if line and not line.startswith("#") and "=" in line:
             key, value = line.split("=", 1)
-            pins[key.strip()] = value.strip()
+            value = re.split(r"\s+#", value, maxsplit=1)[0].strip()
+            if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+                value = value[1:-1]
+            pins[key.strip()] = value
     return pins
 
 
