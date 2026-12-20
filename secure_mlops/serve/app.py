@@ -20,6 +20,8 @@ from collections import Counter
 
 import pandas as pd
 from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, PlainTextResponse
 from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, Counter as Metric, Gauge, Histogram, generate_latest
 from prometheus_client.core import GaugeMetricFamily
@@ -55,6 +57,14 @@ class FeedbackRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     request_id: str = Field(pattern=REQUEST_ID.pattern)
     teams: list[str] = Field(min_length=1, max_length=MAX_INSTANCES)
+
+
+class _AsciiJSON(JSONResponse):
+    """JSON escaped to ASCII. A caller's JSON may hold a lone surrogate ("\\ud800"), which a refusal echoing it back
+    could not encode as UTF-8: the refusal itself failed with a 500."""
+
+    def render(self, content) -> bytes:
+        return json.dumps(content, separators=(",", ":")).encode()
 
 
 def _bearer(request: Request) -> str | None:
@@ -176,6 +186,14 @@ def create_app(served: ServedModel, api_keys: dict[str, str], limiter: TicketLim
             requests.labels(str(response.status_code)).inc()
             latency.observe(time.perf_counter() - started)
         return response
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid(request: Request, exc: RequestValidationError) -> JSONResponse:
+        return _AsciiJSON({"detail": jsonable_encoder(exc.errors())}, status_code=422)
+
+    @app.exception_handler(HTTPException)
+    async def refused(request: Request, exc: HTTPException) -> JSONResponse:
+        return _AsciiJSON({"detail": exc.detail}, status_code=exc.status_code, headers=exc.headers)
 
     def identity() -> dict:
         return {"name": served.name, "version": served.version, "digest": served.digest}

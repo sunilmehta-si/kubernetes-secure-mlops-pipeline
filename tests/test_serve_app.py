@@ -72,6 +72,16 @@ class InputLimitTests(unittest.TestCase):
                 self.assertEqual(self.post(body).status_code, 422)
         self.assertEqual(self.post({"instances": [ok] * MAX_INSTANCES}).status_code, 200)
 
+    def test_a_lone_surrogate_is_refused_as_invalid_not_a_server_error(self):
+        # "\\ud800" is valid JSON but not encodable text; echoing it back in the 422 used to crash the response
+        for path, body in (("predict", b'{"instances": [{"text": "\\ud800"}]}'),
+                           ("feedback", b'{"request_id": "r-1", "teams": ["\\ud800"]}')):
+            with self.subTest(path=path):
+                r = self.client.post(f"/v1/models/ticket-router:{path}", content=body,
+                                     headers={"content-type": "application/json"})
+                self.assertEqual(r.status_code, 422)
+                self.assertIn("detail", r.json())
+
     def test_oversized_bodies_are_refused_before_parsing(self):
         from secure_mlops.serve.app import MAX_BODY_BYTES
         big = b'{"instances": [' + b'{"text": "x"},' * (MAX_BODY_BYTES // 14) + b'{"text": "x"}]}'
