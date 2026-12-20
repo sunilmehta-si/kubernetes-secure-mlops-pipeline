@@ -604,11 +604,15 @@ def _cmd_versions(args: argparse.Namespace) -> int:
         print(f"smlops: {exc}", file=sys.stderr)
         return 2
     text = markdown(rows, node_ok)
-    if args.output:
-        Path(args.output).write_text(text)
-    if args.json_out:
-        Path(args.json_out).write_text(json.dumps(as_json(rows, node_ok), indent=2) + "\n")
-    print(text, end="")
+    print(text, end="")                               # first: the report is not lost to an unwritable -o
+    try:
+        if args.output:
+            Path(args.output).write_text(text)
+        if args.json_out:
+            Path(args.json_out).write_text(json.dumps(as_json(rows, node_ok), indent=2) + "\n")
+    except OSError as exc:
+        print(f"smlops: {exc}", file=sys.stderr)
+        return 2
     ready = [r for r in rows if r.adopt_now]
     waiting = [r for r in rows if r.too_new]
     if ready:

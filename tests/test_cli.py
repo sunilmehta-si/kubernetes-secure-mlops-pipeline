@@ -428,6 +428,23 @@ class VersionsCliTests(unittest.TestCase):
         self.assertIn("(v9.9.8 is adoptable now)", err.getvalue())
 
 
+class VersionsOutputCliTests(unittest.TestCase):
+    def test_an_output_path_that_cannot_be_written_is_reported_not_a_traceback(self):
+        import tempfile
+        from contextlib import redirect_stderr, redirect_stdout
+        from pathlib import Path
+        from unittest import mock
+
+        from secure_mlops import versions
+        with tempfile.TemporaryDirectory() as d, redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()) as err, \
+                mock.patch.object(versions, "github_latest", lambda repo: "v0.0.1"), \
+                mock.patch.object(versions, "github_release_body", lambda repo, tag: versions.load_pins()["KIND_NODE_IMAGE"]):
+            for flag in ("-o", "--json"):
+                with self.subTest(flag=flag):
+                    self.assertEqual(main(["versions", flag, str(Path(d, "missing", "v.out"))]), 2)
+        self.assertIn("No such file or directory", err.getvalue())
+
+
 class VerifyImageCliTests(unittest.TestCase):
     def test_needs_at_least_one_image(self):
         from contextlib import redirect_stderr
