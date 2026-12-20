@@ -51,5 +51,36 @@ class PackageTests(unittest.TestCase):
                          "ticket-router")
 
 
+    def tampering_store(self, honest_downloads: int):
+        """mlflow downloads in which every copy of the model after the first `honest_downloads` has a flipped byte."""
+        real, served = mlflow.artifacts.download_artifacts, []
+
+        def download(artifact_uri, dst_path=None, **kwargs):
+            path = real(artifact_uri=artifact_uri, dst_path=dst_path, **kwargs)
+            if artifact_uri.startswith("models:/"):
+                served.append(path)
+                if len(served) > honest_downloads:
+                    stored = Path(path, "model.skops")
+                    data = bytearray(stored.read_bytes())
+                    data[len(data) // 2] ^= 0xFF
+                    stored.write_bytes(bytes(data))
+            return path
+        return mock.patch("mlflow.artifacts.download_artifacts", download)
+
+    def test_the_bundle_holds_the_bytes_that_were_verified(self):
+        # A store that answers the check honestly and the copy with other bytes: the verified copy was a
+        # different download from the packaged one, so the bundle failed verification where it was served.
+        out = self.root / "toctou"
+        with self.tampering_store(honest_downloads=1):
+            package("ticket-router", self.public, out)
+        self.assertEqual(load_verified(out, self.public).name, "ticket-router")
+
+    def test_a_copy_that_fails_verification_leaves_no_bundle(self):
+        out = self.root / "tampered"
+        with self.tampering_store(honest_downloads=0), self.assertRaisesRegex(SignatureError, "does not match"):
+            package("ticket-router", self.public, out)
+        self.assertFalse(out.exists() and any(out.iterdir()))
+
+
 if __name__ == "__main__":
     unittest.main()
