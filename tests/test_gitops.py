@@ -174,6 +174,23 @@ class PromotionTests(unittest.TestCase):
             new_release(MODEL, SERVER, rendered / "prod", "prod", rendered)           # prod re-rendered as it runs
             self.assertEqual(released_images("prod", rendered), (MODEL, SERVER))
 
+    def test_a_release_is_not_written_into_another_environments_directory(self):
+        # render-release --env dev -o deploy/gitops/rendered/prod took new images (allowed for dev) and wrote them
+        # where prod's release lives, around the order the command now enforces
+        from secure_mlops.gitops import new_release
+        with tempfile.TemporaryDirectory() as d:
+            rendered = Path(d)
+            with self.assertRaisesRegex(ReleaseError, "is prod's release directory, not dev's"):
+                new_release(MODEL, SERVER, rendered / "prod", "dev", rendered)
+            with self.assertRaisesRegex(ReleaseError, "is prod's release directory, not dev's"):
+                new_release(MODEL, SERVER, rendered / "staging" / ".." / "prod", "dev", rendered)
+            self.assertFalse((rendered / "prod").exists())
+            with self.assertRaisesRegex(ReleaseError, "is elsewhere's release directory, not dev's"):
+                new_release(MODEL, SERVER, rendered / "elsewhere", "dev", rendered)      # would be an Application too
+            new_release(MODEL, SERVER, rendered / "dev", "dev", rendered)
+            with tempfile.TemporaryDirectory() as scratch:
+                new_release(MODEL, SERVER, scratch, "dev", rendered)                     # a scratch copy is fine
+
     def test_promotion_takes_the_images_the_release_runs_not_only_what_its_annotations_say(self):
         # promote read the images from the kustomization's annotations alone: a hand edit there sent staging an
         # image dev's manifests never ran

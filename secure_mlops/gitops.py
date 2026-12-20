@@ -168,7 +168,11 @@ def new_release(model_image: str, server_image: str, out_dir: str | Path, env: s
                 rendered: Path = RENDERED) -> list[Path]:
     """What `smlops render-release` writes. New images start in the first environment along ORDER; a later one is
     rendered only with the images it already runs (a re-render after a chart or values change) or the ones the
-    environment before it runs, so render-release cannot take a release to prod that never ran in staging."""
+    environment before it runs, so render-release cannot take a release to prod that never ran in staging. Nor can it
+    write one environment's release into another's directory under `rendered`."""
+    out = Path(out_dir).resolve()
+    if out.parent == rendered.resolve() and out.name != env:
+        raise ReleaseError(f"{out} is {out.name}'s release directory, not {env}'s")
     if env in ORDER[1:]:
         previous = ORDER[ORDER.index(env) - 1]
         allowed = []
