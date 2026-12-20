@@ -298,12 +298,11 @@ AW2, AH2 = 1280, 330
 
 def audit_trail(theme: str) -> str:
     c = {**THEMES[theme], "alias": BASE_THEMES[theme].get("alias", THEMES[theme]["built_col"])}
+    # the description lists each record with the status the cards show, so the two cannot disagree
+    records = "; ".join(f"{stage.lower()} ({status}): {ident}" for stage, ident, _e, status, _f in TRAIL)
     parts = _open(AW2, AH2, "Audit trail from a prediction back to its data",
-                  "Seven linked records: tickets with their data contract report, data splits with content "
-                  "fingerprints, the training run with its parameter hash and run id, the model version with its gate "
-                  "decision and model card, then the signed artifact, the deployment and the prediction, which are "
-                  "planned. Each record points to the one before it, so any prediction can be traced back to its data "
-                  "and its approval.", c)
+                  f"{len(TRAIL)} linked records, from left to right: {records}. Each record points to the one before "
+                  "it, so any prediction can be traced back to its data and its approval.", c)
     parts += [_t(33, 42, "Audit trail: from any prediction back to its data", 22, c["text"], 700),
               _t(33, 64, "Each record links to the one it was made from, so an auditor can ask “which model, trained on "
                          "what, approved by whom?” and get an answer from records, not memory.", 13, c["muted"])]
@@ -328,8 +327,8 @@ def audit_trail(theme: str) -> str:
     qy = y0 + 160
     parts += [f'<rect x="{x0}" y="{qy}" width="{AW2 - 2 * x0}" height="40" rx="12" fill="{c["col"]}" stroke="{c["col_line"]}"/>',
               _t(x0 + 18, qy + 25, "Records are made left to right; an audit reads right to left. The chain is "
-                                   "unbroken from tickets to each prediction; deployments are applied by digest today and "
-                                   "will be recorded in Git next.", 12, c["muted"], 500)]
+                                   "unbroken from tickets to each prediction; a deployment is the Git commit of its release, "
+                                   "applied by digest.", 12, c["muted"], 500)]
     return "\n".join(parts + ["</svg>"]) + "\n"
 
 

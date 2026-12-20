@@ -48,3 +48,14 @@ class GovernanceTests(unittest.TestCase):
         for name in gov.DIAGRAMS:
             self.assertIn(f'srcset="images/{name}-dark.svg"', DOC)
             self.assertIn(f'src="images/{name}-light.svg"', DOC)
+
+    def test_audit_trail_description_gives_each_records_real_status(self):
+        # the text screen readers get once said the signed artifact, the deployment and the prediction were planned
+        ns = "{http://www.w3.org/2000/svg}"
+        desc = ET.fromstring(gov.audit_trail("light")).find(f"{ns}desc").text
+        for stage, _ident, _example, status, _f in gov.TRAIL:
+            self.assertIn(f"{stage.lower()} ({status})", desc.lower(), stage)
+        if all(status != "planned" for *_, status, _f in gov.TRAIL):
+            self.assertNotIn("planned", desc)
+        footer = "".join(ET.fromstring(gov.audit_trail("light")).itertext())
+        self.assertNotIn("will be recorded in Git next", footer)    # releases are Git commits already (section 5)

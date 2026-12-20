@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="330" viewBox="0 0 1280 330" role="img" aria-labelledby="title desc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
 <title id="title">Audit trail from a prediction back to its data</title>
-<desc id="desc">Seven linked records: tickets with their data contract report, data splits with content fingerprints, the training run with its parameter hash and run id, the model version with its gate decision and model card, then the signed artifact, the deployment and the prediction, which are planned. Each record points to the one before it, so any prediction can be traced back to its data and its approval.</desc>
+<desc id="desc">7 linked records, from left to right: tickets (built): data contract report; data splits (built): content fingerprint; training run (built): params hash, run id; model version (built): gate decision, card; signed artifact (built): OCI digest, signatures; deployment (partial): release commit, admission; prediction (built): model digest per request. Each record points to the one before it, so any prediction can be traced back to its data and its approval.</desc>
 <defs><marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#6e7681"/></marker></defs>
 <rect x="1" y="1" width="1278" height="328" rx="18" fill="#0f141a" stroke="#2a313c"/>
 <text x="33" y="42" font-size="22" font-weight="700" fill="#e6edf3" text-anchor="start">Audit trail: from any prediction back to its data</text>
@@ -81,5 +81,5 @@
 <text x="1214" y="228.5" font-size="9.5" font-weight="700" fill="#3fb950" text-anchor="middle" letter-spacing="0.5">BUILT</text>
 <line x1="1074.0" y1="174" x2="1086.0" y2="174" stroke="#6e7681" stroke-width="2" marker-end="url(#arrow)"/>
 <rect x="33" y="268" width="1214" height="40" rx="12" fill="#131820" stroke="#2c333d"/>
-<text x="51" y="293" font-size="12" font-weight="500" fill="#a3adb8" text-anchor="start">Records are made left to right; an audit reads right to left. The chain is unbroken from tickets to each prediction; deployments are applied by digest today and will be recorded in Git next.</text>
+<text x="51" y="293" font-size="12" font-weight="500" fill="#a3adb8" text-anchor="start">Records are made left to right; an audit reads right to left. The chain is unbroken from tickets to each prediction; a deployment is the Git commit of its release, applied by digest.</text>
 </svg>
