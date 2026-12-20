@@ -34,12 +34,14 @@ def model_card(name: str, version: str, config: TrainConfig, fingerprints: dict,
     lines += [f"- Evaluation gate: {gate}" + (f" (against champion v{decision['champion_version']})"
                                              if decision.get("champion_version") else " (first model, floors only)"),
               "", "## Results on the test split", "",
-              f"{evaluation['n']} tickets: accuracy {evaluation['accuracy']:.3f}, macro F1 {evaluation['macro_f1']:.3f}, "
-              f"calibration error {evaluation['calibration_error']:.3f}"
+              # four decimals, as evaluate rounds and the gate judges: three would show 0.8996 as 0.900 beside a failed
+              # 0.90 floor
+              f"{evaluation['n']} tickets: accuracy {evaluation['accuracy']:.4f}, macro F1 {evaluation['macro_f1']:.4f}, "
+              f"calibration error {evaluation['calibration_error']:.4f}"
               + (f", p95 latency {evaluation['latency_ms']['p95']:.2f} ms." if "latency_ms" in evaluation else "."),
               "", "| Team | Recall |", "|---|---|"]
-    lines += [f"| {lab} | {r:.3f} |" for lab, r in evaluation["recall_by_label"].items()]
+    lines += [f"| {lab} | {r:.4f} |" for lab, r in evaluation["recall_by_label"].items()]
     lines += ["", "| Slice | Tickets | Macro F1 |", "|---|---|---|"]
-    lines += [f"| {s} | {v['n']} | {v['macro_f1']:.3f} |" for s, v in sorted(evaluation["slices"].items())]
+    lines += [f"| {s} | {v['n']} | {v['macro_f1']:.4f} |" for s, v in sorted(evaluation["slices"].items())]
     lines += ["", "## Limits", ""] + [f"- {item}" for item in LIMITS]
     return "\n".join(lines) + "\n"
