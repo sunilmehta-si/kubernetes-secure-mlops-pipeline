@@ -112,10 +112,13 @@ out=""; while [ $# -gt 0 ]; do [ "$1" = -o ] && out="$2"; shift; done
 case "$FAKE" in
   crash) [ -n "$out" ] && [[ "$out" == runs/* ]] && { echo Traceback >&2; exit 1; } ;;
   blocked) [[ "$out" == runs/* ]] && { mkdir -p "$out"; echo '{"passed": false}' > "$out/gate.json"; exit 1; } ;;
+  crash-after-a-pass) [[ "$out" == runs/* ]] && { mkdir -p "$out"; echo '{"passed": true}' > "$out/gate.json"
+                                                 echo Traceback >&2; exit 1; } ;;
 esac
 exit 0
 """
-        for mode, expected in (("crash", 1), ("blocked", 0)):
+        # a crash after the gate wrote a pass (model card, MLflow upload) leaves gate.json too: it is no blocked model
+        for mode, expected in (("crash", 1), ("blocked", 0), ("crash-after-a-pass", 1)):
             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as d:
                 Path(d, "bin").mkdir()
                 Path(d, "bin", "smlops").write_text(fake)
