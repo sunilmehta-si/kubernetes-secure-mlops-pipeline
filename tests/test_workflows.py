@@ -131,5 +131,15 @@ exit 0
                 self.assertEqual(run.returncode, expected, run.stdout + run.stderr)
 
 
+    def test_contributing_asks_for_a_cluster_run_the_workflow_can_make(self):
+        # CONTRIBUTING asked for "the cluster workflow on the pull request" to be green, but cluster.yml has never
+        # run on pull requests: only on pushes to main and by hand. A contributor waited for a check that never came.
+        flow = yaml.safe_load((ROOT / ".github/workflows/cluster.yml").read_text())
+        contributing = " ".join((ROOT / "CONTRIBUTING.md").read_text().split())
+        if "pull_request" not in flow[True]:
+            self.assertFalse("`cluster` workflow on the pull request" in contributing, "cluster.yml has no PR runs")
+            self.assertIn("workflow_dispatch", flow[True])
+            self.assertIn("gh workflow run cluster --ref", contributing)
+
 if __name__ == "__main__":
     unittest.main()
