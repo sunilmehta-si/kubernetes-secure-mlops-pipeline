@@ -84,8 +84,11 @@ def log_dispatcher(event_type: str, client_payload: dict) -> None:
 
 def forwarded(payload: dict) -> list[dict]:
     """The firing retrain alerts, reduced to what the retrain workflow reads."""
+    alerts = payload.get("alerts", [])
+    if not isinstance(alerts, list):                 # the rule retrain-check applies to the same payload
+        raise ValueError("alerts must be a list")
     keep = []
-    for alert in payload.get("alerts", []):
+    for alert in alerts:
         labels = alert.get("labels", {})
         if alert.get("status") == "firing" and labels.get("action") == "retrain":
             keep.append({"status": "firing",

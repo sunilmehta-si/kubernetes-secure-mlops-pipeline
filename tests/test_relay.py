@@ -76,6 +76,19 @@ class RelayTests(unittest.TestCase):
             with self.subTest(body=body):
                 self.assertEqual(self.client.post("/alerts", content=body, headers=AUTH).status_code, 400)
 
+    def test_alerts_that_are_not_a_list_of_objects_are_a_400_not_a_500(self):
+        # {"alerts": null} raised a TypeError: a 500 with a traceback in the relay's log, while retrain-check
+        # refuses the same payload as garbage
+        client = TestClient(create_relay(lambda e, p: self.sent.append(e), KEYS), raise_server_exceptions=False)
+        for body in (b'{"alerts": null}', b'{"alerts": 3}', b'{"alerts": "firing"}', b'{"alerts": {"a": 1}}',
+                     b'{"alerts": [{"status": "firing", "labels": null}]}',
+                     b'{"alerts": [{"status": "firing", "labels": {"action": "retrain"}, "annotations": 3}]}'):
+            with self.subTest(body=body):
+                r = client.post("/alerts", content=body, headers=AUTH)
+                self.assertEqual(r.status_code, 400)
+                self.assertIn("not an Alertmanager payload", r.json()["detail"])
+        self.assertEqual(self.sent, [])
+
     def test_an_oversized_body_is_refused_with_or_without_a_length(self):
         from secure_mlops.relay import MAX_BODY_BYTES
         big = b"x" * (MAX_BODY_BYTES + 1)
