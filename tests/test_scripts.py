@@ -205,3 +205,29 @@ class AdmissionDrillTests(unittest.TestCase):
             stub(d, "curl", "exit 22")                                    # the registry does not have it: no image
             run = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True)
             self.assertNotEqual(run.returncode, 0)
+
+
+def kubectl_deletes(args: list[str]) -> set[tuple[str, str]]:
+    """What `kubectl delete ARGS` removes, read the way kubectl reads it: TYPE NAME... or TYPE/NAME..., never mixed."""
+    words = [a for a in args[args.index("delete") + 1:] if not a.startswith("-")]
+    if all("/" in w for w in words):
+        return {tuple(w.split("/", 1)) for w in words}
+    if any("/" in w for w in words):
+        raise ValueError("kubectl refuses TYPE NAME mixed with TYPE/NAME")
+    return {(words[0], name) for name in words[1:]}
+
+
+class LoadDrillTests(unittest.TestCase):
+    def test_the_load_key_secret_is_deleted_with_the_pod(self):
+        # `kubectl delete pod P secret S` reads "secret" and S as two more pod names: the Secret holding the
+        # support tool's API key stayed in the support namespace after every run, the error hidden by || true.
+        text = (ROOT / "scripts/drill-load.sh").read_text()
+        (line,) = [l for l in text.splitlines() if " delete " in l and not l.lstrip().startswith("#")]
+        with tempfile.TemporaryDirectory() as d:
+            stub(d, "kubectl", 'for a in "$@"; do echo "$a"; done > "$(dirname "$0")/args"')
+            env = {**os.environ, "PATH": f"{d}:{os.environ['PATH']}"}
+            run = subprocess.run(["bash", "-c", f"set -euo pipefail\npod=load-1\n{line}\n"], env=env,
+                                 capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            args = Path(d, "args").read_text().split("\n")[:-1]
+        self.assertEqual(kubectl_deletes(args), {("pod", "load-1"), ("secret", "smlops-load-key")})

@@ -38,7 +38,7 @@ for i in $(seq 1 36); do
   sleep 5
 done
 kubectl -n support logs "$pod" > "$work/load.md" 2>/dev/null || true
-kubectl -n support delete pod "$pod" secret smlops-load-key --wait=false >/dev/null 2>&1 || true
+kubectl -n support delete "pod/$pod" secret/smlops-load-key --wait=false >/dev/null 2>&1 || true   # the key goes too
 cat "$work/load.md"
 if [ "$rc" = 0 ]; then
   echo "PASS: ${requests} requests from inside the cluster met the serving objectives (client view)"
