@@ -47,3 +47,12 @@ class SplitTests(unittest.TestCase):
 
     def test_overlap_is_measured(self):
         self.assertTrue(0.0 <= text_overlap(split(FRAME)) < 1.0)
+
+    def test_overlap_counts_text_the_model_cannot_tell_apart(self):
+        # the vectorizer lowercases and splits on whitespace, so these are the same ticket to the model
+        from secure_mlops.dataset import Splits
+        row = {"ticket_id": "T1", "channel": "chat", "tier": "pro", "label": "technical"}
+        train = pd.DataFrame([{**row, "text": "My router keeps dropping wifi"}])
+        test = pd.DataFrame([{**row, "ticket_id": "T2", "text": " my router  KEEPS dropping wifi\n"},
+                             {**row, "ticket_id": "T3", "text": "my camera keeps dropping wifi"}])
+        self.assertEqual(text_overlap(Splits(train, train.iloc[:0], test)), 0.5)
