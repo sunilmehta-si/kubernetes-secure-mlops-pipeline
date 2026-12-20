@@ -127,19 +127,35 @@ def released_images(env: str, rendered: Path = RENDERED) -> tuple[str, str]:
 def stale_releases(rendered: Path = RENDERED) -> dict[str, list[str]]:
     """{env: files that differ} for every committed release that is not exactly what the chart renders today for
     that environment with the same images: a hand edit, or a chart or values change nobody re-rendered."""
-    import tempfile
     stale = {}
     for kustomization in sorted(rendered.glob("*/kustomization.yaml")):
         env = kustomization.parent.name
-        model, server = released_images(env, rendered)
-        with tempfile.TemporaryDirectory() as d:
-            fresh = {p.name: p.read_text() for p in render(model, server, d, env)}
-            fresh["target.yaml"] = Path(d, "target.yaml").read_text()
-        committed = {p.name: p.read_text() for p in kustomization.parent.glob("*.yaml")}
-        differ = sorted(n for n in set(fresh) | set(committed) if fresh.get(n) != committed.get(n))
+        differ = _differences(env, rendered)
         if differ:
             stale[env] = differ
     return stale
+
+
+def _differences(env: str, rendered: Path) -> list[str]:
+    """The files of `env`'s release that differ from what the chart renders for the images it names."""
+    import tempfile
+    model, server = released_images(env, rendered)
+    with tempfile.TemporaryDirectory() as d:
+        fresh = {p.name: p.read_text() for p in render(model, server, d, env)}
+        fresh["target.yaml"] = Path(d, "target.yaml").read_text()
+    committed = {p.name: p.read_text() for p in (rendered / env).glob("*.yaml")}
+    return sorted(n for n in set(fresh) | set(committed) if fresh.get(n) != committed.get(n))
+
+
+def running_images(env: str, rendered: Path = RENDERED) -> tuple[str, str]:
+    """released_images(), once the release's manifests are checked to run exactly those images: the annotations
+    alone could be edited to name an image the environment never ran."""
+    images = released_images(env, rendered)
+    differ = _differences(env, rendered)
+    if differ:
+        raise ReleaseError(f"{env}'s release is not what the chart renders for the images it names "
+                           f"({', '.join(differ)} {'differs' if len(differ) == 1 else 'differ'}); re-render it with smlops render-release --env {env} first")
+    return images
 
 
 def new_release(model_image: str, server_image: str, out_dir: str | Path, env: str,
@@ -152,7 +168,7 @@ def new_release(model_image: str, server_image: str, out_dir: str | Path, env: s
         allowed = []
         for source in (env, previous):
             try:
-                allowed.append(released_images(source, rendered))
+                allowed.append((released_images if source == env else running_images)(source, rendered))
             except ReleaseError as exc:
                 if source == previous and not allowed:
                     raise ReleaseError(f"{env} runs only images that ran in {previous}, and {exc}") from None
@@ -170,7 +186,7 @@ def promote(source: str, target: str, rendered: Path = RENDERED) -> list[Path]:
     if ORDER.index(target) != ORDER.index(source) + 1:
         raise ReleaseError(f"{target} is promoted from {ORDER[ORDER.index(target) - 1]}, not {source}"
                            if ORDER.index(target) > 0 else f"nothing is promoted to {target}; it is the first step")
-    model, server = released_images(source, rendered)
+    model, server = running_images(source, rendered)
     return render(model, server, rendered / target, target)
 
 

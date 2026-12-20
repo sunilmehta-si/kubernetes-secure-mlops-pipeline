@@ -159,6 +159,22 @@ class PromotionTests(unittest.TestCase):
             new_release(MODEL, SERVER, rendered / "prod", "prod", rendered)           # prod re-rendered as it runs
             self.assertEqual(released_images("prod", rendered), (MODEL, SERVER))
 
+    def test_promotion_takes_the_images_the_release_runs_not_only_what_its_annotations_say(self):
+        # promote read the images from the kustomization's annotations alone: a hand edit there sent staging an
+        # image dev's manifests never ran
+        from secure_mlops.gitops import new_release
+        other = MODEL.replace("a" * 64, "c" * 64)
+        with tempfile.TemporaryDirectory() as d:
+            rendered = Path(d)
+            render(MODEL, SERVER, rendered / "dev", "dev")
+            kustomization = rendered / "dev/kustomization.yaml"
+            kustomization.write_text(kustomization.read_text().replace(MODEL, other))
+            with self.assertRaisesRegex(ReleaseError, r"dev's release is not what the chart renders .*inferenceservice.yaml differs"):
+                promote("dev", "staging", rendered)
+            with self.assertRaisesRegex(ReleaseError, "dev's release is not what the chart renders"):
+                new_release(other, SERVER, rendered / "staging", "staging", rendered)
+            self.assertFalse((rendered / "staging").exists())
+
     def test_the_order_covers_every_environment(self):
         envs = sorted(p.name for p in (Path(__file__).resolve().parents[1] / "deploy/gitops/envs").iterdir())
         self.assertEqual(sorted(ORDER), envs)
