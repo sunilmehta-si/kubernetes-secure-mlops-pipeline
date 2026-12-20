@@ -32,8 +32,13 @@ def model_card(name: str, version: str, config: TrainConfig, fingerprints: dict,
         lines += [f"- Code: commit `{provenance.get('code.git_commit', 'unknown')}`{dirty}",
                   f"- Environment: Python {provenance.get('env.python')}, image `{provenance.get('env.image')}`, "
                   f"packages `{provenance.get('env.deps_hash')}`"]
-    lines += [f"- Evaluation gate: {gate}" + (f" (against champion v{decision['champion_version']})"
-                                             if decision.get("champion_version") else " (first model, floors only)"),
+    if not decision["compared_with_champion"]:            # what the gate did, as the gate report reads it
+        judged = " (first model, floors only)"
+    elif decision.get("champion_version"):
+        judged = f" (against champion v{decision['champion_version']})"
+    else:
+        judged = " (against the champion)"
+    lines += [f"- Evaluation gate: {gate}{judged}",
               "", "## Results on the test split", "",
               # four decimals, as evaluate rounds and the gate judges: three would show 0.8996 as 0.900 beside a failed
               # 0.90 floor

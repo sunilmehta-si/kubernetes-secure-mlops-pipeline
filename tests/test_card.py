@@ -38,6 +38,16 @@ class ModelCardTests(unittest.TestCase):
         self.assertIn("**Intended use:** Suggest a queue to the agent who triages the ticket.", text)
         self.assertNotIn("route customer support tickets", text)
 
+    def test_a_decision_against_a_champion_is_never_called_floors_only(self):
+        # the gate report reads compared_with_champion; the card looked only for champion_version, so a decision
+        # that ran every regression check but did not name the version was described as "first model, floors only"
+        decision = decide(GOOD, GOOD, GatePolicy())
+        text = card(GOOD, decision)
+        self.assertNotIn("floors only", text)
+        self.assertIn("Evaluation gate: passed (against the champion)", text)
+        self.assertIn("(against champion v2)", card(GOOD, {**decision, "champion_version": "2"}))
+        self.assertIn("(first model, floors only)", card(GOOD))
+
 
 if __name__ == "__main__":
     unittest.main()
