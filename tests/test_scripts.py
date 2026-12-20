@@ -152,3 +152,32 @@ class FeedbackDrillTests(unittest.TestCase):
                 row = f"| support-tool | 3 | 4 | {confirmed} | 1.0 |\n"
                 run = subprocess.run(["grep", "-Eq", pattern], input=row, capture_output=True, text=True)
                 self.assertEqual(run.returncode, expected, row)
+
+
+class ClusterUpTests(unittest.TestCase):
+    def registry_step(self, state: str) -> tuple[subprocess.CompletedProcess, str]:
+        """Only the registry lines of cluster-up.sh, with docker stubbed: nothing else of the script runs."""
+        text = (ROOT / "scripts/cluster-up.sh").read_text()
+        step = text[text.index('reg_name="${REGISTRY%%:*}"'):text.index("if ! kind get clusters")]
+        with tempfile.TemporaryDirectory() as d:
+            stub(d, "docker", 'echo "$1" >> "$(dirname "$0")/calls"\n'
+                              f'[ "$1" = inspect ] && {{ {state}; }}\n'
+                              '[ "$1" = run ] && [ -n "$EXISTS" ] && { echo "Conflict. The container name is already in use" >&2; exit 125; }\n'
+                              "exit 0")
+            env = {**os.environ, "PATH": f"{d}:{os.environ['PATH']}", "EXISTS": "" if "exit 1" in state else "1"}
+            run = subprocess.run(["bash", "-c", "set -euo pipefail\nREGISTRY=kind-registry:5000 ZOT_VERSION=v0\n" + step],
+                                 env=env, capture_output=True, text=True)
+            return run, Path(d, "calls").read_text()
+
+    def test_a_stopped_registry_is_started_again(self):
+        # A registry container stopped by hand stays stopped despite --restart=always; `docker run` with its name
+        # then failed with a name conflict and the cluster could not come up until the container was removed.
+        run, calls = self.registry_step("echo false")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(calls.split(), ["inspect", "start"])
+
+    def test_a_missing_registry_is_created_and_a_running_one_left_alone(self):
+        run, calls = self.registry_step("echo 'No such object' >&2; exit 1")
+        self.assertEqual((run.returncode, calls.split()), (0, ["inspect", "run"]), run.stderr)
+        run, calls = self.registry_step("echo true")
+        self.assertEqual((run.returncode, calls.split()), (0, ["inspect"]), run.stderr)

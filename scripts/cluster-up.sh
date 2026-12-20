@@ -8,7 +8,11 @@ cd "$(dirname "$0")/.."
 reg_name="${REGISTRY%%:*}"
 reg_port="${REGISTRY##*:}"
 
-if [ "$(docker inspect -f '{{.State.Running}}' "$reg_name" 2>/dev/null || true)" != "true" ]; then
+# A container stopped by hand stays stopped despite --restart=always, and `docker run` cannot reuse its name: start it.
+running="$(docker inspect -f '{{.State.Running}}' "$reg_name" 2>/dev/null || true)"
+if [ "$running" = "false" ]; then
+  docker start "$reg_name" >/dev/null
+elif [ "$running" != "true" ]; then
   docker run -d --restart=always -p "127.0.0.1:${reg_port}:5000" --name "$reg_name" \
     "ghcr.io/project-zot/zot:${ZOT_VERSION}"
 fi
