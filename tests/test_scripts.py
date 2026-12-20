@@ -62,3 +62,44 @@ class ScriptTests(unittest.TestCase):
             self.assertEqual(run.returncode, 1)
             self.assertIn("kubectl context is not kind-smlops", run.stderr)
             self.assertFalse(Path(d, "calls").exists(), "a kubectl command ran against the wrong cluster")
+
+
+def stub(directory: Path, name: str, body: str) -> None:
+    """A fake command on PATH: the scripts' tools are never the real ones in a test."""
+    path = Path(directory, name)
+    path.write_text("#!/bin/sh\n" + body + "\n")
+    path.chmod(0o755)
+
+
+def function(script: str, name: str) -> str:
+    """The text of one shell function in a script, to run on its own against stubs."""
+    text = (ROOT / "scripts" / script).read_text()
+    start = text.index(f"\n{name}() {{") + 1
+    return text[start:text.index("\n}\n", start) + 3]
+
+
+class PublishTests(unittest.TestCase):
+    def test_a_failed_build_or_push_is_not_replaced_by_the_tags_old_digest(self):
+        # push() runs inside $(...), where bash drops set -e: a failed build or push went on to ask the registry for
+        # the tag, and a tag left by an earlier run answered with the old image's digest, which was then signed.
+        old = "sha256:" + "0" * 64
+        for broken in ("build", "push"):
+            with self.subTest(broken=broken), tempfile.TemporaryDirectory() as d:
+                stub(d, "docker", f'[ "$1" = {broken} ] && exit 1; exit 0')
+                stub(d, "curl", f"printf 'HTTP/1.1 200 OK\\r\\nDocker-Content-Digest: {old}\\r\\n\\r\\n'")
+                env = {**os.environ, "PATH": f"{d}:{os.environ['PATH']}"}
+                script = ("set -euo pipefail\n" + function("publish-model.sh", "push")
+                          + 'image="$(push ctx kind-registry:5000/ticket-router:v1)"\necho "signed $image"\n')
+                run = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True)
+                self.assertNotEqual(run.returncode, 0, run.stdout)
+                self.assertNotIn("signed", run.stdout)
+
+    def test_push_prints_the_registrys_digest(self):
+        digest = "sha256:" + "1" * 64
+        with tempfile.TemporaryDirectory() as d:
+            stub(d, "docker", "exit 0")
+            stub(d, "curl", f"printf 'HTTP/1.1 200 OK\\r\\ndocker-content-digest: {digest}\\r\\n\\r\\n'")
+            env = {**os.environ, "PATH": f"{d}:{os.environ['PATH']}"}
+            script = "set -euo pipefail\n" + function("publish-model.sh", "push") + "push ctx kind-registry:5000/x:v1\n"
+            run = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True)
+            self.assertEqual((run.returncode, run.stdout), (0, f"kind-registry:5000/x@{digest}\n"), run.stderr)
