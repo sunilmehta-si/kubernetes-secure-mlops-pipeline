@@ -253,6 +253,19 @@ class RenderReleaseCliTests(unittest.TestCase):
         self.assertIn("pinned by digest", err.getvalue())
 
 
+    def test_a_new_release_for_prod_is_refused(self):
+        import tempfile
+        from contextlib import redirect_stderr
+        from pathlib import Path
+        model = "kind-registry:5000/smlops/ticket-router-model@sha256:" + "a" * 64
+        server = "kind-registry:5000/smlops/server@sha256:" + "b" * 64
+        with tempfile.TemporaryDirectory() as d, redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(main(["render-release", "--env", "prod", "--model-image", model, "--server-image", server,
+                                   "-o", d]), 2)
+            self.assertEqual(list(Path(d).iterdir()), [])
+        self.assertIn("prod runs only images that ran in staging", err.getvalue())
+
+
 class AlertRelayCliTests(unittest.TestCase):
     def test_refuses_to_start_unless_it_is_safe_and_knows_where_to_send(self):
         import tempfile

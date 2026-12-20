@@ -94,11 +94,12 @@ def _parser() -> argparse.ArgumentParser:
     aka = aksub.add_parser("add", help="Create a key for a client; only its hash is written, the key is printed once.")
     aka.add_argument("--client", required=True, help="Client id, e.g. support-tool (lowercase, digits, dashes).")
     aka.add_argument("--file", default="keys/api-keys.txt", help="Key file to append to (default: keys/api-keys.txt).")
-    rr = sub.add_parser("render-release", help="Write the production manifests for GitOps with both images by digest; "
-                                               "the pull request that changes them is the promotion.")
+    rr = sub.add_parser("render-release", help="Write an environment's manifests for GitOps with both images by digest; "
+                                               "new images start in dev, later environments take what ran before.")
     rr.add_argument("--model-image", required=True, help="Model image, registry/repository@sha256:...")
     rr.add_argument("--server-image", required=True, help="Server image, registry/repository@sha256:...")
-    rr.add_argument("--env", default="prod", help="Environment in deploy/gitops/envs/ (default: prod).")
+    rr.add_argument("--env", default="dev", help="Environment in deploy/gitops/envs/ (default: dev, where every new "
+                                                 "release starts).")
     rr.add_argument("--output", "-o", help="Directory to write (default: deploy/gitops/rendered/<env>, which the "
                                            "ApplicationSet syncs).")
     pm = sub.add_parser("promote", help="Render the next environment's release with exactly the images the previous "
@@ -512,10 +513,10 @@ def _cmd_promotion_request(args: argparse.Namespace) -> int:
 
 
 def _cmd_render_release(args: argparse.Namespace) -> int:
-    from .gitops import ReleaseError, release_dir, render
+    from .gitops import ReleaseError, new_release, release_dir
     output = args.output or str(release_dir(args.env))
     try:
-        files = render(args.model_image, args.server_image, output, args.env)
+        files = new_release(args.model_image, args.server_image, output, args.env)
     except (ReleaseError, OSError) as exc:
         print(f"smlops: {exc}", file=sys.stderr)
         return 2

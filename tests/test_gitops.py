@@ -138,6 +138,27 @@ class PromotionTests(unittest.TestCase):
                 with self.subTest(text=text), self.assertRaisesRegex(ReleaseError, "does not say which images"):
                     promote("dev", "staging", rendered)
 
+    def test_a_new_release_starts_in_dev_and_later_environments_take_only_what_ran_before(self):
+        # render-release --env prod with fresh images wrote a prod release nothing had run in staging, the order
+        # promote enforces and docs/environments.md promises
+        from secure_mlops.gitops import new_release
+        other = MODEL.replace("a" * 64, "c" * 64)
+        with tempfile.TemporaryDirectory() as d:
+            rendered = Path(d)
+            for env, message in (("prod", "staging has no release yet"), ("staging", "dev has no release yet")):
+                with self.subTest(env=env), self.assertRaisesRegex(ReleaseError, message):
+                    new_release(MODEL, SERVER, rendered / env, env, rendered)
+            new_release(MODEL, SERVER, rendered / "dev", "dev", rendered)
+            promote("dev", "staging", rendered)
+            with self.assertRaisesRegex(ReleaseError, "prod runs only images that ran in staging"):
+                new_release(other, SERVER, rendered / "prod", "prod", rendered)
+            self.assertFalse((rendered / "prod").exists())
+            new_release(MODEL, SERVER, rendered / "prod", "prod", rendered)           # staging's images: allowed
+            new_release(other, SERVER, rendered / "dev", "dev", rendered)             # dev moves on
+            promote("dev", "staging", rendered)
+            new_release(MODEL, SERVER, rendered / "prod", "prod", rendered)           # prod re-rendered as it runs
+            self.assertEqual(released_images("prod", rendered), (MODEL, SERVER))
+
     def test_the_order_covers_every_environment(self):
         envs = sorted(p.name for p in (Path(__file__).resolve().parents[1] / "deploy/gitops/envs").iterdir())
         self.assertEqual(sorted(ORDER), envs)

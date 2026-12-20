@@ -142,6 +142,26 @@ def stale_releases(rendered: Path = RENDERED) -> dict[str, list[str]]:
     return stale
 
 
+def new_release(model_image: str, server_image: str, out_dir: str | Path, env: str,
+                rendered: Path = RENDERED) -> list[Path]:
+    """What `smlops render-release` writes. New images start in the first environment along ORDER; a later one is
+    rendered only with the images it already runs (a re-render after a chart or values change) or the ones the
+    environment before it runs, so render-release cannot take a release to prod that never ran in staging."""
+    if env in ORDER[1:]:
+        previous = ORDER[ORDER.index(env) - 1]
+        allowed = []
+        for source in (env, previous):
+            try:
+                allowed.append(released_images(source, rendered))
+            except ReleaseError as exc:
+                if source == previous and not allowed:
+                    raise ReleaseError(f"{env} runs only images that ran in {previous}, and {exc}") from None
+        if (model_image, server_image) not in allowed:
+            raise ReleaseError(f"{env} runs only images that ran in {previous}: a new release starts with "
+                               f"`smlops render-release --env {ORDER[0]}` and reaches {env} through `smlops promote`")
+    return render(model_image, server_image, out_dir, env)
+
+
 def promote(source: str, target: str, rendered: Path = RENDERED) -> list[Path]:
     """Render `target` with exactly the images `source` runs: the same digests, never a rebuild. Only one step
     along ORDER at a time, so nothing reaches prod without having run in staging."""
