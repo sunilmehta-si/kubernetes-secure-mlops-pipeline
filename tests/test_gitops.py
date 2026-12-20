@@ -101,6 +101,21 @@ class PromotionTests(unittest.TestCase):
             isvc.write_text(isvc.read_text().replace("maxReplicas: 1", "maxReplicas: 9"))
             self.assertEqual(stale_releases(rendered), {"dev": ["inferenceservice.yaml"]})
 
+    def test_a_release_directory_without_its_kustomization_is_stale_not_skipped(self):
+        # stale_releases looked only at */kustomization.yaml, but the ApplicationSet makes an Application for every
+        # */target.yaml: with the kustomization deleted, Argo CD applies the directory's YAML as it is, hand edits
+        # included, and the check that every committed release is exactly the chart's render saw nothing
+        with tempfile.TemporaryDirectory() as d:
+            rendered = Path(d)
+            render(MODEL, SERVER, rendered / "dev", "dev")
+            (rendered / "dev/kustomization.yaml").unlink()
+            isvc = rendered / "dev/inferenceservice.yaml"
+            isvc.write_text(isvc.read_text().replace("maxReplicas: 1", "maxReplicas: 9"))
+            self.assertEqual(stale_releases(rendered), {"dev": ["kustomization.yaml"]})
+            (rendered / "prod").mkdir()
+            (rendered / "prod/target.yaml").write_text((rendered / "dev/target.yaml").read_text())
+            self.assertEqual(stale_releases(rendered), {"dev": ["kustomization.yaml"], "prod": ["kustomization.yaml"]})
+
     def test_re_rendering_removes_a_kind_the_release_no_longer_has(self):
         # prod at one replica renders no disruption budget. The budget file from the two-replica release must go:
         # left behind, the kustomization no longer lists it (so it reads as released but is not applied) and

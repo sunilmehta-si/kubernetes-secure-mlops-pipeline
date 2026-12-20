@@ -126,10 +126,15 @@ def released_images(env: str, rendered: Path = RENDERED) -> tuple[str, str]:
 
 def stale_releases(rendered: Path = RENDERED) -> dict[str, list[str]]:
     """{env: files that differ} for every committed release that is not exactly what the chart renders today for
-    that environment with the same images: a hand edit, or a chart or values change nobody re-rendered."""
+    that environment with the same images: a hand edit, or a chart or values change nobody re-rendered. Every
+    directory the ApplicationSet deploys (one with a target.yaml) is checked; one without its kustomization is
+    stale, since Argo CD would apply its YAML as it stands."""
     stale = {}
-    for kustomization in sorted(rendered.glob("*/kustomization.yaml")):
-        env = kustomization.parent.name
+    for env in sorted({p.parent.name for pattern in ("*/kustomization.yaml", "*/target.yaml")
+                       for p in rendered.glob(pattern)}):
+        if not (rendered / env / "kustomization.yaml").is_file():
+            stale[env] = ["kustomization.yaml"]
+            continue
         differ = _differences(env, rendered)
         if differ:
             stale[env] = differ
