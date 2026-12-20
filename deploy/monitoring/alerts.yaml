@@ -89,7 +89,11 @@ groups:
   - name: ticket-router-security       # threat T9: abuse of the endpoint
     rules:
       - alert: TicketRouterRejectedKeys
-        expr: sum(rate(smlops_predict_requests_total{status="401"}[5m])) * 60 > 10
+        # predictions and feedback both take the key: guessing against :feedback must count too. Either series may be
+        # missing (a server with no feedback yet), so each side falls back to 0 rather than empty the sum.
+        expr: >-
+          ((sum(rate(smlops_predict_requests_total{status="401"}[5m])) or vector(0))
+           + (sum(rate(smlops_feedback_requests_total{outcome="no-key"}[5m])) or vector(0))) * 60 > 10
         for: 5m
         labels: {severity: warning, threat: T9}
         annotations:

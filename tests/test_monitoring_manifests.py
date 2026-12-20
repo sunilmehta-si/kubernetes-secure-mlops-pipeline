@@ -94,5 +94,16 @@ class RetrainRoutingCommentTests(unittest.TestCase):
         self.assertIn(f"(the {words[len(rules)]} critical drift alerts in", " ".join(comment.replace("#", " ").split()))
 
 
+class RejectedKeysAlertTests(unittest.TestCase):
+    def test_key_guessing_against_feedback_counts_as_well_as_against_predict(self):
+        # the server refuses a missing or wrong key on :feedback as well as :predict, and counts it as no-key
+        app = (ROOT / "secure_mlops/serve/app.py").read_text()
+        self.assertIn('401: "no-key"', app)
+        rule = next(r for g in yaml.safe_load((ROOT / "deploy/monitoring/alerts.yaml").read_text())["groups"]
+                    for r in g["rules"] if r.get("alert") == "TicketRouterRejectedKeys")
+        self.assertIn('smlops_predict_requests_total{status="401"}', rule["expr"])
+        self.assertIn('smlops_feedback_requests_total{outcome="no-key"}', rule["expr"])
+
+
 if __name__ == "__main__":
     unittest.main()
