@@ -1,4 +1,5 @@
 import datetime as dt
+import hashlib
 import json
 import tempfile
 import unittest
@@ -18,7 +19,7 @@ def bundle(d: str, datasets=("train", "test")) -> Path:
     (root / "release.json").write_text(json.dumps({"name": "ticket-router", "version": "4", "run_id": "abc123"}))
     (root / "model.sig.json").write_text('{"signature": "x"}')
     (root / "mlbom.cdx.json").write_text(json.dumps({"components": [
-        {"type": "data", "name": f"tickets-{s}", "hashes": [{"alg": "SHA-256", "content": s[0] * 64}]}
+        {"type": "data", "name": f"tickets-{s}", "hashes": [{"alg": "SHA-256", "content": hashlib.sha256(s.encode()).hexdigest()}]}
         for s in datasets] + [{"type": "library", "name": "pandas"}]}))
     return root
 
@@ -70,6 +71,21 @@ class ProvenanceTests(unittest.TestCase):
                 (root / "mlbom.cdx.json").write_text(json.dumps(bom))
                 with self.subTest(hashes=hashes), self.assertRaisesRegex(ProvenanceError, "tickets-train has no SHA-256"):
                     predicate("model", COMMIT, root, env={}, now=NOW)
+
+    def test_a_dataset_hash_that_is_not_a_sha256_digest_is_refused(self):
+        # any non-empty content was copied into the provenance as the dataset's sha256, "zz" included
+        with tempfile.TemporaryDirectory() as d:
+            root = bundle(d)
+            bom = json.loads((root / "mlbom.cdx.json").read_text())
+            for content in ("zz", "a" * 63, "a" * 65, "g" * 64, " " + "a" * 64, 7):
+                bom["components"][0]["hashes"] = [{"alg": "SHA-256", "content": content}]
+                (root / "mlbom.cdx.json").write_text(json.dumps(bom))
+                with self.subTest(content=content), self.assertRaisesRegex(ProvenanceError, "tickets-train has no SHA-256"):
+                    predicate("model", COMMIT, root, env={}, now=NOW)
+            bom["components"][0]["hashes"] = [{"alg": "SHA-256", "content": "AB" * 32}]     # CycloneDX allows upper case
+            (root / "mlbom.cdx.json").write_text(json.dumps(bom))
+            train = predicate("model", COMMIT, root, env={}, now=NOW)["buildDefinition"]["resolvedDependencies"][1]
+            self.assertEqual(train["digest"], {"sha256": "ab" * 32})
 
 
 if __name__ == "__main__":

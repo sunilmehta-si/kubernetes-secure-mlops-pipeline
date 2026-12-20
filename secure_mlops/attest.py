@@ -21,6 +21,7 @@ REPOSITORY = "https://github.com/sunilmehta-si/kubernetes-secure-mlops-pipeline"
 BUILD_TYPE = f"{REPOSITORY}/publish-model@v1"
 PREDICATE_TYPE = "https://slsa.dev/provenance/v1"
 COMMIT = re.compile(r"^[0-9a-f]{40}$")
+SHA256 = re.compile(r"[0-9a-fA-F]{64}")
 
 
 class ProvenanceError(ValueError):
@@ -32,10 +33,11 @@ def _sha256(path: Path) -> str:
 
 
 def _bom_sha256(component: dict) -> str:
-    """The SHA-256 a CycloneDX component lists, whatever order its hashes come in."""
+    """The SHA-256 a CycloneDX component lists, whatever order its hashes come in, as lowercase hex: in-toto digests
+    are compared as strings, and anything that is not 64 hex digits is no fingerprint at all."""
     for h in component.get("hashes") or []:
-        if h.get("alg") == "SHA-256" and h.get("content"):
-            return h["content"]
+        if h.get("alg") == "SHA-256" and isinstance(h.get("content"), str) and SHA256.fullmatch(h["content"]):
+            return h["content"].lower()
     raise ProvenanceError(f"ML-BOM dataset {component.get('name')} has no SHA-256 fingerprint")
 
 
