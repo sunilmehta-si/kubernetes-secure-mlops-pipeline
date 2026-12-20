@@ -137,3 +137,18 @@ class AlertRoutingScriptTests(unittest.TestCase):
                   for r in g["rules"]]
         for alert in alerts:
             self.assertIn(f"PASS: alertname={alert} ", run.stdout)
+
+
+class FeedbackDrillTests(unittest.TestCase):
+    def test_the_audit_check_accepts_any_count_of_two_or_more_confirmed_tickets(self):
+        # The drill matched the confirmed column with [2-9][0-9]*, so 10 to 19 confirmed tickets (a few drills on
+        # one cluster) failed it while 9 and 20 passed.
+        import re
+        text = (ROOT / "scripts/drill-feedback.sh").read_text()
+        pattern = re.search(r"grep -Eq '([^']+)' <<<\"\$summary\"", text).group(1)
+        for confirmed, expected in (("0", 1), ("1", 1), ("2", 0), ("9", 0), ("10", 0), ("15", 0), ("19", 0),
+                                    ("20", 0), ("100", 0), ("01", 1)):
+            with self.subTest(confirmed=confirmed):
+                row = f"| support-tool | 3 | 4 | {confirmed} | 1.0 |\n"
+                run = subprocess.run(["grep", "-Eq", pattern], input=row, capture_output=True, text=True)
+                self.assertEqual(run.returncode, expected, row)
