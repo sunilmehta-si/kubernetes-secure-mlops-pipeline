@@ -44,6 +44,14 @@ class PipelineSpecTests(unittest.TestCase):
         self.assertEqual(len(images), 1)
         self.assertTrue(images.pop().startswith("ghcr.io/sunilmehta-si/kubernetes-secure-mlops-pipeline"))
 
+    def test_steps_that_read_or_write_the_registry_are_never_cached(self):
+        # Data and training are deterministic, so a rerun with the same parameters hits the cache all the way down:
+        # a cached gate would reuse a verdict against a champion that has since changed, and a cached publish would
+        # register nothing and hand back the old version.
+        tasks = compiled()["root"]["dag"]["tasks"]
+        for name in ("evaluate-and-gate", "publish-model"):
+            self.assertFalse(tasks[name]["cachingOptions"].get("enableCache", False), name)
+
 
 class CompiledPipelineTests(unittest.TestCase):
     def test_committed_pipeline_matches_the_code(self):
