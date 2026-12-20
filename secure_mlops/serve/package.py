@@ -31,6 +31,9 @@ class PackageError(RuntimeError):
 
 
 def package(model_name: str, public_key: str | Path, output: str | Path, alias: str = registry.CHAMPION) -> Path:
+    if not str(public_key or "").strip():
+        # registry.load reads a missing or empty key as "verification off" and would load the champion unchecked
+        raise PackageError("a public key is required: a champion is only packaged after its signature verifies")
     version = registry.by_alias(model_name, alias)
     if version is None:
         raise PackageError(f"{model_name} has no {alias} to package")
