@@ -10,6 +10,7 @@ the server does not export.
 """
 from __future__ import annotations
 
+import inspect
 import json
 import sys
 from pathlib import Path
@@ -18,6 +19,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from secure_mlops.drift import load_policy  # noqa: E402
 from secure_mlops.load import load_objectives  # noqa: E402
+from secure_mlops.serve.feedback import LiveAccuracy  # noqa: E402
+from secure_mlops.serve.live_drift import LiveDrift  # noqa: E402
 
 OUT = ROOT / "deploy" / "monitoring" / "dashboards" / "ticket-router.json"
 DATASOURCE = {"type": "prometheus", "uid": "${datasource}"}
@@ -51,9 +54,15 @@ def _row(title: str, y: int) -> dict:
             "panels": []}
 
 
+def _default(cls, name: str) -> int:
+    """A window size the server uses: it builds its live windows with these defaults, not from configs/drift.yaml."""
+    return inspect.signature(cls).parameters[name].default
+
+
 def dashboard() -> dict:
     p = load_policy(ROOT / "configs" / "drift.yaml")
     slo = load_objectives(ROOT / "configs" / "serving.yaml")
+    min_tickets, min_labels = _default(LiveDrift, "min_tickets"), _default(LiveAccuracy, "min_labels")
     requests = "sum by (status) (rate(smlops_predict_requests_total[5m]))"
     panels = [
         _row("Which model is serving", 0),
@@ -82,7 +91,7 @@ def dashboard() -> dict:
                description="Share of words the model's vectorizer does not know, as a multiple of its rate on "
                            "held-out tickets. 1.0 means as usual."),
         _panel("stat", "Tickets in the drift window", [("min(smlops_live_window_tickets)", "")], (18, 21, 6, 8),
-               thresholds=_steps(), description=f"Drift is judged only once the window holds {p.min_batch} tickets.",
+               thresholds=_steps(), description=f"Drift is judged only once the window holds {min_tickets} tickets.",
                reduceOptions={"calcs": ["lastNotNull"]}),
         _panel("timeseries", "Retraining requests from alerts", [
             ('sum by (outcome) (increase(smlops_relay_retrain_requests_total[1h]))', "{{outcome}}")],
@@ -97,7 +106,7 @@ def dashboard() -> dict:
                description="The model's held-out accuracy (signed into it) minus its accuracy on tickets agents "
                            "confirmed. Red starts retraining: real harm, not just drift."),
         _panel("stat", "Tickets agents confirmed", [("min(smlops_live_labelled_tickets)", "")], (16, 36, 8, 7),
-               thresholds=_steps(), description="Accuracy is judged once the window holds 100 confirmed tickets.",
+               thresholds=_steps(), description=f"Accuracy is judged once the window holds {min_labels} confirmed tickets.",
                reduceOptions={"calcs": ["lastNotNull"]}),
         _panel("timeseries", "Live recall per team", [("min by (team) (smlops_live_recall)", "{{team}}")],
                (0, 43, 24, 7), unit="percentunit",

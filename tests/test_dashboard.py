@@ -42,6 +42,23 @@ class DashboardTests(unittest.TestCase):
         from secure_mlops.load import load_objectives
         self.assertEqual(steps("Latency"), [load_objectives(ROOT / "configs/serving.yaml").p95_ms / 1000])
 
+    def test_window_sizes_in_descriptions_are_the_servers(self):
+        # The server's drift window waits for LiveDrift's min_tickets and its accuracy window for LiveAccuracy's
+        # min_labels; the batch check's min_batch in configs/drift.yaml is another setting the server never reads.
+        import dataclasses
+        import inspect
+        from unittest import mock
+
+        from secure_mlops.serve.feedback import LiveAccuracy
+        from secure_mlops.serve.live_drift import LiveDrift
+        tickets = inspect.signature(LiveDrift).parameters["min_tickets"].default
+        labels = inspect.signature(LiveAccuracy).parameters["min_labels"].default
+        other = dataclasses.replace(load_policy(ROOT / "configs/drift.yaml"), min_batch=tickets + 50)
+        with mock.patch.object(grafana, "load_policy", return_value=other):
+            panels = {p["title"]: p for p in grafana.dashboard()["panels"]}
+        self.assertIn(f"holds {tickets} tickets", panels["Tickets in the drift window"]["description"])
+        self.assertIn(f"holds {labels} confirmed tickets", panels["Tickets agents confirmed"]["description"])
+
     def test_panels_are_unique_and_use_the_chosen_datasource(self):
         board = json.loads(COMMITTED.read_text())
         ids = [p["id"] for p in board["panels"]]
