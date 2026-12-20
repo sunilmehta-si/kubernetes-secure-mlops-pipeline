@@ -53,3 +53,19 @@ class ConfigTests(unittest.TestCase):
         for text in ("c: [4.0\n", "c: 4.0\n  seed: 7\n", "? [a]\n: 1\n"):
             with self.subTest(text=text), self.assertRaisesRegex(ConfigError, "^t.yaml: "):
                 parse(text, "t.yaml")
+
+
+class SeedRangeTests(unittest.TestCase):
+    def test_a_seed_the_trainer_cannot_take_is_a_config_error(self):
+        # sklearn hands random_state to numpy, which takes 0 to 2**32 - 1: a larger seed passed the config and then
+        # crashed training with an InvalidParameterError traceback
+        with self.assertRaisesRegex(ConfigError, "seed must be from 0 to 4294967295, not 4294967296"):
+            parse("seed: 4294967296")
+        self.assertEqual(parse("seed: 4294967295").seed, 2**32 - 1)
+
+    def test_the_largest_seed_trains(self):
+        import pandas as pd
+        from secure_mlops.train import build, features
+        frame = pd.DataFrame({"text": ["refund my card", "the app crashes", "charge on my card", "crash at login"],
+                              "label": ["billing", "tech", "billing", "tech"]})
+        build(TrainConfig(seed=2**32 - 1)).fit(features(frame), frame["label"])
