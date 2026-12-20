@@ -209,6 +209,14 @@ class GitHubDispatcherTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "owner/name"):
             github_dispatcher("a/b/../c", self.token)
 
+    def test_a_repository_with_a_dot_segment_or_a_trailing_newline_is_refused_at_start(self):
+        # REPO.match let "a/b\n" through ($ matches before a final newline) and "a/.." or "../b" made the dispatch
+        # URL climb out of /repos/<owner>/<name>/
+        for repo in ("a/b\n", "a/..", "../b", "./b", "a/."):
+            with self.subTest(repo=repo), self.assertRaisesRegex(ValueError, "owner/name"):
+                github_dispatcher(repo, self.token)
+        github_dispatcher("a.b/c..d", self.token)                    # dots inside a name are fine
+
 
 if __name__ == "__main__":
     unittest.main()

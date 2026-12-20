@@ -48,7 +48,7 @@ def github_dispatcher(repo: str, token_file: str | Path, api: str = "https://api
                       timeout: float = 10) -> Dispatch:
     """POST /repos/{repo}/dispatches. The token (fine-grained, Contents: write on this one repository) is read from
     a file at each call, so a rotated Secret takes effect without a restart, and never appears in arguments."""
-    if not REPO.match(repo):
+    if not REPO.fullmatch(repo) or any(part in (".", "..") for part in repo.split("/")):
         raise ValueError(f"repository must be owner/name, got {repo!r}")
     url = f"{api.rstrip('/')}/repos/{repo}/dispatches"
 
