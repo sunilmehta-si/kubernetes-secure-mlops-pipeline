@@ -165,8 +165,14 @@ def create_app(served: ServedModel, api_keys: dict[str, str], limiter: TicketLim
                 chunks.append(chunk)
             request._body = b"".join(chunks)   # what request.body() caches; the route reads it from there
         started = time.perf_counter()
-        response = await call_next(request)
-        if request.url.path.endswith(":predict"):
+        try:
+            response = await call_next(request)
+        except Exception:
+            if predicting:                   # answered 500 by the server; the error-rate alert must see it
+                requests.labels("500").inc()
+                latency.observe(time.perf_counter() - started)
+            raise
+        if predicting:
             requests.labels(str(response.status_code)).inc()
             latency.observe(time.perf_counter() - started)
         return response

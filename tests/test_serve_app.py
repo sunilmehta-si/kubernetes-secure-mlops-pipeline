@@ -183,6 +183,25 @@ class MetricsTests(unittest.TestCase):
         self.assertIn("smlops_live_window_tickets 1.0", text)
         self.assertNotIn("smlops_live_psi_predicted_team", text)       # one ticket is not a distribution
 
+    def test_a_prediction_that_crashes_is_counted_as_a_500(self):
+        # The error-rate alert divides 5xx by all predictions; a crash that escaped the counter kept it silent.
+        import dataclasses
+
+        class Broken:
+            classes_ = ["billing"]
+
+            def predict(self, frame):
+                raise RuntimeError("model failed")
+        with tempfile.TemporaryDirectory() as d:
+            _, public = make_bundle(Path(d, "b"), Path(d, "keys"))
+            served = dataclasses.replace(load_verified(Path(d, "b"), public), model=Broken())
+            client = TestClient(create_app(served, KEYS), headers=AUTH, raise_server_exceptions=False)
+            r = client.post("/v1/models/ticket-router:predict", json={"instances": [{"text": "parcel never arrived"}]})
+            text = client.get("/metrics").text
+        self.assertEqual(r.status_code, 500)
+        self.assertIn('smlops_predict_requests_total{status="500"} 1.0', text)
+        self.assertIn("smlops_predict_latency_seconds_count 1.0", text)
+
     def test_predictions_refused_for_their_size_are_counted_and_feedback_is_not(self):
         from secure_mlops.serve.app import MAX_BODY_BYTES
         with tempfile.TemporaryDirectory() as d:
