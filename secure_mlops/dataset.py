@@ -31,9 +31,12 @@ def fingerprint(frame: pd.DataFrame) -> str:
 
 
 def split(frame: pd.DataFrame, seed: int = 7, validation: float = 0.15, test: float = 0.15) -> Splits:
-    """Stratified by label, so every split has every team in the same proportions."""
+    """Stratified by label, so every split has every team in the same proportions. The rows are put in a canonical
+    order first (by ticket id, then every column), so the same tickets split the same way whatever order they come in."""
     if not 0 < validation < 1 or not 0 < test < 1 or validation + test >= 1:
         raise ValueError("validation and test shares must be between 0 and 1 and leave room for training")
+    order = ["ticket_id", *sorted(c for c in frame.columns if c != "ticket_id")]
+    frame = frame.sort_values(order, kind="stable").reset_index(drop=True)
     rest, test_df = train_test_split(frame, test_size=test, random_state=seed, stratify=frame["label"])
     train_df, val_df = train_test_split(rest, test_size=validation / (1 - test), random_state=seed,
                                         stratify=rest["label"])
