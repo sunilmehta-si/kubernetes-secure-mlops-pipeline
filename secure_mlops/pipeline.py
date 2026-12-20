@@ -16,7 +16,8 @@ from pathlib import Path
 import yaml
 from kfp import dsl
 
-IMAGE = os.environ.get("SMLOPS_IMAGE", "ghcr.io/sunilmehta-si/kubernetes-secure-mlops-pipeline:dev")
+# An empty SMLOPS_IMAGE (a CI output that came back empty) is unset: KFP would compile steps with no image at all.
+IMAGE = os.environ.get("SMLOPS_IMAGE", "").strip() or "ghcr.io/sunilmehta-si/kubernetes-secure-mlops-pipeline:dev"
 ROOT = Path(__file__).resolve().parents[1]
 
 

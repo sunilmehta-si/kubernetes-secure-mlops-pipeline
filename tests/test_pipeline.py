@@ -1,3 +1,4 @@
+import json
 import os
 import tempfile
 import unittest
@@ -43,6 +44,22 @@ class PipelineSpecTests(unittest.TestCase):
         images = {e["container"]["image"] for e in compiled()["deploymentSpec"]["executors"].values()}
         self.assertEqual(len(images), 1)
         self.assertTrue(images.pop().startswith("ghcr.io/sunilmehta-si/kubernetes-secure-mlops-pipeline"))
+
+    def test_an_empty_or_padded_image_variable_still_names_the_image(self):
+        # SMLOPS_IMAGE set to "" (a CI output that came back empty) compiled steps with no image at all
+        import subprocess
+        import sys
+        code = ("import json, yaml, tempfile; from kfp import compiler; from secure_mlops.pipeline import "
+                "training_pipeline as p\nwith tempfile.NamedTemporaryFile(suffix='.yaml') as f:\n"
+                "    compiler.Compiler().compile(p, f.name)\n"
+                "    spec = yaml.safe_load(open(f.name))\n"
+                "print(json.dumps([e['container'].get('image') for e in spec['deploymentSpec']['executors'].values()]))")
+        for value, image in (("", "ghcr.io/sunilmehta-si/kubernetes-secure-mlops-pipeline:dev"),
+                             ("  ghcr.io/x/y:1 \n", "ghcr.io/x/y:1")):
+            env = {**os.environ, "SMLOPS_IMAGE": value, "PYTHONPATH": str(ROOT)}
+            out = subprocess.run([sys.executable, "-c", code], env=env, cwd=ROOT, capture_output=True, text=True,
+                                 check=True).stdout
+            self.assertEqual(set(json.loads(out.splitlines()[-1])), {image}, repr(value))
 
     def test_steps_that_read_or_write_the_registry_are_never_cached(self):
         # Data and training are deterministic, so a rerun with the same parameters hits the cache all the way down:
