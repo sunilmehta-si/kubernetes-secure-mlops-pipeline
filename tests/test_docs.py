@@ -72,3 +72,12 @@ class DrillOutputDocTests(unittest.TestCase):
         self.assertEqual([line for line in full if line in excerpt], excerpt)  # its lines, in its order
         words = doc.split("The latest run, all ", 1)[1].split()[0]
         self.assertIn(f"({words.capitalize()} checks in all;", readme)
+
+    def test_the_ci_diagram_counts_the_checks_of_the_documented_run(self):
+        # The CI diagram said 24 cluster checks after the run grew to twenty-five.
+        doc = (ROOT / "docs/serving.md").read_text()
+        words = doc.split("The latest run, all ", 1)[1].split()[0]
+        count = {"twenty-four": 24, "twenty-five": 25, "twenty-six": 26, "twenty-seven": 27}[words]
+        drawn = re.search(r"through Argo CD; (\d+) admission, network", DOC)
+        self.assertIsNotNone(drawn)
+        self.assertEqual(int(drawn.group(1)), count)
