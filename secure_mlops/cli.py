@@ -130,7 +130,8 @@ def _parser() -> argparse.ArgumentParser:
     vi.add_argument("--plain-http", action="store_true", help="The registry speaks plain HTTP (a local kind registry).")
     vs = sub.add_parser("versions", help="Compare deploy/versions.env with the latest releases upstream; --strict "
                                           "exits 1 when a pin is behind a release old enough to adopt.")
-    vs.add_argument("--strict", action="store_true", help="Exit 1 if any pin is behind a release at least 14 days old.")
+    vs.add_argument("--strict", action="store_true", help="Exit 1 if any pin is behind a release at least 14 days old, "
+                                                          "or is itself younger than that.")
     vs.add_argument("--output", "-o", help="Write the Markdown report here as well (a CI job summary, say).")
     vs.add_argument("--json", dest="json_out", metavar="PATH", help="Also write the report as JSON, one object per pin.")
     pv = sub.add_parser("provenance", help="Write the SLSA v1 provenance predicate for a published image, for "
@@ -595,7 +596,8 @@ def _cmd_verify_image(args: argparse.Namespace) -> int:
 
 
 def _cmd_versions(args: argparse.Namespace) -> int:
-    from .versions import VersionsError, as_json, load_pins, markdown, node_image_listed, report
+    from .versions import (MIN_RELEASE_AGE_DAYS, VersionsError, as_json, load_pins, markdown, node_image_listed,
+                           report)
     try:
         pins = load_pins()
         rows = report(pins)
@@ -622,9 +624,14 @@ def _cmd_versions(args: argparse.Namespace) -> int:
         print(f"smlops: {len(waiting)} newer release(s) too new to adopt: "
               + ", ".join(f"{r.component} {r.latest} from {r.adoptable_on}" + (f" ({r.ready.tag} is adoptable now)" if r.ready else "")
                           for r in waiting), file=sys.stderr)
+    early = [r for r in rows if r.pinned_early]
+    if early:
+        print(f"smlops: {len(early)} pin(s) younger than {MIN_RELEASE_AGE_DAYS} days: "
+              + ", ".join(f"{r.component} {r.pinned} (published {r.published}, adoptable from {r.adoptable_on})"
+                          for r in early), file=sys.stderr)
     if not node_ok:
         print("smlops: KIND_NODE_IMAGE is not an image the pinned kind release lists", file=sys.stderr)
-    return 1 if (args.strict and ready) or not node_ok else 0
+    return 1 if (args.strict and (ready or early)) or not node_ok else 0
 
 
 def _cmd_provenance(args: argparse.Namespace) -> int:

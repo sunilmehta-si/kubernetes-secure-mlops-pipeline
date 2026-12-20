@@ -428,6 +428,24 @@ class VersionsCliTests(unittest.TestCase):
         self.assertIn("(v9.9.8 is adoptable now)", err.getvalue())
 
 
+class VersionsPinnedEarlyCliTests(unittest.TestCase):
+    def test_strict_fails_on_a_pin_younger_than_two_weeks(self):
+        from contextlib import redirect_stderr, redirect_stdout
+        from datetime import date
+        from unittest import mock
+
+        from secure_mlops import versions
+        pins = versions.load_pins()
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()) as err, \
+                mock.patch.object(versions, "github_latest",
+                                  lambda repo: versions.Release(pins[next(k for k, v in versions.COMPONENTS.items()
+                                                                          if v == repo)], date.today())), \
+                mock.patch.object(versions, "github_release_body", lambda repo, tag: pins["KIND_NODE_IMAGE"]):
+            self.assertEqual(main(["versions"]), 0)
+            self.assertEqual(main(["versions", "--strict"]), 1)
+        self.assertIn(f"HELM_VERSION {pins['HELM_VERSION']} (published {date.today()}, adoptable", err.getvalue())
+
+
 class VersionsOutputCliTests(unittest.TestCase):
     def test_an_output_path_that_cannot_be_written_is_reported_not_a_traceback(self):
         import tempfile
