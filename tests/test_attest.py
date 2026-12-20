@@ -87,6 +87,30 @@ class ProvenanceTests(unittest.TestCase):
             train = predicate("model", COMMIT, root, env={}, now=NOW)["buildDefinition"]["resolvedDependencies"][1]
             self.assertEqual(train["digest"], {"sha256": "ab" * 32})
 
+    def test_a_bundle_whose_json_is_not_what_package_writes_is_refused_by_name(self):
+        # a release.json without a name reached the CLI as "smlops: 'name'", and a list there or components: null
+        # in the ML-BOM ended in a TypeError traceback
+        cases = (("release.json", {"version": "4", "run_id": "abc123"}, "release.json is not what smlops package writes"),
+                 ("release.json", {"name": "ticket-router", "version": "4"}, "release.json is not what smlops package"),
+                 ("release.json", [1], "release.json is not what smlops package writes"),
+                 ("release.json", {"name": "", "version": "4", "run_id": "abc123"}, "release.json is not what"),
+                 ("mlbom.cdx.json", {"components": None}, "mlbom.cdx.json is not a CycloneDX BOM"),
+                 ("mlbom.cdx.json", [1], "mlbom.cdx.json is not a CycloneDX BOM"),
+                 ("mlbom.cdx.json", {"components": ["x"]}, "mlbom.cdx.json is not a CycloneDX BOM"),
+                 ("mlbom.cdx.json", {"components": [{"type": "data", "name": "t", "hashes": ["x"]}]},
+                  "dataset t has no SHA-256"))
+        for name, content, message in cases:
+            with tempfile.TemporaryDirectory() as d, self.subTest(name=name, content=content):
+                root = bundle(d)
+                (root / name).write_text(json.dumps(content))
+                with self.assertRaisesRegex(ProvenanceError, message):
+                    predicate("model", COMMIT, root, env={}, now=NOW)
+        with tempfile.TemporaryDirectory() as d:
+            root = bundle(d)
+            (root / "release.json").write_text("{not json")
+            with self.assertRaisesRegex(ProvenanceError, "release.json is not valid JSON"):
+                predicate("model", COMMIT, root, env={}, now=NOW)
+
 
 if __name__ == "__main__":
     unittest.main()
