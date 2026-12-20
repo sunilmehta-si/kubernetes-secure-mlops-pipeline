@@ -18,6 +18,19 @@ def objects(text: str) -> dict[tuple[str, str], dict]:
     return {(d["kind"], d["metadata"]["name"]): d for d in yaml.safe_load_all(text) if d}
 
 
+# SHA-256 of the chart's templates, values and schema, per chart version: what each version number stands for.
+CHART_CONTENT = {"0.3.1": "707f38af8f7bd7f70981a1a8c2769bba5f55307d5d21e700efe0e3278f1ab07b"}
+
+
+def chart_fingerprint() -> str:
+    import hashlib
+    files = sorted([*(CHART / "templates").iterdir(), CHART / "values.yaml", CHART / "values.schema.json"])
+    digest = hashlib.sha256()
+    for path in files:
+        digest.update(path.relative_to(CHART).as_posix().encode() + b"\0" + path.read_bytes() + b"\0")
+    return digest.hexdigest()
+
+
 class ChartTests(unittest.TestCase):
     def test_every_object_says_what_made_it(self):
         for key, obj in objects(template(CHART, values=IMAGES)).items():
@@ -96,6 +109,16 @@ class ChartTests(unittest.TestCase):
                 self.assertIn(f"| `{key}` |", readme)
         self.assertEqual(yaml.safe_load((CHART / "Chart.yaml").read_text())["appVersion"], __version__)
 
+
+    def test_a_template_or_default_change_comes_with_a_new_chart_version(self):
+        # Chart.yaml says to bump the version on every template or default change; the disruption budget check
+        # changed a template under 0.3.0, so two different charts both called themselves ticket-router-0.3.0 in
+        # every object's helm.sh/chart label. Change the chart, bump its version, and record the new fingerprint.
+        version = yaml.safe_load((CHART / "Chart.yaml").read_text())["version"]
+        self.assertIn(version, CHART_CONTENT, f"no fingerprint recorded for chart {version}")
+        self.assertEqual(chart_fingerprint(), CHART_CONTENT[version],
+                         f"the chart's templates or defaults changed under version {version}: bump it in Chart.yaml "
+                         f"and record {chart_fingerprint()} for the new version in tests/test_chart.py")
 
 if __name__ == "__main__":
     unittest.main()
