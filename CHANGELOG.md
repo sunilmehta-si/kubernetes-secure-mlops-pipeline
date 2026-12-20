@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-20
+
+Security fixes and review fixes across the pipeline. The image takes Debian's shadow-utils, glibc and OpenSSL fixes
+(all high). Loading a model can no longer run code through a widened skops allow-list, a signature covers every file,
+packaging verifies the exact files it ships, and a release reaches prod only through staging. The installer applies
+no manifest it has not checked, and the defects two review rounds found are fixed, each with a test.
+
 ### Security
 - The pipeline image takes Debian's shadow-utils 1:4.17.5-0+deb13u1 (passwd, login.defs) for CVE-2026-150246 (high:
   local privilege escalation), upgraded from the security archive before apt is removed; the image scan failed on it.
@@ -37,6 +44,9 @@
   size or schema is now counted with its reason.
 
 ### Changed
+- Dependencies, each taken after its 14 days: fastapi 0.165.0 (was 0.162.6), kfp 2.18.1 (was 2.18.0, pipeline
+  recompiled), requests 2.34.2 (was 2.33.0), httpx 0.29.0 (was 0.28.1), cyclonedx-python-lib 11.14.0 (was 11.12.0),
+  sigstore/cosign-installer 4.1.4 (was 4.1.3), and the code review job runs agentic-code-review-tool v0.11.3.
 - Kyverno stays on v1.19.2, and the image signature policy stays a ClusterPolicy. Kyverno v1.20 runs only the CEL
   policy types, and its ImageValidatingPolicy refuses every attestation signed without a transparency log, as this
   pipeline signs them, while accepting such signatures (v1.20.0 and main on 19 Dec). Tried on the cluster: the model
