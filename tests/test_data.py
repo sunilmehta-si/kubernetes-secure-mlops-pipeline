@@ -34,3 +34,11 @@ class GeneratorTests(unittest.TestCase):
         for bad in ({"n": 2}, {"label_noise": 1.5}, {"drift": -0.1}):
             with self.assertRaises(ValueError):
                 DataSpec(**bad)
+
+    def test_seed_the_splitter_cannot_take_is_refused_up_front(self):
+        # a negative seed generated the same tickets as its positive twin, then train_test_split crashed with a
+        # traceback; a seed past 2**32 - 1 did the same
+        for seed in (-7, 2 ** 32, 1.5, True):
+            with self.assertRaisesRegex(ValueError, "seed"):
+                DataSpec(seed=seed)
+        DataSpec(seed=0), DataSpec(seed=2 ** 32 - 1)

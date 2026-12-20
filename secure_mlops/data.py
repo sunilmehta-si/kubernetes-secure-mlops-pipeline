@@ -79,6 +79,10 @@ class DataSpec:
     drift: float = 0.0              # 0 = training distribution; 1 = fully shifted production traffic
 
     def __post_init__(self):
+        # The seed also seeds the splitter, which takes 0 to 2**32 - 1; and random.Random(-7) is random.Random(7),
+        # so a negative seed would only rename the same tickets.
+        if not isinstance(self.seed, int) or isinstance(self.seed, bool) or not 0 <= self.seed < 2 ** 32:
+            raise ValueError(f"seed must be a whole number from 0 to {2 ** 32 - 1}, not {self.seed!r}")
         if self.n < len(LABELS):
             raise ValueError(f"n must be at least {len(LABELS)} so every label appears")
         for name in ("label_noise", "typo_rate", "drift"):
