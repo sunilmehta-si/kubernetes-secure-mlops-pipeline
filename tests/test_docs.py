@@ -81,3 +81,18 @@ class DrillOutputDocTests(unittest.TestCase):
         drawn = re.search(r"through Argo CD; (\d+) admission, network", DOC)
         self.assertIsNotNone(drawn)
         self.assertEqual(int(drawn.group(1)), count)
+
+
+class GapsDocTests(unittest.TestCase):
+    def test_the_gaps_do_not_list_as_next_what_is_already_built(self):
+        # Section 7 still named the Alertmanager relay, a retirement step and Argo CD on the CI cluster as next,
+        # long after the governance table above it called all three built.
+        gaps = DOC_GOV.split("## 7. Gaps", 1)[1].split("Sources for", 1)[0]
+        built = {"Alertmanager relay": (ROOT / "secure_mlops/relay.py").exists(),
+                 "retirement step": "def retire(" in (ROOT / "secure_mlops/registry.py").read_text(),
+                 "Argo CD on the CI cluster": (ROOT / "scripts/install-argocd.sh").exists()}
+        upcoming = " ".join(re.findall(r"\bnext ([^.]*)\.", " ".join(gaps.split())))
+        for thing, exists in built.items():
+            with self.subTest(thing=thing):
+                self.assertTrue(exists)
+                self.assertNotIn(thing, upcoming)

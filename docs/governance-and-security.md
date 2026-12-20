@@ -144,12 +144,14 @@ advice: classify each real use case with your legal team.
 4. **Reproducibility (G2):** ~~record the git commit~~ done, with the environment; the pipeline image digest comes
    with cluster runs.
 5. **Monitoring (G7, T9, T10):** ~~drift check~~, ~~live drift with alerts~~, ~~API keys and rate limits~~,
-   ~~prediction logging with the model digest~~ and ~~a retraining workflow~~ done; next the Alertmanager relay that
-   starts retraining from an alert, and a retirement step.
+   ~~prediction logging with the model digest~~, ~~a retraining workflow~~, ~~the Alertmanager relay that starts
+   retraining from an alert~~ and ~~a retirement step~~ done; next the relay with a real GitHub token on a
+   long-lived cluster.
 6. **Data (G1, T2):** ~~PII scan~~, ~~names in introductions and sign-offs~~ and ~~risk register (G0)~~ done; a
    statistical detector for names mentioned in passing and addresses.
-7. **Delivery (G6):** ~~rendered releases~~ and ~~an Argo CD project and application~~ done; next Argo CD on the CI
-   cluster, syncing a release from a pull request.
+7. **Delivery (G6):** ~~rendered releases~~, ~~an Argo CD project and application~~ and ~~Argo CD on the CI
+   cluster~~ done (it syncs each CI release from the cluster registry, as there is no pull request to merge there);
+   next canary rollouts with automatic rollback.
 
 Sources for the framework references: [OWASP Machine Learning Security Top Ten](https://owasp.org/www-project-machine-learning-security-top-10/),
 [NIST AI RMF overview and ISO/IEC 42001 comparison (EC-Council)](https://www.eccouncil.org/cybersecurity-exchange/responsible-ai-governance/eu-ai-act-nist-ai-rmf-and-iso-iec-42001-a-plain-english-comparison/),
