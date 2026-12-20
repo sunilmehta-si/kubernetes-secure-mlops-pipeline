@@ -37,6 +37,14 @@ spec:
 YAML
 }
 
+pushed() {   # repository:tag, already pushed -> repository@sha256:digest, as the registry holds it
+  # From the registry, as scripts/publish-model.sh does: the digest Docker reports after a push can be one the
+  # registry does not hold, and a pod naming a missing image is rejected whether or not it is signed: no proof.
+  local repo="${1%:*}" tag="${1##*:}"
+  curl -sSfI "http://${repo%%/*}/v2/${repo#*/}/manifests/${tag}" -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json' \
+    | tr -d '\r' | awk -v repo="$repo" 'tolower($1) == "docker-content-digest:" {print repo "@" $2; found = 1} END {exit !found}'
+}
+
 expect_denied() {   # label, policy name, manifest on stdin
   if out="$(kubectl apply -f - 2>&1)"; then
     echo "FAIL: $1 was admitted"; failed=1
@@ -51,14 +59,14 @@ expect_denied() {   # label, policy name, manifest on stdin
 printf 'FROM %s\nLABEL smlops.io/drill=unsigned\n' "$(grep '^FROM' "$work/bundle/Dockerfile" | cut -d' ' -f2)" \
   | docker build -q -t "${REGISTRY}/drill-unsigned:1" - >/dev/null
 docker push -q "${REGISTRY}/drill-unsigned:1" >/dev/null
-unsigned="$(docker inspect --format '{{index .RepoDigests 0}}' "${REGISTRY}/drill-unsigned:1")"
+unsigned="$(pushed "${REGISTRY}/drill-unsigned:1")"
 pod drill-unsigned "$unsigned" | expect_denied "an unsigned image" "verify-model-signatures"
 
 # 1b. signed with the real key, but by hand: no provenance attestation saying what it was built from
 printf 'FROM %s\nLABEL smlops.io/drill=signed-only\n' "$(grep '^FROM' "$work/bundle/Dockerfile" | cut -d' ' -f2)" \
   | docker build -q -t "${REGISTRY}/drill-signed-only:1" - >/dev/null
 docker push -q "${REGISTRY}/drill-signed-only:1" >/dev/null
-signed_only="$(docker inspect --format '{{index .RepoDigests 0}}' "${REGISTRY}/drill-signed-only:1")"
+signed_only="$(pushed "${REGISTRY}/drill-signed-only:1")"
 COSIGN_PASSWORD="" cosign sign --yes --key "$work/keys/cosign.key" --tlog-upload=false --use-signing-config=false \
   --new-bundle-format=false --allow-http-registry "$signed_only" >/dev/null 2>&1
 if out="$(pod drill-signed-only "$signed_only" | kubectl apply -f - 2>&1)"; then

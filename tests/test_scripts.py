@@ -181,3 +181,27 @@ class ClusterUpTests(unittest.TestCase):
         self.assertEqual((run.returncode, calls.split()), (0, ["inspect", "run"]), run.stderr)
         run, calls = self.registry_step("echo true")
         self.assertEqual((run.returncode, calls.split()), (0, ["inspect"]), run.stderr)
+
+
+class AdmissionDrillTests(unittest.TestCase):
+    def test_the_drill_images_are_named_by_the_registrys_digest(self):
+        # publish-model.sh takes digests from the registry because Docker's own (RepoDigests) can name one the
+        # registry does not hold; the drill took Docker's. A pod naming an image that is not there is rejected
+        # whether or not it is signed, so "an unsigned image rejected" could pass without checking a signature.
+        text = (ROOT / "scripts/drill-admission.sh").read_text()
+        self.assertFalse("RepoDigests" in text, "a drill image named by Docker's digest")
+        held = "sha256:" + "2" * 64
+        with tempfile.TemporaryDirectory() as d:
+            stub(d, "docker", f"echo kind-registry:5000/drill-unsigned@sha256:{'9' * 64}")
+            stub(d, "curl", 'echo "$@" >> "$(dirname "$0")/calls"\n'
+                            f"printf 'HTTP/1.1 200 OK\\r\\nDocker-Content-Digest: {held}\\r\\n\\r\\n'")
+            env = {**os.environ, "PATH": f"{d}:{os.environ['PATH']}"}
+            script = ("set -euo pipefail\n" + function("drill-admission.sh", "pushed")
+                      + 'pushed kind-registry:5000/drill-unsigned:1\n')
+            run = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True)
+            self.assertEqual((run.returncode, run.stdout), (0, f"kind-registry:5000/drill-unsigned@{held}\n"),
+                             run.stderr)
+            self.assertIn("http://kind-registry:5000/v2/drill-unsigned/manifests/1", Path(d, "calls").read_text())
+            stub(d, "curl", "exit 22")                                    # the registry does not have it: no image
+            run = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True)
+            self.assertNotEqual(run.returncode, 0)
