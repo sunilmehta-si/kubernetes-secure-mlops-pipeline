@@ -21,8 +21,9 @@ class TicketLimiter:
     _lock: threading.Lock = field(default_factory=threading.Lock)
 
     def __post_init__(self):
-        if self.per_minute <= 0 or self.burst <= 0:
-            raise ValueError("per_minute and burst must be > 0")
+        # not `<= 0` alone: NaN passes it, and NaN or inf switches the limit off
+        if not all(math.isfinite(v) and v > 0 for v in (self.per_minute, self.burst)):
+            raise ValueError("per_minute and burst must be finite numbers above 0")
 
     def take(self, client: str, tickets: int) -> tuple[bool, int]:
         """(allowed, seconds to wait before retrying). A request larger than the burst can never succeed."""
