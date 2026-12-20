@@ -52,3 +52,16 @@ class BundleTests(unittest.TestCase):
             (root / "model.sig.json").unlink()
             with self.assertRaisesRegex(BundleError, "missing model.sig.json"):
                 load_verified(root, public)
+
+    def test_a_signed_model_in_an_unsafe_format_is_a_bundle_error(self):
+        # smlops serve reports BundleError; a signed pickle raised UnsafeModelError past it, as a traceback
+        import mlflow.sklearn
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d, "b")
+            private, public = make_bundle(root, Path(d, "keys"))
+            import shutil
+            shutil.rmtree(root / "model")
+            mlflow.sklearn.save_model(MODEL, root / "model", serialization_format="cloudpickle")
+            sign(root / "model", root / "model.sig.json", private)
+            with self.assertRaisesRegex(BundleError, "refusing to serve: .*cloudpickle"):
+                load_verified(root, public)
