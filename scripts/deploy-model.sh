@@ -37,12 +37,15 @@ tag="release-${GITHUB_RUN_ID:-$(date +%s)}"
 (cd "$work/release" && oras push --plain-http "${REGISTRY}/smlops/release:${tag}" . >/dev/null)
 smlops argocd-ci --source "oci://${REGISTRY}/smlops/release" --revision "$tag" -o "$work/argocd.yaml"
 kubectl apply -f "$work/argocd.yaml"
+# Only this release counts: on a cluster that ran one before, the Application reads Synced/Succeeded for the old
+# release until Argo CD has compared the new revision, and the smoke test would then call the old model.
 for i in $(seq 1 60); do
   state="$(kubectl -n argocd get application ticket-router-dev \
-           -o jsonpath='{.status.sync.status}/{.status.sync.revision}/{.status.operationState.phase}' 2>/dev/null || true)"
+           -o jsonpath='{.status.sync.comparedTo.source.targetRevision}/{.status.sync.status}/{.status.operationState.phase}' \
+           2>/dev/null || true)"
   case "$state" in
-    Synced/*/Succeeded) break ;;
-    */Failed|*/Error)
+    "$tag"/Synced/Succeeded) break ;;
+    "$tag"/*/Failed|"$tag"/*/Error)
       echo "Argo CD could not sync the release:" >&2
       kubectl -n argocd get application ticket-router-dev -o jsonpath='{.status.operationState.message}' >&2; exit 1 ;;
   esac

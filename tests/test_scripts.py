@@ -231,3 +231,56 @@ class LoadDrillTests(unittest.TestCase):
             self.assertEqual(run.returncode, 0, run.stderr)
             args = Path(d, "args").read_text().split("\n")[:-1]
         self.assertEqual(kubectl_deletes(args), {("pod", "load-1"), ("secret", "smlops-load-key")})
+
+
+class DeployWaitTests(unittest.TestCase):
+    FAKE_KUBECTL = """
+import json, re, sys
+from pathlib import Path
+states = Path(sys.argv[0]).with_name("states")
+lines = states.read_text().splitlines()
+states.write_text("\\n".join(lines[1:]) + "\\n")
+with Path(sys.argv[0]).with_name("calls").open("a") as calls:
+    calls.write("x\\n")
+status = json.loads(lines[0])                          # the Application's status, as Argo CD reports it
+path = next(a for a in sys.argv if a.startswith("jsonpath=")).split("=", 1)[1]
+def field(match):
+    value = status
+    for key in match.group(1).split(".")[2:]:          # .status.<...>
+        value = value.get(key, {}) if isinstance(value, dict) else {}
+    return value if isinstance(value, str) else ""
+print(re.sub(r"\\{(\\.status[^}]*)\\}", field, path), end="")
+"""
+
+    def test_the_sync_wait_ends_only_when_this_release_is_synced(self):
+        # On a cluster that already ran a release, the Application still reads Synced/Succeeded for the previous
+        # one until Argo CD compares the new revision: the wait ended at once and the smoke test then called the
+        # old model as if the new release served.
+        import json
+        text = (ROOT / "scripts/deploy-model.sh").read_text()
+        loop = text[text.index("for i in $(seq 1 60); do"):text.index('echo "Argo CD synced release')]
+
+        def status(release, sync, phase):
+            return json.dumps({"sync": {"status": sync, "revision": "sha256:" + release[-1] * 64,
+                                        "comparedTo": {"source": {"targetRevision": release}}},
+                               "operationState": {"phase": phase}})
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "states").write_text("\n".join([status("release-old", "Synced", "Succeeded"),
+                                                    status("release-new", "OutOfSync", "Running"),
+                                                    status("release-new", "Synced", "Succeeded")]) + "\n")
+            Path(d, "kubectl").write_text(f"#!{sys.executable}\n" + self.FAKE_KUBECTL)
+            Path(d, "kubectl").chmod(0o755)
+            stub(d, "sleep", "exit 0")
+            env = {**os.environ, "PATH": f"{d}:{os.environ['PATH']}"}
+            run = subprocess.run(["bash", "-c", f"set -euo pipefail\ntag=release-new\n{loop}echo waited\n"], env=env,
+                                 capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            self.assertEqual(len(Path(d, "calls").read_text().split()), 3, "the wait stopped on another release")
+            # the old release's failed sync is not this one's; this one's is
+            Path(d, "states").write_text("\n".join([status("release-old", "OutOfSync", "Failed"),
+                                                    status("release-new", "OutOfSync", "Failed"), "{}"]) + "\n")
+            run = subprocess.run(["bash", "-c", f"set -euo pipefail\ntag=release-new\n{loop}echo waited\n"], env=env,
+                                 capture_output=True, text=True)
+            self.assertEqual(run.returncode, 1, run.stdout)
+            self.assertIn("Argo CD could not sync the release", run.stderr)
+            self.assertEqual(len(Path(d, "calls").read_text().split()), 6)
