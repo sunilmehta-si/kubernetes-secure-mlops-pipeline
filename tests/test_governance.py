@@ -59,3 +59,16 @@ class GovernanceTests(unittest.TestCase):
             self.assertNotIn("planned", desc)
         footer = "".join(ET.fromstring(gov.audit_trail("light")).itertext())
         self.assertNotIn("will be recorded in Git next", footer)    # releases are Git commits already (section 5)
+
+    def test_threat_model_dashes_only_what_is_planned(self):
+        # its subtitle says dashed parts are planned, yet every trust zone was dashed, the laptop and GitHub included,
+        # and the cluster and clients zones were marked planned while every node in them is built
+        built = gov.BUILT_NODES
+        svg = gov.threat_model("light")
+        for x, y, w, h, label, planned in gov.ZONES:
+            inside = [k for k, (nx, ny, _, _) in gov.NODES.items() if x <= nx and nx + gov.NODE_W <= x + w
+                      and y <= ny and ny + gov.NODE_H <= y + h]
+            self.assertFalse(planned and set(inside) & built, f"{label} is planned but holds built {inside}")
+            rect = next(line for line in svg.splitlines()
+                        if line.startswith(f'<rect x="{x}" y="{y - 22}" width="{w}" height="{h + 22}"'))
+            self.assertEqual("stroke-dasharray" in rect, planned, label)

@@ -14,13 +14,13 @@
 <circle cx="894" cy="39" r="9" fill="#f85149"/>
 <text x="894" y="43" font-size="10" font-weight="700" fill="#ffffff" text-anchor="middle">T</text>
 <text x="908" y="43" font-size="12" font-weight="600" fill="#e6edf3" text-anchor="start">threat</text>
-<rect x="33" y="98" width="184" height="278" rx="14" fill="#141a21" stroke="#2c333d" stroke-dasharray="7 5"/>
+<rect x="33" y="98" width="184" height="278" rx="14" fill="#141a21" stroke="#2c333d"/>
 <text x="45" y="114" font-size="10" font-weight="700" fill="#a3adb8" text-anchor="start" letter-spacing="0.8">DEVELOPER LAPTOP</text>
-<rect x="229" y="98" width="188" height="278" rx="14" fill="#141a21" stroke="#2c333d" stroke-dasharray="7 5"/>
+<rect x="229" y="98" width="188" height="278" rx="14" fill="#141a21" stroke="#2c333d"/>
 <text x="241" y="114" font-size="10" font-weight="700" fill="#a3adb8" text-anchor="start" letter-spacing="0.8">GITHUB</text>
-<rect x="429" y="98" width="630" height="278" rx="14" fill="#141a21" stroke="#2c333d" stroke-dasharray="7 5"/>
+<rect x="429" y="98" width="630" height="278" rx="14" fill="#141a21" stroke="#2c333d"/>
 <text x="441" y="114" font-size="10" font-weight="700" fill="#a3adb8" text-anchor="start" letter-spacing="0.8">KUBERNETES CLUSTER  (local: kind)</text>
-<rect x="1071" y="98" width="176" height="278" rx="14" fill="#141a21" stroke="#2c333d" stroke-dasharray="7 5"/>
+<rect x="1071" y="98" width="176" height="278" rx="14" fill="#141a21" stroke="#2c333d"/>
 <text x="1083" y="114" font-size="10" font-weight="700" fill="#a3adb8" text-anchor="start" letter-spacing="0.8">CLIENTS</text>
 <line x1="191.9" y1="214.0" x2="256.1" y2="190.0" stroke="#6e7681" stroke-width="1.8" marker-end="url(#arrow)"/>
 <line x1="323.0" y1="190.0" x2="323.0" y2="226.0" stroke="#6e7681" stroke-width="1.8" marker-end="url(#arrow)"/>
