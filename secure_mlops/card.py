@@ -16,9 +16,10 @@ LIMITS = [
 def model_card(name: str, version: str, config: TrainConfig, fingerprints: dict, evaluation: dict, decision: dict,
                provenance: dict | None = None, risk=None) -> str:
     gate = "passed" if decision["passed"] else "failed: " + ", ".join(decision["failed"])
+    # the use the risk register approved (gate G0), when there is an entry; the teams are the ones it was scored on
+    intended = risk.intended_use.strip() if risk is not None else "Route customer support tickets to the owning team."
     lines = [f"# Model card: {name} v{version}", "",
-             "**Intended use:** route customer support tickets to the owning team (billing, technical, account, "
-             "shipping, security).", "",
+             f"**Intended use:** {intended} Teams: {', '.join(evaluation['recall_by_label'])}.", "",
              "## Provenance", "",
              f"- Parameters: `{config.params_hash()}` (TF-IDF 1-{config.ngram_max} grams, logistic regression, C={config.c})"]
     if risk is not None:

@@ -26,6 +26,18 @@ class ModelCardTests(unittest.TestCase):
         self.assertIn("| security | 0.8496 |", text)
         self.assertNotIn("accuracy 0.900,", text)
 
+    def test_intended_use_is_the_risk_registers(self):
+        # the card is written from the run's records: the register entry, not a sentence fixed in the code
+        import dataclasses
+        from pathlib import Path
+
+        from secure_mlops.risk import load
+        entry = load("ticket-router", Path(__file__).resolve().parents[1] / "configs/models")
+        entry = dataclasses.replace(entry, intended_use="Suggest a queue to the agent who triages the ticket.")
+        text = card(GOOD, risk=entry)
+        self.assertIn("**Intended use:** Suggest a queue to the agent who triages the ticket.", text)
+        self.assertNotIn("route customer support tickets", text)
+
 
 if __name__ == "__main__":
     unittest.main()
