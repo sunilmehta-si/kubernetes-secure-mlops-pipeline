@@ -9,7 +9,7 @@ from secure_mlops.helm import HelmError, pinned_version, template
 
 ROOT = Path(__file__).resolve().parents[1]
 CHART = ROOT / "charts/ticket-router"
-MODEL = "kind-registry:5000/smlops/ticket-router-model@sha256:" + "a" * 64
+MODEL = "kind-registry:5000/ticket-router@sha256:" + "a" * 64
 SERVER = "kind-registry:5000/smlops-server@sha256:" + "b" * 64
 IMAGES = {"model.image": MODEL, "server.image": SERVER}
 

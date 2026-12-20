@@ -4,9 +4,10 @@ from pathlib import Path
 
 import yaml
 
+from secure_mlops import gitops
 from secure_mlops.gitops import ORDER, ReleaseError, ci_argocd, promote, released_images, render, stale_releases
 
-MODEL = "kind-registry:5000/smlops/ticket-router-model@sha256:" + "a" * 64
+MODEL = "kind-registry:5000/ticket-router@sha256:" + "a" * 64
 SERVER = "kind-registry:5000/smlops/server@sha256:" + "b" * 64
 
 
@@ -44,7 +45,7 @@ class RenderTests(unittest.TestCase):
     def test_tags_and_foreign_registries_are_refused(self):
         with tempfile.TemporaryDirectory() as d:
             for model, server, message in [
-                ("kind-registry:5000/smlops/ticket-router-model:v4", SERVER, "pinned by digest"),
+                ("kind-registry:5000/ticket-router:v4", SERVER, "pinned by digest"),
                 (MODEL, "docker.io/someone/server@sha256:" + "b" * 64, "cluster registry"),
                 (MODEL, SERVER + "\nimage: evil", "pinned by digest"),
                 (MODEL + "\n", SERVER, "pinned by digest"),                    # $ alone would allow this
@@ -324,6 +325,20 @@ class ReleasePathDocsTests(unittest.TestCase):
                         self.fail(f"{doc.name} names {path}, which is not under argocd/, envs/ or rendered/")
                     if len(parts) > 3 and parts[2] == "rendered":
                         self.assertIn(parts[3], envs | {"README.md"})
+
+class ModelRepositoryTests(unittest.TestCase):
+    def test_a_model_image_outside_the_repository_admission_checks_is_refused(self):
+        # Kyverno requires the ML-BOM attestation only for kind-registry:5000/ticket-router*; a release naming a model
+        # image at another path in the same registry was admitted on its signature alone
+        for repository in ("smlops/ticket-router-model", "models/ticket-router", "ticket-router-shadow"):
+            model = f"kind-registry:5000/{repository}@sha256:" + "a" * 64
+            with self.subTest(repository=repository), tempfile.TemporaryDirectory() as d, \
+                    self.assertRaisesRegex(gitops.ReleaseError, "ticket-router repository, where admission checks"):
+                gitops.render(model, SERVER, d, "dev")
+
+    def test_the_policy_checks_the_ml_bom_of_that_repository(self):
+        policy = (gitops.ROOT / "deploy" / "policy" / "verify-signatures.yaml").read_text()
+        self.assertIn(f'imageReferences: ["{gitops.cluster_registry()}/{gitops.MODEL_REPOSITORY}*"]', policy)
 
 
 if __name__ == "__main__":

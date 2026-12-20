@@ -243,7 +243,7 @@ class RenderReleaseCliTests(unittest.TestCase):
         import tempfile
         from contextlib import redirect_stderr
         from pathlib import Path
-        model = "kind-registry:5000/smlops/ticket-router-model@sha256:" + "a" * 64
+        model = "kind-registry:5000/ticket-router@sha256:" + "a" * 64
         server = "kind-registry:5000/smlops/server@sha256:" + "b" * 64
         with tempfile.TemporaryDirectory() as d, redirect_stderr(io.StringIO()) as err:
             self.assertEqual(main(["render-release", "--model-image", model, "--server-image", server, "-o", d]), 0)
@@ -257,7 +257,7 @@ class RenderReleaseCliTests(unittest.TestCase):
         import tempfile
         from contextlib import redirect_stderr
         from pathlib import Path
-        model = "kind-registry:5000/smlops/ticket-router-model@sha256:" + "a" * 64
+        model = "kind-registry:5000/ticket-router@sha256:" + "a" * 64
         server = "kind-registry:5000/smlops/server@sha256:" + "b" * 64
         with tempfile.TemporaryDirectory() as d, redirect_stderr(io.StringIO()) as err:
             self.assertEqual(main(["render-release", "--env", "prod", "--model-image", model, "--server-image", server,

@@ -8,7 +8,7 @@ from secure_mlops.helm import template
 ROOT = Path(__file__).resolve().parents[1]
 CHART = ROOT / "charts/ticket-router"
 ENVS = ROOT / "deploy/gitops/envs"
-IMAGES = {"model.image": "kind-registry:5000/smlops/ticket-router-model@sha256:" + "a" * 64,
+IMAGES = {"model.image": "kind-registry:5000/ticket-router@sha256:" + "a" * 64,
           "server.image": "kind-registry:5000/smlops-server@sha256:" + "b" * 64}
 
 
