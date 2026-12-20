@@ -105,18 +105,31 @@ class Row:
         return self.behind and self.adoptable_on is not None and (self.checked_on or date.today()) < self.adoptable_on
 
     @property
+    def pinned_early(self) -> bool:
+        """The pin is the latest release and that release is younger than MIN_RELEASE_AGE_DAYS: it was bumped to
+        before it could be adopted."""
+        return (not self.behind and self.adoptable_on is not None and SEMVER.match(self.pinned) is not None
+                and SEMVER.match(self.latest) is not None and _semver(self.pinned) == _semver(self.latest)
+                and (self.checked_on or date.today()) < self.adoptable_on)
+
+    @property
     def adopt_now(self) -> bool:
         """A release past the pin can be taken today: the latest, or an earlier one when the latest is too new."""
         return self.behind and (not self.too_new or self.ready is not None)
 
 
-def load_pins(path: Path = VERSIONS) -> dict[str, str]:
+def load_pins(path: Path | None = None) -> dict[str, str]:
+    """The pins as the scripts that source the file see them: a later line wins, a comment after whitespace is not
+    part of the value, and surrounding quotes are not either. helm.py and gitops.py read their pins through here."""
     pins = {}
-    for line in path.read_text().splitlines():
+    for line in (path or VERSIONS).read_text().splitlines():
         line = line.strip()
         if line and not line.startswith("#") and "=" in line:
             key, value = line.split("=", 1)
-            pins[key.strip()] = value.strip()
+            value = re.split(r"\s+#", value, maxsplit=1)[0].strip()
+            if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+                value = value[1:-1]
+            pins[key.strip()] = value
     return pins
 
 
@@ -245,9 +258,15 @@ def markdown(rows: list[Row], node_image_ok: bool | None = None) -> str:
              f"## Pinned versions: all {len(rows)} current")
     if waiting:
         title += f", {len(waiting)} of them too new to adopt yet"
+    early = [r for r in rows if r.pinned_early]
+    if early:
+        title += (f"; {len(early)} pinned before {'it was' if len(early) == 1 else 'they were'} "
+                  f"{MIN_RELEASE_AGE_DAYS} days old")
     lines = [title, "", "| Component | Pinned | Latest release | Status |", "|---|---|---|---|"]
     for r in rows:
-        if not r.behind:
+        if r.pinned_early:
+            status = f"**pinned early**: published {r.published}, adoptable from {r.adoptable_on}"
+        elif not r.behind:
             status = "current"
         elif r.too_new:
             status = f"{r.status} behind; published {r.published}, adoptable from {r.adoptable_on}"
@@ -256,7 +275,7 @@ def markdown(rows: list[Row], node_image_ok: bool | None = None) -> str:
         else:
             status = f"**{r.status} behind**"
         lines.append(f"| {r.component} ([{r.repo}](https://github.com/{r.repo}/releases)) | {r.pinned} | {r.latest} | {status} |")
-    if any(r.too_new for r in rows):
+    if any(r.too_new or r.pinned_early for r in rows):
         lines += ["", f"Releases are adopted once they are {MIN_RELEASE_AGE_DAYS} days old, so a compromised or withdrawn "
                       "release has time to come to light first."]
     lines += ["", "Not compared: " + "; ".join(f"{name} ({why})" for name, why in NOT_COMPARED.items()) + "."]
@@ -273,7 +292,7 @@ def as_json(rows: list[Row], node_image_ok: bool | None = None) -> list[dict]:
     out = [{"component": r.component, "repository": r.repo, "pinned": r.pinned, "latest": r.latest, "status": r.status,
             "published": r.published.isoformat() if r.published else None,
             "adoptable_on": r.adoptable_on.isoformat() if r.adoptable_on else None,
-            "too_new": r.too_new, "adopt_now": r.adopt_now,
+            "too_new": r.too_new, "adopt_now": r.adopt_now, "pinned_early": r.pinned_early,
             "ready": r.ready.tag if r.ready else None,
             "ready_published": r.ready.published.isoformat() if r.ready and r.ready.published else None} for r in rows]
     if node_image_ok is not None:

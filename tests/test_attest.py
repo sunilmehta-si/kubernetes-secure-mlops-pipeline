@@ -1,4 +1,5 @@
 import datetime as dt
+import hashlib
 import json
 import tempfile
 import unittest
@@ -18,7 +19,7 @@ def bundle(d: str, datasets=("train", "test")) -> Path:
     (root / "release.json").write_text(json.dumps({"name": "ticket-router", "version": "4", "run_id": "abc123"}))
     (root / "model.sig.json").write_text('{"signature": "x"}')
     (root / "mlbom.cdx.json").write_text(json.dumps({"components": [
-        {"type": "data", "name": f"tickets-{s}", "hashes": [{"alg": "SHA-256", "content": s[0] * 64}]}
+        {"type": "data", "name": f"tickets-{s}", "hashes": [{"alg": "SHA-256", "content": hashlib.sha256(s.encode()).hexdigest()}]}
         for s in datasets] + [{"type": "library", "name": "pandas"}]}))
     return root
 
@@ -70,6 +71,45 @@ class ProvenanceTests(unittest.TestCase):
                 (root / "mlbom.cdx.json").write_text(json.dumps(bom))
                 with self.subTest(hashes=hashes), self.assertRaisesRegex(ProvenanceError, "tickets-train has no SHA-256"):
                     predicate("model", COMMIT, root, env={}, now=NOW)
+
+    def test_a_dataset_hash_that_is_not_a_sha256_digest_is_refused(self):
+        # any non-empty content was copied into the provenance as the dataset's sha256, "zz" included
+        with tempfile.TemporaryDirectory() as d:
+            root = bundle(d)
+            bom = json.loads((root / "mlbom.cdx.json").read_text())
+            for content in ("zz", "a" * 63, "a" * 65, "g" * 64, " " + "a" * 64, 7):
+                bom["components"][0]["hashes"] = [{"alg": "SHA-256", "content": content}]
+                (root / "mlbom.cdx.json").write_text(json.dumps(bom))
+                with self.subTest(content=content), self.assertRaisesRegex(ProvenanceError, "tickets-train has no SHA-256"):
+                    predicate("model", COMMIT, root, env={}, now=NOW)
+            bom["components"][0]["hashes"] = [{"alg": "SHA-256", "content": "AB" * 32}]     # CycloneDX allows upper case
+            (root / "mlbom.cdx.json").write_text(json.dumps(bom))
+            train = predicate("model", COMMIT, root, env={}, now=NOW)["buildDefinition"]["resolvedDependencies"][1]
+            self.assertEqual(train["digest"], {"sha256": "ab" * 32})
+
+    def test_a_bundle_whose_json_is_not_what_package_writes_is_refused_by_name(self):
+        # a release.json without a name reached the CLI as "smlops: 'name'", and a list there or components: null
+        # in the ML-BOM ended in a TypeError traceback
+        cases = (("release.json", {"version": "4", "run_id": "abc123"}, "release.json is not what smlops package writes"),
+                 ("release.json", {"name": "ticket-router", "version": "4"}, "release.json is not what smlops package"),
+                 ("release.json", [1], "release.json is not what smlops package writes"),
+                 ("release.json", {"name": "", "version": "4", "run_id": "abc123"}, "release.json is not what"),
+                 ("mlbom.cdx.json", {"components": None}, "mlbom.cdx.json is not a CycloneDX BOM"),
+                 ("mlbom.cdx.json", [1], "mlbom.cdx.json is not a CycloneDX BOM"),
+                 ("mlbom.cdx.json", {"components": ["x"]}, "mlbom.cdx.json is not a CycloneDX BOM"),
+                 ("mlbom.cdx.json", {"components": [{"type": "data", "name": "t", "hashes": ["x"]}]},
+                  "dataset t has no SHA-256"))
+        for name, content, message in cases:
+            with tempfile.TemporaryDirectory() as d, self.subTest(name=name, content=content):
+                root = bundle(d)
+                (root / name).write_text(json.dumps(content))
+                with self.assertRaisesRegex(ProvenanceError, message):
+                    predicate("model", COMMIT, root, env={}, now=NOW)
+        with tempfile.TemporaryDirectory() as d:
+            root = bundle(d)
+            (root / "release.json").write_text("{not json")
+            with self.assertRaisesRegex(ProvenanceError, "release.json is not valid JSON"):
+                predicate("model", COMMIT, root, env={}, now=NOW)
 
 
 if __name__ == "__main__":

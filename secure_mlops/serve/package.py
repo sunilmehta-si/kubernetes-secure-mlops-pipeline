@@ -2,7 +2,8 @@
 
 KServe mounts such an image's /models at /mnt/models next to the server, so the model travels as an image: it can be
 pushed to a registry, pinned by digest, signed, and checked by an admission policy like any other image. The bundle
-is exported only after the champion's signature verifies; an unsigned champion cannot be packaged.
+is downloaded once and verified where it lies, so the files packaged are the files whose signature verified; an
+unsigned champion cannot be packaged, and a bundle that fails verification is removed.
 """
 from __future__ import annotations
 
@@ -14,6 +15,8 @@ import mlflow
 from mlflow import MlflowClient
 
 from .. import registry
+from ..safeload import load as safe_load
+from ..signing import SignatureError, verify
 from .bundle import MLBOM, MODEL, RELEASE, SIGNATURE
 
 # busybox:1.37.0, multi-arch index; KServe's modelcar sidecar needs a shell to link /models into the shared volume.
@@ -31,19 +34,45 @@ class PackageError(RuntimeError):
 
 
 def package(model_name: str, public_key: str | Path, output: str | Path, alias: str = registry.CHAMPION) -> Path:
+    if not str(public_key or "").strip():
+        # registry.load reads a missing or empty key as "verification off" and would load the champion unchecked
+        raise PackageError("a public key is required: a champion is only packaged after its signature verifies")
     version = registry.by_alias(model_name, alias)
     if version is None:
         raise PackageError(f"{model_name} has no {alias} to package")
-    registry.load(version, public_key)                      # verifies the stored files, or raises
+    mv = MlflowClient().get_model_version(model_name, version.version)
+    signature = mv.tags.get("signature", "unsigned")
+    if signature == "unsigned":
+        raise SignatureError(f"{model_name} v{version.version} is unsigned; refusing to load it")
     out = Path(output)
     if out.exists() and any(out.iterdir()):
         raise PackageError(f"{out} is not empty; refusing to mix bundles")
+    created = not out.exists()
     out.mkdir(parents=True, exist_ok=True)
-    mv = MlflowClient().get_model_version(model_name, version.version)
+    try:
+        _export(out, model_name, version, mv, signature, public_key)
+    except BaseException:
+        # nothing unverified, or half written, is left for a docker build to pick up
+        for child in out.iterdir():
+            if child.is_dir() and not child.is_symlink():
+                shutil.rmtree(child)
+            else:
+                child.unlink()
+        if created:
+            out.rmdir()
+        raise
+    return out
+
+
+def _export(out: Path, model_name: str, version: registry.Version, mv, signature: str, public_key) -> None:
+    # One download, verified where it lies: checking one copy and packaging a second would let a store answer the
+    # check with the signed files and the copy with others.
     mlflow.artifacts.download_artifacts(artifact_uri=version.uri, dst_path=str(out / MODEL))
-    sig = Path(mlflow.artifacts.download_artifacts(artifact_uri=mv.tags["signature"], dst_path=str(out / ".sig")))
+    sig = Path(mlflow.artifacts.download_artifacts(artifact_uri=signature, dst_path=str(out / ".sig")))
     shutil.move(str(sig), out / SIGNATURE)
     shutil.rmtree(out / ".sig")
+    verify(out / MODEL, out / SIGNATURE, public_key)       # the exact bytes the image will hold
+    safe_load(str(out / MODEL))                             # and only the safe format, as serving will insist
     if "mlbom" in mv.tags:
         bom = Path(mlflow.artifacts.download_artifacts(artifact_uri=mv.tags["mlbom"], dst_path=str(out / ".bom")))
         shutil.move(str(bom), out / MLBOM)
@@ -53,4 +82,3 @@ def package(model_name: str, public_key: str | Path, output: str | Path, alias: 
     (out / RELEASE).write_text(json.dumps({"name": model_name, "version": version.version,
                                            "run_id": mv.tags.get("run_id", "")}, indent=2) + "\n")
     (out / "Dockerfile").write_text(DOCKERFILE)
-    return out

@@ -37,7 +37,8 @@ governance table in `docs/governance-and-security.md` maps each control to its c
 
 ## Before you open a pull request
 
-- The unit tests pass locally, and the `cluster` workflow on the pull request is green.
+- The unit tests pass locally, and the `cluster` workflow is green on your branch. It runs on pushes to `main` only,
+  not on pull requests, so start it by hand: `gh workflow run cluster --ref <branch>`.
 - Commits are small and say why. No sign-off is required.
 - Pull requests are reviewed by agentic-code-review-tool on their changed lines; a high finding blocks.
 

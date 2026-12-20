@@ -246,8 +246,7 @@ root:
   dag:
     tasks:
       evaluate-and-gate:
-        cachingOptions:
-          enableCache: true
+        cachingOptions: {}
         componentRef:
           name: comp-evaluate-and-gate
         dependentTasks:
@@ -288,8 +287,7 @@ root:
         taskInfo:
           name: prepare-data
       publish-model:
-        cachingOptions:
-          enableCache: true
+        cachingOptions: {}
         componentRef:
           name: comp-publish-model
         dependentTasks:

@@ -8,7 +8,7 @@ artifact instead (docs/serving.md).
 Do not edit files here by hand. A promotion renders them and opens a pull request:
 
 ```bash
-smlops render-release --env staging --model-image "$MODEL_IMAGE" --server-image "$SERVER_IMAGE"
+smlops promote --from dev --to staging           # exactly the images dev runs; new images start in dev
 smlops promotion-request -o promotion.md        # gate result, model card and approver checklist
 git switch -c promote-ticket-router-staging && git add deploy/gitops/rendered/staging
 git commit -m "Promote ticket-router to staging" && gh pr create --body-file promotion.md
@@ -16,5 +16,5 @@ git commit -m "Promote ticket-router to staging" && gh pr create --body-file pro
 
 Each directory is the ticket-router chart rendered with that environment's values
 ([`../envs/<env>/values.yaml`](../envs/)), both images pinned by digest from the cluster registry; `render-release`
-refuses anything else, and Kyverno checks the signatures again when Argo CD applies the release. Merging the pull
-request is the approval (gate G4); CODEOWNERS names who may give it.
+refuses anything else and takes new images only for dev, and Kyverno checks the signatures again when Argo CD
+applies the release. Merging the pull request is the approval (gate G4); CODEOWNERS names who may give it.

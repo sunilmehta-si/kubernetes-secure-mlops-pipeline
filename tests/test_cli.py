@@ -243,7 +243,7 @@ class RenderReleaseCliTests(unittest.TestCase):
         import tempfile
         from contextlib import redirect_stderr
         from pathlib import Path
-        model = "kind-registry:5000/smlops/ticket-router-model@sha256:" + "a" * 64
+        model = "kind-registry:5000/ticket-router@sha256:" + "a" * 64
         server = "kind-registry:5000/smlops/server@sha256:" + "b" * 64
         with tempfile.TemporaryDirectory() as d, redirect_stderr(io.StringIO()) as err:
             self.assertEqual(main(["render-release", "--model-image", model, "--server-image", server, "-o", d]), 0)
@@ -251,6 +251,19 @@ class RenderReleaseCliTests(unittest.TestCase):
             self.assertEqual(main(["render-release", "--model-image", model.split("@")[0] + ":latest",
                                    "--server-image", server, "-o", str(Path(d, "x"))]), 2)
         self.assertIn("pinned by digest", err.getvalue())
+
+
+    def test_a_new_release_for_prod_is_refused(self):
+        import tempfile
+        from contextlib import redirect_stderr
+        from pathlib import Path
+        model = "kind-registry:5000/ticket-router@sha256:" + "a" * 64
+        server = "kind-registry:5000/smlops/server@sha256:" + "b" * 64
+        with tempfile.TemporaryDirectory() as d, redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(main(["render-release", "--env", "prod", "--model-image", model, "--server-image", server,
+                                   "-o", d]), 2)
+            self.assertEqual(list(Path(d).iterdir()), [])
+        self.assertIn("prod runs only images that ran in staging", err.getvalue())
 
 
 class AlertRelayCliTests(unittest.TestCase):
@@ -415,6 +428,41 @@ class VersionsCliTests(unittest.TestCase):
         self.assertIn("(v9.9.8 is adoptable now)", err.getvalue())
 
 
+class VersionsPinnedEarlyCliTests(unittest.TestCase):
+    def test_strict_fails_on_a_pin_younger_than_two_weeks(self):
+        from contextlib import redirect_stderr, redirect_stdout
+        from datetime import date
+        from unittest import mock
+
+        from secure_mlops import versions
+        pins = versions.load_pins()
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()) as err, \
+                mock.patch.object(versions, "github_latest",
+                                  lambda repo: versions.Release(pins[next(k for k, v in versions.COMPONENTS.items()
+                                                                          if v == repo)], date.today())), \
+                mock.patch.object(versions, "github_release_body", lambda repo, tag: pins["KIND_NODE_IMAGE"]):
+            self.assertEqual(main(["versions"]), 0)
+            self.assertEqual(main(["versions", "--strict"]), 1)
+        self.assertIn(f"HELM_VERSION {pins['HELM_VERSION']} (published {date.today()}, adoptable", err.getvalue())
+
+
+class VersionsOutputCliTests(unittest.TestCase):
+    def test_an_output_path_that_cannot_be_written_is_reported_not_a_traceback(self):
+        import tempfile
+        from contextlib import redirect_stderr, redirect_stdout
+        from pathlib import Path
+        from unittest import mock
+
+        from secure_mlops import versions
+        with tempfile.TemporaryDirectory() as d, redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()) as err, \
+                mock.patch.object(versions, "github_latest", lambda repo: "v0.0.1"), \
+                mock.patch.object(versions, "github_release_body", lambda repo, tag: versions.load_pins()["KIND_NODE_IMAGE"]):
+            for flag in ("-o", "--json"):
+                with self.subTest(flag=flag):
+                    self.assertEqual(main(["versions", flag, str(Path(d, "missing", "v.out"))]), 2)
+        self.assertIn("No such file or directory", err.getvalue())
+
+
 class VerifyImageCliTests(unittest.TestCase):
     def test_needs_at_least_one_image(self):
         from contextlib import redirect_stderr
@@ -560,6 +608,25 @@ class ServeBudgetCliTests(unittest.TestCase):
                     run.assert_not_called()
         self.assertIn("--tickets-per-minute and --burst must be finite numbers above 0", err.getvalue())
 
+
+    def test_a_burst_below_one_ticket_is_refused(self):
+        # a request carries at least one ticket and one larger than the burst is refused for good: --burst 0.5
+        # started a server that answered 413 to every request
+        import tempfile
+        from contextlib import redirect_stderr
+        from pathlib import Path
+        from unittest import mock
+
+        from secure_mlops.serve.auth import add_client
+        from tests.test_serve_bundle import make_bundle
+        with tempfile.TemporaryDirectory() as d, redirect_stderr(io.StringIO()) as err, \
+                mock.patch("uvicorn.run") as run:
+            _, public = make_bundle(Path(d, "b"), Path(d, "keys"))
+            add_client(Path(d, "api-keys.txt"), "support")
+            self.assertEqual(main(["serve", "--bundle", f"{d}/b", "--public-key", str(public), "--api-keys",
+                                   f"{d}/api-keys.txt", "--burst", "0.5"]), 2)
+            run.assert_not_called()
+        self.assertIn("--burst must be at least 1", err.getvalue())
 
 class AlertRelayCooldownCliTests(unittest.TestCase):
     def test_a_cooldown_that_is_not_a_finite_number_is_refused(self):

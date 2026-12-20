@@ -59,7 +59,7 @@ else
 fi
 summary="$(kubectl -n serving logs -l serving.kserve.io/inferenceservice=ticket-router -c kserve-container \
            --tail=-1 | smlops audit-summary -)"
-if grep -Eq '^\| support-tool \| [0-9]+ \| [0-9]+ \| [2-9][0-9]* \|' <<<"$summary"; then
+if grep -Eq '^\| support-tool \| [0-9]+ \| [0-9]+ \| ([2-9]|[1-9][0-9]+) \|' <<<"$summary"; then   # 2 or more confirmed
   echo "PASS: the audit log shows the support tool's confirmed tickets, without any ticket text"
 else
   echo "FAIL: the audit summary has no confirmed tickets for the support tool:"; echo "$summary"; failed=1

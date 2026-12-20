@@ -33,6 +33,13 @@ class LimiterTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             TicketLimiter(per_minute=0)
 
+    def test_a_budget_that_is_not_a_finite_number_is_refused(self):
+        # NaN passed the > 0 check and inf is above 0: either one let every request through, and a NaN burst
+        # failed every request with a ValueError instead
+        for per_minute, burst in ((float("nan"), 10), (float("inf"), 10), (60, float("nan")), (60, float("inf"))):
+            with self.subTest(per_minute=per_minute, burst=burst), self.assertRaises(ValueError):
+                TicketLimiter(per_minute=per_minute, burst=burst)
+
     def test_endpoint_answers_429_with_retry_after_and_counts_it(self):
         with tempfile.TemporaryDirectory() as d:
             _, public = make_bundle(Path(d, "b"), Path(d, "keys"))

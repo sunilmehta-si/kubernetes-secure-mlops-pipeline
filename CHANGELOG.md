@@ -22,6 +22,19 @@
   written (415)555-0134 or with a trunk 0, and a name after a lower-case greeting; a rejected ticket's report gives its
   length, not its text.
 - Training registers no new version of a retired model, so `challenger` can no longer point at one.
+- `smlops package` downloads the champion once and verifies those files, signature and safe format, where they lie;
+  it verified one download and packaged a second. An empty `--public-key` is refused, not read as "verification off".
+- `render-release` renders new images only for dev; staging and prod get only images they or the environment before
+  them already run, so a release cannot reach prod without staging (the default `--env` was prod). It refuses to write
+  into another environment's directory, `promote` re-renders the source release and refuses hand edits to it, and the
+  model image must be in the registry's ticket-router repository, where admission checks its ML-BOM.
+- The alert relay refuses a dispatch repository with a `.`/`..` segment or a trailing newline, which could move the
+  dispatch URL out of `/repos/<owner>/<name>/`.
+- `publish-model.sh` stops when an image fails to build or push; it went on and signed the digest an earlier run had
+  left under the tag. The admission drill names its images by the registry's digest, so the unsigned-image drill
+  tests the signature, not a missing image.
+- TicketRouterRejectedKeys counts key guessing against `:feedback` as well as `:predict`; feedback refused for no key,
+  size or schema is now counted with its reason.
 
 ### Changed
 - Kyverno stays on v1.19.2, and the image signature policy stays a ClusterPolicy. Kyverno v1.20 runs only the CEL
@@ -32,6 +45,10 @@
   `deploy/versions.env` (the release's checksums.txt); it applied the URL as served. cert-manager's manifest likewise,
   against a checksum taken from the release asset, as cert-manager publishes none, and KServe's CRDs and controller
   manifest. The installer now applies no URL directly.
+- `smlops render-release` defaults to `--env dev`; a release reaches staging and prod through `smlops promote`.
+- The serving chart is 0.3.1: the disruption budget check changed a template under 0.3.0. A test fingerprints the
+  chart's templates, values and schema per version, so the next change without a version bump fails.
+- The gate and publish steps of the Kubeflow pipeline never come from its cache.
 
 ### Fixed
 - The kind node image is pinned by digest (`kindest/node:v1.37.0@sha256:a1ed56cf...`, the one kind v0.33.0 lists), as
@@ -93,6 +110,23 @@
   unwritable `-o` paths get a message and exit 2.
 - The CI alert-routing job installs the pyyaml version uv.lock pins, and a test keeps every workflow pip pin equal to
   the lock.
+- A prediction that crashes counts as a 500 in `smlops_predict_requests`, so the error-rate alert sees it; a request
+  with a lone surrogate gets a 422, not a 500; a malformed or non-UTF-8 key file, release.json or unsafe bundle gets
+  a message, not a traceback; `--burst` below 1, which refused every request, is refused.
+- `smlops versions` marks a pin bumped to a release younger than 14 days as "pinned early" (`--strict` fails on it),
+  reads `versions.env` as the shell does (quotes, comments, the last of a repeated key), and reports an unwritable
+  `-o`; a release directory that lost its kustomization is stale; a Helm that cannot run is a release error.
+- The ML-BOM refuses a dataset hash that is not a SHA-256 digest; malformed release.json or ML-BOM files are named.
+- Dataset splits no longer depend on row order; leakage counts tickets that differ only in case or spacing; a data
+  seed the splitter cannot take, or a training seed of 2**32 or more, is refused before any work.
+- The model card takes its intended use from the risk register, prints scores to four decimals as the gate judges
+  them, and describes a run against a champion as such; the threat model and audit diagrams draw only planned parts
+  as planned.
+- `retrain.yml` fails when training crashes after the gate passed; `test-alert-routing.sh` fails when it cannot read
+  the alerts; the feedback drill accepts 10 to 19 confirmed tickets; `cluster-up.sh` starts a stopped registry; the
+  load drill deletes its API key Secret; `deploy-model.sh` waits for Argo CD to sync this release, not the last one.
+- Docs: the cluster run has twenty-five checks; CONTRIBUTING says to start the cluster workflow by hand; the security
+  gaps list the relay, retirement and CI Argo CD as built.
 
 ## [0.9.0] - 2026-12-03
 

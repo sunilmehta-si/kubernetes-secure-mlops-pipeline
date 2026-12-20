@@ -9,13 +9,26 @@ from secure_mlops.helm import HelmError, pinned_version, template
 
 ROOT = Path(__file__).resolve().parents[1]
 CHART = ROOT / "charts/ticket-router"
-MODEL = "kind-registry:5000/smlops/ticket-router-model@sha256:" + "a" * 64
+MODEL = "kind-registry:5000/ticket-router@sha256:" + "a" * 64
 SERVER = "kind-registry:5000/smlops-server@sha256:" + "b" * 64
 IMAGES = {"model.image": MODEL, "server.image": SERVER}
 
 
 def objects(text: str) -> dict[tuple[str, str], dict]:
     return {(d["kind"], d["metadata"]["name"]): d for d in yaml.safe_load_all(text) if d}
+
+
+# SHA-256 of the chart's templates, values and schema, per chart version: what each version number stands for.
+CHART_CONTENT = {"0.3.1": "707f38af8f7bd7f70981a1a8c2769bba5f55307d5d21e700efe0e3278f1ab07b"}
+
+
+def chart_fingerprint() -> str:
+    import hashlib
+    files = sorted([*(CHART / "templates").iterdir(), CHART / "values.yaml", CHART / "values.schema.json"])
+    digest = hashlib.sha256()
+    for path in files:
+        digest.update(path.relative_to(CHART).as_posix().encode() + b"\0" + path.read_bytes() + b"\0")
+    return digest.hexdigest()
 
 
 class ChartTests(unittest.TestCase):
@@ -80,6 +93,20 @@ class ChartTests(unittest.TestCase):
             finally:
                 os.environ.pop("SMLOPS_HELM") if old is None else os.environ.__setitem__("SMLOPS_HELM", old)
 
+    def test_a_helm_that_cannot_be_run_is_a_helm_error_naming_it(self):
+        # SMLOPS_HELM pointing at a missing file or a directory raised FileNotFoundError or PermissionError out of
+        # subprocess, which render() does not turn into a ReleaseError, so promote and stale_releases crashed
+        from unittest import mock
+
+        from secure_mlops.gitops import ReleaseError, render
+        with tempfile.TemporaryDirectory() as d:
+            for helm in (str(Path(d, "missing")), d):
+                with self.subTest(helm=helm), mock.patch.dict(os.environ, {"SMLOPS_HELM": helm}):
+                    with self.assertRaisesRegex(HelmError, f"{helm} could not be run"):
+                        template(CHART, values=IMAGES)
+                    with self.assertRaisesRegex(ReleaseError, "could not be run"):
+                        render(MODEL, SERVER, Path(d, "out"))
+
     def test_the_readme_documents_every_value_and_app_version_tracks_the_package(self):
         from secure_mlops import __version__
         values = yaml.safe_load((CHART / "values.yaml").read_text())
@@ -96,6 +123,16 @@ class ChartTests(unittest.TestCase):
                 self.assertIn(f"| `{key}` |", readme)
         self.assertEqual(yaml.safe_load((CHART / "Chart.yaml").read_text())["appVersion"], __version__)
 
+
+    def test_a_template_or_default_change_comes_with_a_new_chart_version(self):
+        # Chart.yaml says to bump the version on every template or default change; the disruption budget check
+        # changed a template under 0.3.0, so two different charts both called themselves ticket-router-0.3.0 in
+        # every object's helm.sh/chart label. Change the chart, bump its version, and record the new fingerprint.
+        version = yaml.safe_load((CHART / "Chart.yaml").read_text())["version"]
+        self.assertIn(version, CHART_CONTENT, f"no fingerprint recorded for chart {version}")
+        self.assertEqual(chart_fingerprint(), CHART_CONTENT[version],
+                         f"the chart's templates or defaults changed under version {version}: bump it in Chart.yaml "
+                         f"and record {chart_fingerprint()} for the new version in tests/test_chart.py")
 
 if __name__ == "__main__":
     unittest.main()

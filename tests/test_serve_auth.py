@@ -52,3 +52,13 @@ class AuthTests(unittest.TestCase):
             second = add_client(path, "ops")
             entries = load(path)
             self.assertEqual((authenticate(entries, first), authenticate(entries, second)), ("support-tool", "ops"))
+
+    def test_a_key_file_that_is_not_utf8_is_a_key_file_error(self):
+        # a UnicodeDecodeError is neither a KeyFileError nor an OSError: serve and api-keys add showed a traceback
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d, "keys.txt")
+            path.write_bytes(b"# cl\xe9s\nops:" + b"a" * 64 + b"\n")
+            with self.assertRaisesRegex(KeyFileError, "not UTF-8"):
+                load(path)
+            with self.assertRaisesRegex(KeyFileError, "not UTF-8"):
+                add_client(path, "support-tool")

@@ -171,6 +171,22 @@ tests:
               runbook: "A client lost its key or someone is guessing; the audit log names no client for these."
       - {eval_time: 20m, alertname: TicketRouterRateLimited, exp_alerts: []}   # 5 a minute is within budget noise
 
+  - name: guessing keys against feedback alone raises the rejected keys alert
+    interval: 1m
+    input_series:
+      - series: 'smlops_predict_requests_total{status="200"}'
+        values: '0+600x30'
+      - series: 'smlops_feedback_requests_total{outcome="no-key"}'
+        values: '0+15x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: TicketRouterRejectedKeys
+        exp_alerts:
+          - exp_labels: {severity: warning, threat: T9}
+            exp_annotations:
+              summary: "15 requests a minute present no valid API key"
+              runbook: "A client lost its key or someone is guessing; the audit log names no client for these."
+
   - name: two digests serving for half an hour means a stuck rollout
     interval: 1m
     input_series:

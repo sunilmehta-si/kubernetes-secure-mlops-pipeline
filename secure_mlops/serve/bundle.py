@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ..profile import read_profile
-from ..safeload import load as safe_load
+from ..safeload import UnsafeModelError, load as safe_load
 from ..signing import SignatureError, verify
 
 MODEL, SIGNATURE, MLBOM, RELEASE = "model", "model.sig.json", "mlbom.cdx.json", "release.json"
@@ -42,6 +42,24 @@ class ServedModel:
         return self.model.predict_proba(frame)
 
 
+def _release(path: Path) -> tuple[str, str, str]:
+    """(name, version, run id) from release.json; BundleError, never a traceback, when it is not that."""
+    try:
+        release = json.loads(path.read_bytes().decode("utf-8"))
+    except ValueError as exc:                   # not UTF-8, or not JSON
+        raise BundleError(f"{path} is not valid JSON: {exc}") from None
+    if not isinstance(release, dict):
+        raise BundleError(f"{path} must be a JSON object with name and version")
+    name, version, run_id = release.get("name"), release.get("version"), release.get("run_id", "")
+    if not isinstance(name, str) or not name:
+        raise BundleError(f"{path} has no model name (a non-empty string)")
+    if isinstance(version, bool) or not isinstance(version, (str, int)) or str(version) == "":
+        raise BundleError(f"{path} has no model version (a string or an integer)")
+    if not isinstance(run_id, str):
+        raise BundleError(f"{path}: run_id must be a string")
+    return name, str(version), run_id
+
+
 def load_verified(root: str | Path, public_key: str | Path) -> ServedModel:
     root = Path(root)
     for part in (MODEL, SIGNATURE, RELEASE):
@@ -51,7 +69,10 @@ def load_verified(root: str | Path, public_key: str | Path) -> ServedModel:
         verify(root / MODEL, root / SIGNATURE, public_key)
     except SignatureError as exc:
         raise BundleError(f"refusing to serve: {exc}") from exc
-    release = json.loads((root / RELEASE).read_text())
+    name, version, run_id = _release(root / RELEASE)
     digest = "sha256:" + hashlib.sha256((root / SIGNATURE).read_bytes()).hexdigest()
-    return ServedModel(release["name"], str(release["version"]), release.get("run_id", ""), digest,
-                       safe_load(str(root / MODEL)), read_profile(root / MODEL))
+    try:
+        model = safe_load(str(root / MODEL))
+    except UnsafeModelError as exc:        # signed, but in a format that can run code: refused like a bad signature
+        raise BundleError(f"refusing to serve: {exc}") from exc
+    return ServedModel(name, version, run_id, digest, model, read_profile(root / MODEL))

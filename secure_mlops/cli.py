@@ -94,11 +94,12 @@ def _parser() -> argparse.ArgumentParser:
     aka = aksub.add_parser("add", help="Create a key for a client; only its hash is written, the key is printed once.")
     aka.add_argument("--client", required=True, help="Client id, e.g. support-tool (lowercase, digits, dashes).")
     aka.add_argument("--file", default="keys/api-keys.txt", help="Key file to append to (default: keys/api-keys.txt).")
-    rr = sub.add_parser("render-release", help="Write the production manifests for GitOps with both images by digest; "
-                                               "the pull request that changes them is the promotion.")
+    rr = sub.add_parser("render-release", help="Write an environment's manifests for GitOps with both images by digest; "
+                                               "new images start in dev, later environments take what ran before.")
     rr.add_argument("--model-image", required=True, help="Model image, registry/repository@sha256:...")
     rr.add_argument("--server-image", required=True, help="Server image, registry/repository@sha256:...")
-    rr.add_argument("--env", default="prod", help="Environment in deploy/gitops/envs/ (default: prod).")
+    rr.add_argument("--env", default="dev", help="Environment in deploy/gitops/envs/ (default: dev, where every new "
+                                                 "release starts).")
     rr.add_argument("--output", "-o", help="Directory to write (default: deploy/gitops/rendered/<env>, which the "
                                            "ApplicationSet syncs).")
     pm = sub.add_parser("promote", help="Render the next environment's release with exactly the images the previous "
@@ -129,7 +130,8 @@ def _parser() -> argparse.ArgumentParser:
     vi.add_argument("--plain-http", action="store_true", help="The registry speaks plain HTTP (a local kind registry).")
     vs = sub.add_parser("versions", help="Compare deploy/versions.env with the latest releases upstream; --strict "
                                           "exits 1 when a pin is behind a release old enough to adopt.")
-    vs.add_argument("--strict", action="store_true", help="Exit 1 if any pin is behind a release at least 14 days old.")
+    vs.add_argument("--strict", action="store_true", help="Exit 1 if any pin is behind a release at least 14 days old, "
+                                                          "or is itself younger than that.")
     vs.add_argument("--output", "-o", help="Write the Markdown report here as well (a CI job summary, say).")
     vs.add_argument("--json", dest="json_out", metavar="PATH", help="Also write the report as JSON, one object per pin.")
     pv = sub.add_parser("provenance", help="Write the SLSA v1 provenance predicate for a published image, for "
@@ -412,6 +414,10 @@ def _cmd_serve(args: argparse.Namespace) -> int:
     if not all(math.isfinite(v) and v > 0 for v in (args.tickets_per_minute, args.burst)):
         print("smlops: --tickets-per-minute and --burst must be finite numbers above 0", file=sys.stderr)
         return 2                        # float() takes nan and inf, and either one switches the budget off
+    if args.burst < 1:
+        print("smlops: --burst must be at least 1: a request carries at least one ticket, and a request larger than "
+              "the burst is refused every time", file=sys.stderr)
+        return 2
     limiter = TicketLimiter(per_minute=args.tickets_per_minute, burst=args.burst)
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     print(f"smlops: serving {served.name} v{served.version} ({served.digest}) on {args.host}:{args.port}", file=sys.stderr)
@@ -512,10 +518,10 @@ def _cmd_promotion_request(args: argparse.Namespace) -> int:
 
 
 def _cmd_render_release(args: argparse.Namespace) -> int:
-    from .gitops import ReleaseError, release_dir, render
+    from .gitops import ReleaseError, new_release, release_dir
     output = args.output or str(release_dir(args.env))
     try:
-        files = render(args.model_image, args.server_image, output, args.env)
+        files = new_release(args.model_image, args.server_image, output, args.env)
     except (ReleaseError, OSError) as exc:
         print(f"smlops: {exc}", file=sys.stderr)
         return 2
@@ -594,7 +600,8 @@ def _cmd_verify_image(args: argparse.Namespace) -> int:
 
 
 def _cmd_versions(args: argparse.Namespace) -> int:
-    from .versions import VersionsError, as_json, load_pins, markdown, node_image_listed, report
+    from .versions import (MIN_RELEASE_AGE_DAYS, VersionsError, as_json, load_pins, markdown, node_image_listed,
+                           report)
     try:
         pins = load_pins()
         rows = report(pins)
@@ -603,11 +610,15 @@ def _cmd_versions(args: argparse.Namespace) -> int:
         print(f"smlops: {exc}", file=sys.stderr)
         return 2
     text = markdown(rows, node_ok)
-    if args.output:
-        Path(args.output).write_text(text)
-    if args.json_out:
-        Path(args.json_out).write_text(json.dumps(as_json(rows, node_ok), indent=2) + "\n")
-    print(text, end="")
+    print(text, end="")                               # first: the report is not lost to an unwritable -o
+    try:
+        if args.output:
+            Path(args.output).write_text(text)
+        if args.json_out:
+            Path(args.json_out).write_text(json.dumps(as_json(rows, node_ok), indent=2) + "\n")
+    except OSError as exc:
+        print(f"smlops: {exc}", file=sys.stderr)
+        return 2
     ready = [r for r in rows if r.adopt_now]
     waiting = [r for r in rows if r.too_new]
     if ready:
@@ -617,9 +628,14 @@ def _cmd_versions(args: argparse.Namespace) -> int:
         print(f"smlops: {len(waiting)} newer release(s) too new to adopt: "
               + ", ".join(f"{r.component} {r.latest} from {r.adoptable_on}" + (f" ({r.ready.tag} is adoptable now)" if r.ready else "")
                           for r in waiting), file=sys.stderr)
+    early = [r for r in rows if r.pinned_early]
+    if early:
+        print(f"smlops: {len(early)} pin(s) younger than {MIN_RELEASE_AGE_DAYS} days: "
+              + ", ".join(f"{r.component} {r.pinned} (published {r.published}, adoptable from {r.adoptable_on})"
+                          for r in early), file=sys.stderr)
     if not node_ok:
         print("smlops: KIND_NODE_IMAGE is not an image the pinned kind release lists", file=sys.stderr)
-    return 1 if (args.strict and ready) or not node_ok else 0
+    return 1 if (args.strict and (ready or early)) or not node_ok else 0
 
 
 def _cmd_provenance(args: argparse.Namespace) -> int:

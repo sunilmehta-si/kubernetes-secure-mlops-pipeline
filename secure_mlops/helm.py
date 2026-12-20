@@ -11,25 +11,28 @@ import shutil
 import subprocess
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-
 
 class HelmError(RuntimeError):
     pass
 
 
 def pinned_version() -> str:
-    for line in (ROOT / "deploy" / "versions.env").read_text().splitlines():
-        if line.startswith("HELM_VERSION="):
-            return line.split("=", 1)[1].strip()
-    raise HelmError("deploy/versions.env names no HELM_VERSION")
+    from .versions import load_pins
+    version = load_pins().get("HELM_VERSION")
+    if not version:
+        raise HelmError("deploy/versions.env names no HELM_VERSION")
+    return version
 
 
 def binary() -> str:
     helm = os.environ.get("SMLOPS_HELM") or shutil.which("helm")
     if not helm:
         raise HelmError(f"Helm {pinned_version()} is needed to render releases: install it or set SMLOPS_HELM")
-    version = subprocess.run([helm, "version", "--short"], capture_output=True, text=True, check=False).stdout
+    try:
+        version = subprocess.run([helm, "version", "--short"], capture_output=True, text=True, check=False).stdout
+    except OSError as exc:                  # a missing file, a directory, no execute bit
+        raise HelmError(f"{helm} could not be run ({exc.strerror or exc}); install Helm {pinned_version()} or "
+                        "set SMLOPS_HELM to it") from None
     if not version.startswith(pinned_version() + "+") and version.strip() != pinned_version():
         raise HelmError(f"{helm} is Helm {version.strip() or 'unknown'}; releases are rendered with "
                         f"{pinned_version()} (deploy/versions.env)")

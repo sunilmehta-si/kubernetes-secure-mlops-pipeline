@@ -194,9 +194,12 @@ NODES = {
 ZONES = [  # (x, y, w, h, label, planned)
     (33, 120, 184, 256, "DEVELOPER LAPTOP", False),
     (229, 120, 188, 256, "GITHUB", False),
-    (429, 120, 630, 256, "KUBERNETES CLUSTER  (local: kind)", True),
-    (1071, 120, 176, 256, "CLIENTS", True),
+    (429, 120, 630, 256, "KUBERNETES CLUSTER  (local: kind)", False),
+    (1071, 120, 176, 256, "CLIENTS", False),
 ]
+# Nodes built and drilled; any other node is drawn dashed, as planned. A zone holding a built node is not planned.
+BUILT_NODES = {"laptop", "repo", "ci", "ghcr", "pipelines", "registry", "policy", "serving", "monitoring", "argocd",
+               "clients"}
 FLOWS = [  # (from, to, label, dashed): labels only where the gap between nodes is wide enough
     ("laptop", "repo", "push", False), ("repo", "ci", "", False), ("ci", "ghcr", "", False),
     ("ghcr", "pipelines", "pull image", False), ("pipelines", "registry", "", False),
@@ -238,7 +241,7 @@ def threat_model(theme: str) -> str:
     parts += [f'<circle cx="{TW - 386}" cy="39" r="9" fill="{c["threat"]}"/>',
               _t(TW - 386, 43, "T", 10, "#ffffff", 700, "middle"), _t(TW - 372, 43, "threat", 12, c["text"], 600)]
     for x, y, w, h, label, planned in ZONES:
-        dash = ' stroke-dasharray="7 5"'
+        dash = ' stroke-dasharray="7 5"' if planned else ""         # dashed means planned, as the subtitle says
         parts += [f'<rect x="{x}" y="{y - 22}" width="{w}" height="{h + 22}" rx="14" fill="{c["zone"]}" '
                   f'stroke="{c["col_line"]}"{dash}/>',
                   _t(x + 12, y - 6, label, 10, c["muted"], 700, spacing="0.8")]
@@ -255,10 +258,8 @@ def threat_model(theme: str) -> str:
             w = len(label) * 6 + 10
             labels += [f'<rect x="{mx - w / 2:.1f}" y="{my - 9:.1f}" width="{w:.0f}" height="16" rx="8" '
                        f'fill="{c["zone"]}"/>', _t(round(mx), round(my + 3.5), label, 10, c["faint"], 600, "middle")]
-    built_nodes = {"laptop", "repo", "ci", "ghcr", "pipelines", "registry", "policy", "serving", "monitoring", "argocd",
-                   "clients"}
     for key, (x, y, title, sub) in NODES.items():
-        built = key in built_nodes
+        built = key in BUILT_NODES
         fill, line, dash = (c["built_item"], c["built_item_line"], "") if built else \
             (c["planned_item"], c["planned_line"], ' stroke-dasharray="5 4"')
         parts += [f'<rect x="{x}" y="{y}" width="{NODE_W}" height="{NODE_H}" rx="9" fill="{fill}" stroke="{line}"{dash}/>',
@@ -298,12 +299,11 @@ AW2, AH2 = 1280, 330
 
 def audit_trail(theme: str) -> str:
     c = {**THEMES[theme], "alias": BASE_THEMES[theme].get("alias", THEMES[theme]["built_col"])}
+    # the description lists each record with the status the cards show, so the two cannot disagree
+    records = "; ".join(f"{stage.lower()} ({status}): {ident}" for stage, ident, _e, status, _f in TRAIL)
     parts = _open(AW2, AH2, "Audit trail from a prediction back to its data",
-                  "Seven linked records: tickets with their data contract report, data splits with content "
-                  "fingerprints, the training run with its parameter hash and run id, the model version with its gate "
-                  "decision and model card, then the signed artifact, the deployment and the prediction, which are "
-                  "planned. Each record points to the one before it, so any prediction can be traced back to its data "
-                  "and its approval.", c)
+                  f"{len(TRAIL)} linked records, from left to right: {records}. Each record points to the one before "
+                  "it, so any prediction can be traced back to its data and its approval.", c)
     parts += [_t(33, 42, "Audit trail: from any prediction back to its data", 22, c["text"], 700),
               _t(33, 64, "Each record links to the one it was made from, so an auditor can ask “which model, trained on "
                          "what, approved by whom?” and get an answer from records, not memory.", 13, c["muted"])]
@@ -328,8 +328,8 @@ def audit_trail(theme: str) -> str:
     qy = y0 + 160
     parts += [f'<rect x="{x0}" y="{qy}" width="{AW2 - 2 * x0}" height="40" rx="12" fill="{c["col"]}" stroke="{c["col_line"]}"/>',
               _t(x0 + 18, qy + 25, "Records are made left to right; an audit reads right to left. The chain is "
-                                   "unbroken from tickets to each prediction; deployments are applied by digest today and "
-                                   "will be recorded in Git next.", 12, c["muted"], 500)]
+                                   "unbroken from tickets to each prediction; a deployment is the Git commit of its release, "
+                                   "applied by digest.", 12, c["muted"], 500)]
     return "\n".join(parts + ["</svg>"]) + "\n"
 
 

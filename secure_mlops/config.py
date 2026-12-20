@@ -41,8 +41,8 @@ class TrainConfig:
         if not isinstance(self.c, (int, float)) or isinstance(self.c, bool) or not math.isfinite(self.c):
             raise ConfigError(f"c must be a finite number, not {self.c!r}")
         object.__setattr__(self, "c", float(self.c))   # c: 4 and c: 4.0 train the same model: one hash for both
-        if self.seed < 0:
-            raise ConfigError("seed must be 0 or more")
+        if not 0 <= self.seed < 2**32:   # what numpy, and so sklearn's random_state, can take
+            raise ConfigError(f"seed must be from 0 to {2**32 - 1}, not {self.seed}")
         if self.ngram_max < 1 or self.min_df < 1 or self.max_features < 1 or self.max_iter < 1:
             raise ConfigError("ngram_max, min_df, max_features and max_iter must be at least 1")
         if self.c <= 0:

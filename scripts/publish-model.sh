@@ -29,8 +29,10 @@ smlops package --tracking-uri "$uri" --public-key "$keys/signing-key.pub.pem" -o
 version="$(jq -r .version "$work/bundle/release.json")"
 
 push() {   # build context, repository:tag -> prints repository@sha256:digest
-  docker build -q -t "$2" "$1" >/dev/null
-  docker push -q "$2" >/dev/null
+  # It runs inside $(...), where bash drops set -e, so each failure returns by hand: otherwise a failed build or push
+  # went on to ask the registry for the tag, and a tag an earlier run left there gave the old image's digest.
+  docker build -q -t "$2" "$1" >/dev/null || return 1
+  docker push -q "$2" >/dev/null || return 1
   # The digest comes from the registry, not from the local image store: what Docker reports after a push depends on
   # its image store and build attestations (Ubuntu 26.04's Docker reported one the registry did not hold), and the
   # registry's answer is by definition what the cluster will resolve when it pulls by digest.

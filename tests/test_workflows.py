@@ -112,10 +112,13 @@ out=""; while [ $# -gt 0 ]; do [ "$1" = -o ] && out="$2"; shift; done
 case "$FAKE" in
   crash) [ -n "$out" ] && [[ "$out" == runs/* ]] && { echo Traceback >&2; exit 1; } ;;
   blocked) [[ "$out" == runs/* ]] && { mkdir -p "$out"; echo '{"passed": false}' > "$out/gate.json"; exit 1; } ;;
+  crash-after-a-pass) [[ "$out" == runs/* ]] && { mkdir -p "$out"; echo '{"passed": true}' > "$out/gate.json"
+                                                 echo Traceback >&2; exit 1; } ;;
 esac
 exit 0
 """
-        for mode, expected in (("crash", 1), ("blocked", 0)):
+        # a crash after the gate wrote a pass (model card, MLflow upload) leaves gate.json too: it is no blocked model
+        for mode, expected in (("crash", 1), ("blocked", 0), ("crash-after-a-pass", 1)):
             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as d:
                 Path(d, "bin").mkdir()
                 Path(d, "bin", "smlops").write_text(fake)
@@ -127,6 +130,16 @@ exit 0
                                      capture_output=True, text=True)
                 self.assertEqual(run.returncode, expected, run.stdout + run.stderr)
 
+
+    def test_contributing_asks_for_a_cluster_run_the_workflow_can_make(self):
+        # CONTRIBUTING asked for "the cluster workflow on the pull request" to be green, but cluster.yml has never
+        # run on pull requests: only on pushes to main and by hand. A contributor waited for a check that never came.
+        flow = yaml.safe_load((ROOT / ".github/workflows/cluster.yml").read_text())
+        contributing = " ".join((ROOT / "CONTRIBUTING.md").read_text().split())
+        if "pull_request" not in flow[True]:
+            self.assertFalse("`cluster` workflow on the pull request" in contributing, "cluster.yml has no PR runs")
+            self.assertIn("workflow_dispatch", flow[True])
+            self.assertIn("gh workflow run cluster --ref", contributing)
 
 if __name__ == "__main__":
     unittest.main()

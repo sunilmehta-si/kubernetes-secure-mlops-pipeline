@@ -1,5 +1,6 @@
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -62,3 +63,224 @@ class ScriptTests(unittest.TestCase):
             self.assertEqual(run.returncode, 1)
             self.assertIn("kubectl context is not kind-smlops", run.stderr)
             self.assertFalse(Path(d, "calls").exists(), "a kubectl command ran against the wrong cluster")
+
+
+def stub(directory: Path, name: str, body: str) -> None:
+    """A fake command on PATH: the scripts' tools are never the real ones in a test."""
+    path = Path(directory, name)
+    path.write_text("#!/bin/sh\n" + body + "\n")
+    path.chmod(0o755)
+
+
+def function(script: str, name: str) -> str:
+    """The text of one shell function in a script, to run on its own against stubs."""
+    text = (ROOT / "scripts" / script).read_text()
+    start = text.index(f"\n{name}() {{") + 1
+    return text[start:text.index("\n}\n", start) + 3]
+
+
+class PublishTests(unittest.TestCase):
+    def test_a_failed_build_or_push_is_not_replaced_by_the_tags_old_digest(self):
+        # push() runs inside $(...), where bash drops set -e: a failed build or push went on to ask the registry for
+        # the tag, and a tag left by an earlier run answered with the old image's digest, which was then signed.
+        old = "sha256:" + "0" * 64
+        for broken in ("build", "push"):
+            with self.subTest(broken=broken), tempfile.TemporaryDirectory() as d:
+                stub(d, "docker", f'[ "$1" = {broken} ] && exit 1; exit 0')
+                stub(d, "curl", f"printf 'HTTP/1.1 200 OK\\r\\nDocker-Content-Digest: {old}\\r\\n\\r\\n'")
+                env = {**os.environ, "PATH": f"{d}:{os.environ['PATH']}"}
+                script = ("set -euo pipefail\n" + function("publish-model.sh", "push")
+                          + 'image="$(push ctx kind-registry:5000/ticket-router:v1)"\necho "signed $image"\n')
+                run = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True)
+                self.assertNotEqual(run.returncode, 0, run.stdout)
+                self.assertNotIn("signed", run.stdout)
+
+    def test_push_prints_the_registrys_digest(self):
+        digest = "sha256:" + "1" * 64
+        with tempfile.TemporaryDirectory() as d:
+            stub(d, "docker", "exit 0")
+            stub(d, "curl", f"printf 'HTTP/1.1 200 OK\\r\\ndocker-content-digest: {digest}\\r\\n\\r\\n'")
+            env = {**os.environ, "PATH": f"{d}:{os.environ['PATH']}"}
+            script = "set -euo pipefail\n" + function("publish-model.sh", "push") + "push ctx kind-registry:5000/x:v1\n"
+            run = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True)
+            self.assertEqual((run.returncode, run.stdout), (0, f"kind-registry:5000/x@{digest}\n"), run.stderr)
+
+
+class AlertRoutingScriptTests(unittest.TestCase):
+    def run_routing(self, python3: str) -> subprocess.CompletedProcess:
+        with tempfile.TemporaryDirectory() as d:
+            stub(d, "amtool", 'echo "$@" >> "$(dirname "$0")/calls"; exit 0')     # every route as expected
+            stub(d, "python3", python3)
+            env = {**os.environ, "PATH": f"{d}:{os.environ['PATH']}"}
+            run = subprocess.run(["bash", str(ROOT / "scripts/test-alert-routing.sh"), str(Path(d, "amtool"))],
+                                 env=env, capture_output=True, text=True)
+            run.calls = Path(d, "calls").read_text() if Path(d, "calls").exists() else ""
+            return run
+
+    def test_alerts_that_cannot_be_read_fail_the_routing_test(self):
+        # The alert list came from python3 in a process substitution, whose failure bash ignores: with pyyaml
+        # missing or alerts.yaml broken, no alert was tested and the script still passed on its two fixed cases.
+        run = self.run_routing("echo 'ModuleNotFoundError: yaml' >&2; exit 1")
+        self.assertNotEqual(run.returncode, 0, run.stdout)
+        self.assertNotIn("alertname=SomethingNew", run.calls)
+
+    def test_no_alerts_at_all_is_a_failure_not_a_pass(self):
+        run = self.run_routing("exit 0")
+        self.assertNotEqual(run.returncode, 0, run.stdout)
+        self.assertIn("no alerts", run.stderr)
+
+    def test_every_alert_is_routed(self):
+        import yaml
+        run = self.run_routing('exec "%s" "$@"' % sys.executable)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        alerts = [r["alert"] for g in yaml.safe_load((ROOT / "deploy/monitoring/alerts.yaml").read_text())["groups"]
+                  for r in g["rules"]]
+        for alert in alerts:
+            self.assertIn(f"PASS: alertname={alert} ", run.stdout)
+
+
+class FeedbackDrillTests(unittest.TestCase):
+    def test_the_audit_check_accepts_any_count_of_two_or_more_confirmed_tickets(self):
+        # The drill matched the confirmed column with [2-9][0-9]*, so 10 to 19 confirmed tickets (a few drills on
+        # one cluster) failed it while 9 and 20 passed.
+        import re
+        text = (ROOT / "scripts/drill-feedback.sh").read_text()
+        pattern = re.search(r"grep -Eq '([^']+)' <<<\"\$summary\"", text).group(1)
+        for confirmed, expected in (("0", 1), ("1", 1), ("2", 0), ("9", 0), ("10", 0), ("15", 0), ("19", 0),
+                                    ("20", 0), ("100", 0), ("01", 1)):
+            with self.subTest(confirmed=confirmed):
+                row = f"| support-tool | 3 | 4 | {confirmed} | 1.0 |\n"
+                run = subprocess.run(["grep", "-Eq", pattern], input=row, capture_output=True, text=True)
+                self.assertEqual(run.returncode, expected, row)
+
+
+class ClusterUpTests(unittest.TestCase):
+    def registry_step(self, state: str) -> tuple[subprocess.CompletedProcess, str]:
+        """Only the registry lines of cluster-up.sh, with docker stubbed: nothing else of the script runs."""
+        text = (ROOT / "scripts/cluster-up.sh").read_text()
+        step = text[text.index('reg_name="${REGISTRY%%:*}"'):text.index("if ! kind get clusters")]
+        with tempfile.TemporaryDirectory() as d:
+            stub(d, "docker", 'echo "$1" >> "$(dirname "$0")/calls"\n'
+                              f'[ "$1" = inspect ] && {{ {state}; }}\n'
+                              '[ "$1" = run ] && [ -n "$EXISTS" ] && { echo "Conflict. The container name is already in use" >&2; exit 125; }\n'
+                              "exit 0")
+            env = {**os.environ, "PATH": f"{d}:{os.environ['PATH']}", "EXISTS": "" if "exit 1" in state else "1"}
+            run = subprocess.run(["bash", "-c", "set -euo pipefail\nREGISTRY=kind-registry:5000 ZOT_VERSION=v0\n" + step],
+                                 env=env, capture_output=True, text=True)
+            return run, Path(d, "calls").read_text()
+
+    def test_a_stopped_registry_is_started_again(self):
+        # A registry container stopped by hand stays stopped despite --restart=always; `docker run` with its name
+        # then failed with a name conflict and the cluster could not come up until the container was removed.
+        run, calls = self.registry_step("echo false")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(calls.split(), ["inspect", "start"])
+
+    def test_a_missing_registry_is_created_and_a_running_one_left_alone(self):
+        run, calls = self.registry_step("echo 'No such object' >&2; exit 1")
+        self.assertEqual((run.returncode, calls.split()), (0, ["inspect", "run"]), run.stderr)
+        run, calls = self.registry_step("echo true")
+        self.assertEqual((run.returncode, calls.split()), (0, ["inspect"]), run.stderr)
+
+
+class AdmissionDrillTests(unittest.TestCase):
+    def test_the_drill_images_are_named_by_the_registrys_digest(self):
+        # publish-model.sh takes digests from the registry because Docker's own (RepoDigests) can name one the
+        # registry does not hold; the drill took Docker's. A pod naming an image that is not there is rejected
+        # whether or not it is signed, so "an unsigned image rejected" could pass without checking a signature.
+        text = (ROOT / "scripts/drill-admission.sh").read_text()
+        self.assertFalse("RepoDigests" in text, "a drill image named by Docker's digest")
+        held = "sha256:" + "2" * 64
+        with tempfile.TemporaryDirectory() as d:
+            stub(d, "docker", f"echo kind-registry:5000/drill-unsigned@sha256:{'9' * 64}")
+            stub(d, "curl", 'echo "$@" >> "$(dirname "$0")/calls"\n'
+                            f"printf 'HTTP/1.1 200 OK\\r\\nDocker-Content-Digest: {held}\\r\\n\\r\\n'")
+            env = {**os.environ, "PATH": f"{d}:{os.environ['PATH']}"}
+            script = ("set -euo pipefail\n" + function("drill-admission.sh", "pushed")
+                      + 'pushed kind-registry:5000/drill-unsigned:1\n')
+            run = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True)
+            self.assertEqual((run.returncode, run.stdout), (0, f"kind-registry:5000/drill-unsigned@{held}\n"),
+                             run.stderr)
+            self.assertIn("http://kind-registry:5000/v2/drill-unsigned/manifests/1", Path(d, "calls").read_text())
+            stub(d, "curl", "exit 22")                                    # the registry does not have it: no image
+            run = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True)
+            self.assertNotEqual(run.returncode, 0)
+
+
+def kubectl_deletes(args: list[str]) -> set[tuple[str, str]]:
+    """What `kubectl delete ARGS` removes, read the way kubectl reads it: TYPE NAME... or TYPE/NAME..., never mixed."""
+    words = [a for a in args[args.index("delete") + 1:] if not a.startswith("-")]
+    if all("/" in w for w in words):
+        return {tuple(w.split("/", 1)) for w in words}
+    if any("/" in w for w in words):
+        raise ValueError("kubectl refuses TYPE NAME mixed with TYPE/NAME")
+    return {(words[0], name) for name in words[1:]}
+
+
+class LoadDrillTests(unittest.TestCase):
+    def test_the_load_key_secret_is_deleted_with_the_pod(self):
+        # `kubectl delete pod P secret S` reads "secret" and S as two more pod names: the Secret holding the
+        # support tool's API key stayed in the support namespace after every run, the error hidden by || true.
+        text = (ROOT / "scripts/drill-load.sh").read_text()
+        (line,) = [l for l in text.splitlines() if " delete " in l and not l.lstrip().startswith("#")]
+        with tempfile.TemporaryDirectory() as d:
+            stub(d, "kubectl", 'for a in "$@"; do echo "$a"; done > "$(dirname "$0")/args"')
+            env = {**os.environ, "PATH": f"{d}:{os.environ['PATH']}"}
+            run = subprocess.run(["bash", "-c", f"set -euo pipefail\npod=load-1\n{line}\n"], env=env,
+                                 capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            args = Path(d, "args").read_text().split("\n")[:-1]
+        self.assertEqual(kubectl_deletes(args), {("pod", "load-1"), ("secret", "smlops-load-key")})
+
+
+class DeployWaitTests(unittest.TestCase):
+    FAKE_KUBECTL = """
+import json, re, sys
+from pathlib import Path
+states = Path(sys.argv[0]).with_name("states")
+lines = states.read_text().splitlines()
+states.write_text("\\n".join(lines[1:]) + "\\n")
+with Path(sys.argv[0]).with_name("calls").open("a") as calls:
+    calls.write("x\\n")
+status = json.loads(lines[0])                          # the Application's status, as Argo CD reports it
+path = next(a for a in sys.argv if a.startswith("jsonpath=")).split("=", 1)[1]
+def field(match):
+    value = status
+    for key in match.group(1).split(".")[2:]:          # .status.<...>
+        value = value.get(key, {}) if isinstance(value, dict) else {}
+    return value if isinstance(value, str) else ""
+print(re.sub(r"\\{(\\.status[^}]*)\\}", field, path), end="")
+"""
+
+    def test_the_sync_wait_ends_only_when_this_release_is_synced(self):
+        # On a cluster that already ran a release, the Application still reads Synced/Succeeded for the previous
+        # one until Argo CD compares the new revision: the wait ended at once and the smoke test then called the
+        # old model as if the new release served.
+        import json
+        text = (ROOT / "scripts/deploy-model.sh").read_text()
+        loop = text[text.index("for i in $(seq 1 60); do"):text.index('echo "Argo CD synced release')]
+
+        def status(release, sync, phase):
+            return json.dumps({"sync": {"status": sync, "revision": "sha256:" + release[-1] * 64,
+                                        "comparedTo": {"source": {"targetRevision": release}}},
+                               "operationState": {"phase": phase}})
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "states").write_text("\n".join([status("release-old", "Synced", "Succeeded"),
+                                                    status("release-new", "OutOfSync", "Running"),
+                                                    status("release-new", "Synced", "Succeeded")]) + "\n")
+            Path(d, "kubectl").write_text(f"#!{sys.executable}\n" + self.FAKE_KUBECTL)
+            Path(d, "kubectl").chmod(0o755)
+            stub(d, "sleep", "exit 0")
+            env = {**os.environ, "PATH": f"{d}:{os.environ['PATH']}"}
+            run = subprocess.run(["bash", "-c", f"set -euo pipefail\ntag=release-new\n{loop}echo waited\n"], env=env,
+                                 capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            self.assertEqual(len(Path(d, "calls").read_text().split()), 3, "the wait stopped on another release")
+            # the old release's failed sync is not this one's; this one's is
+            Path(d, "states").write_text("\n".join([status("release-old", "OutOfSync", "Failed"),
+                                                    status("release-new", "OutOfSync", "Failed"), "{}"]) + "\n")
+            run = subprocess.run(["bash", "-c", f"set -euo pipefail\ntag=release-new\n{loop}echo waited\n"], env=env,
+                                 capture_output=True, text=True)
+            self.assertEqual(run.returncode, 1, run.stdout)
+            self.assertIn("Argo CD could not sync the release", run.stderr)
+            self.assertEqual(len(Path(d, "calls").read_text().split()), 6)

@@ -72,6 +72,16 @@ class InputLimitTests(unittest.TestCase):
                 self.assertEqual(self.post(body).status_code, 422)
         self.assertEqual(self.post({"instances": [ok] * MAX_INSTANCES}).status_code, 200)
 
+    def test_a_lone_surrogate_is_refused_as_invalid_not_a_server_error(self):
+        # "\\ud800" is valid JSON but not encodable text; echoing it back in the 422 used to crash the response
+        for path, body in (("predict", b'{"instances": [{"text": "\\ud800"}]}'),
+                           ("feedback", b'{"request_id": "r-1", "teams": ["\\ud800"]}')):
+            with self.subTest(path=path):
+                r = self.client.post(f"/v1/models/ticket-router:{path}", content=body,
+                                     headers={"content-type": "application/json"})
+                self.assertEqual(r.status_code, 422)
+                self.assertIn("detail", r.json())
+
     def test_oversized_bodies_are_refused_before_parsing(self):
         from secure_mlops.serve.app import MAX_BODY_BYTES
         big = b'{"instances": [' + b'{"text": "x"},' * (MAX_BODY_BYTES // 14) + b'{"text": "x"}]}'
@@ -182,6 +192,25 @@ class MetricsTests(unittest.TestCase):
         self.assertIn(f'smlops_model_info{{digest="{served.digest}",name="ticket-router",version="4"}} 1.0', text)
         self.assertIn("smlops_live_window_tickets 1.0", text)
         self.assertNotIn("smlops_live_psi_predicted_team", text)       # one ticket is not a distribution
+
+    def test_a_prediction_that_crashes_is_counted_as_a_500(self):
+        # The error-rate alert divides 5xx by all predictions; a crash that escaped the counter kept it silent.
+        import dataclasses
+
+        class Broken:
+            classes_ = ["billing"]
+
+            def predict(self, frame):
+                raise RuntimeError("model failed")
+        with tempfile.TemporaryDirectory() as d:
+            _, public = make_bundle(Path(d, "b"), Path(d, "keys"))
+            served = dataclasses.replace(load_verified(Path(d, "b"), public), model=Broken())
+            client = TestClient(create_app(served, KEYS), headers=AUTH, raise_server_exceptions=False)
+            r = client.post("/v1/models/ticket-router:predict", json={"instances": [{"text": "parcel never arrived"}]})
+            text = client.get("/metrics").text
+        self.assertEqual(r.status_code, 500)
+        self.assertIn('smlops_predict_requests_total{status="500"} 1.0', text)
+        self.assertIn("smlops_predict_latency_seconds_count 1.0", text)
 
     def test_predictions_refused_for_their_size_are_counted_and_feedback_is_not(self):
         from secure_mlops.serve.app import MAX_BODY_BYTES
@@ -335,6 +364,18 @@ class FeedbackTests(unittest.TestCase):
         self.assertIn('smlops_feedback_requests_total{outcome="counted"} 1.0', text)
         self.assertIn('smlops_feedback_requests_total{outcome="repeated"} 1.0', text)
         self.assertIn('smlops_feedback_requests_total{outcome="other-client"} 0.0', text)   # exported from the start
+
+    def test_feedback_refused_before_the_route_is_counted_with_its_reason(self):
+        # docs/monitoring.md: the outcome says "feedback counted, or refused and why"; refusals for a missing key,
+        # an oversized body or an invalid one never reached the counter, so key guessing on :feedback went unseen
+        from secure_mlops.serve.app import MAX_BODY_BYTES
+        self.send({"request_id": "fb-1", "teams": ["shipping", "billing"]}, {"Authorization": "Bearer smk_guess"})
+        self.client.post("/v1/models/ticket-router:feedback", content=b"x" * (MAX_BODY_BYTES + 1))
+        self.send({"request_id": "fb-1", "teams": []})
+        text = self.client.get("/metrics").text
+        for outcome in ("no-key", "too-large", "invalid"):
+            self.assertIn(f'smlops_feedback_requests_total{{outcome="{outcome}"}} 1.0', text)
+        self.assertNotIn('smlops_predict_requests_total{status="401"}', text)    # predictions are counted apart
 
     def test_feedback_spends_the_clients_ticket_budget(self):
         from secure_mlops.serve.ratelimit import TicketLimiter

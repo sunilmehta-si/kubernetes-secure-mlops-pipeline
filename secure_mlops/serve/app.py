@@ -20,6 +20,8 @@ from collections import Counter
 
 import pandas as pd
 from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, PlainTextResponse
 from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, Counter as Metric, Gauge, Histogram, generate_latest
 from prometheus_client.core import GaugeMetricFamily
@@ -55,6 +57,14 @@ class FeedbackRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     request_id: str = Field(pattern=REQUEST_ID.pattern)
     teams: list[str] = Field(min_length=1, max_length=MAX_INSTANCES)
+
+
+class _AsciiJSON(JSONResponse):
+    """JSON escaped to ASCII. A caller's JSON may hold a lone surrogate ("\\ud800"), which a refusal echoing it back
+    could not encode as UTF-8: the refusal itself failed with a 500."""
+
+    def render(self, content) -> bytes:
+        return json.dumps(content, separators=(",", ":")).encode()
 
 
 def _bearer(request: Request) -> str | None:
@@ -132,7 +142,7 @@ def create_app(served: ServedModel, api_keys: dict[str, str], limiter: TicketLim
     feedback_requests = Metric("smlops_feedback_requests", "Feedback requests by outcome", ["outcome"],
                                registry=metrics)
     for outcome in ("counted", "unknown-team", "other-client", "unknown-request", "repeated", "wrong-count",
-                    "rate-limited"):
+                    "rate-limited", "no-key", "too-large", "invalid"):
         feedback_requests.labels(outcome)            # exported as 0 from the start, so "no feedback" can alert
 
     @app.middleware("http")
@@ -141,10 +151,13 @@ def create_app(served: ServedModel, api_keys: dict[str, str], limiter: TicketLim
         A caller without a key is refused before its body is parsed or validated, so it learns nothing about the
         request format: not even whether its JSON was well formed."""
         predicting = request.url.path.endswith(":predict")
+        feeding = request.method == "POST" and request.url.path.endswith(":feedback")
 
         def refuse(status: int, detail: str, headers: dict | None = None) -> JSONResponse:
             if predicting:                       # every refused prediction is counted, whichever check refused it
                 requests.labels(str(status)).inc()
+            if feeding:                          # and every refused feedback, with why: key guessing shows here too
+                feedback_requests.labels({401: "no-key", 413: "too-large"}[status]).inc()
             return JSONResponse({"detail": detail}, status_code=status, headers=headers)
 
         declared = request.headers.get("content-length")
@@ -165,11 +178,27 @@ def create_app(served: ServedModel, api_keys: dict[str, str], limiter: TicketLim
                 chunks.append(chunk)
             request._body = b"".join(chunks)   # what request.body() caches; the route reads it from there
         started = time.perf_counter()
-        response = await call_next(request)
-        if request.url.path.endswith(":predict"):
+        try:
+            response = await call_next(request)
+        except Exception:
+            if predicting:                   # answered 500 by the server; the error-rate alert must see it
+                requests.labels("500").inc()
+                latency.observe(time.perf_counter() - started)
+            raise
+        if predicting:
             requests.labels(str(response.status_code)).inc()
             latency.observe(time.perf_counter() - started)
         return response
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid(request: Request, exc: RequestValidationError) -> JSONResponse:
+        if request.method == "POST" and request.url.path.endswith(":feedback"):
+            feedback_requests.labels("invalid").inc()
+        return _AsciiJSON({"detail": jsonable_encoder(exc.errors())}, status_code=422)
+
+    @app.exception_handler(HTTPException)
+    async def refused(request: Request, exc: HTTPException) -> JSONResponse:
+        return _AsciiJSON({"detail": exc.detail}, status_code=exc.status_code, headers=exc.headers)
 
     def identity() -> dict:
         return {"name": served.name, "version": served.version, "digest": served.digest}

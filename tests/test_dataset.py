@@ -23,6 +23,14 @@ class SplitTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             split(FRAME, validation=0.6, test=0.5)
 
+    def test_same_tickets_in_another_order_split_the_same_way(self):
+        # an export or a combine step may hand over the same tickets in another order; a ticket must not move from
+        # training into test because of it, or the test set stops being held out between runs
+        shuffled = FRAME.sample(frac=1, random_state=3).reset_index(drop=True)
+        for (name, a), (_, b) in zip(split(FRAME).items(), split(shuffled).items()):
+            self.assertEqual(list(a["ticket_id"]), list(b["ticket_id"]), name)
+            self.assertEqual(fingerprint(a), fingerprint(b), name)
+
     def test_fingerprint_identifies_content_not_order(self):
         shuffled = FRAME.sample(frac=1, random_state=1)[list(reversed(FRAME.columns))]
         self.assertEqual(fingerprint(shuffled), fingerprint(FRAME))
@@ -39,3 +47,12 @@ class SplitTests(unittest.TestCase):
 
     def test_overlap_is_measured(self):
         self.assertTrue(0.0 <= text_overlap(split(FRAME)) < 1.0)
+
+    def test_overlap_counts_text_the_model_cannot_tell_apart(self):
+        # the vectorizer lowercases and splits on whitespace, so these are the same ticket to the model
+        from secure_mlops.dataset import Splits
+        row = {"ticket_id": "T1", "channel": "chat", "tier": "pro", "label": "technical"}
+        train = pd.DataFrame([{**row, "text": "My router keeps dropping wifi"}])
+        test = pd.DataFrame([{**row, "ticket_id": "T2", "text": " my router  KEEPS dropping wifi\n"},
+                             {**row, "ticket_id": "T3", "text": "my camera keeps dropping wifi"}])
+        self.assertEqual(text_overlap(Splits(train, train.iloc[:0], test)), 0.5)

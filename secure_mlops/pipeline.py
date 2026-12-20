@@ -16,7 +16,8 @@ from pathlib import Path
 import yaml
 from kfp import dsl
 
-IMAGE = os.environ.get("SMLOPS_IMAGE", "ghcr.io/sunilmehta-si/kubernetes-secure-mlops-pipeline:dev")
+# An empty SMLOPS_IMAGE (a CI output that came back empty) is unset: KFP would compile steps with no image at all.
+IMAGE = os.environ.get("SMLOPS_IMAGE", "").strip() or "ghcr.io/sunilmehta-si/kubernetes-secure-mlops-pipeline:dev"
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -103,7 +104,10 @@ def training_pipeline(n: int = 3000, seed: int = 7, drift: float = 0.0, train_co
                       tracking_uri: str = "http://mlflow.mlflow.svc.cluster.local:5000"):
     data = prepare_data(n=n, seed=seed, drift=drift)
     model = train_model(data=data.outputs["data"], train_config=train_config, model_name=model_name)
+    # The gate reads the champion from the registry and publish writes to it: neither may be answered from KFP's
+    # cache, or a rerun with the same parameters would reuse an old verdict and register nothing.
     gate = evaluate_and_gate(data=data.outputs["data"], model=model.outputs["model"], gate_policy=gate_policy,
-                             model_name=model_name, tracking_uri=tracking_uri)
+                             model_name=model_name, tracking_uri=tracking_uri).set_caching_options(False)
     publish_model(data=data.outputs["data"], model=model.outputs["model"], decision=gate.outputs["decision"],
-                  train_config=train_config, model_name=model_name, tracking_uri=tracking_uri)
+                  train_config=train_config, model_name=model_name,
+                  tracking_uri=tracking_uri).set_caching_options(False)

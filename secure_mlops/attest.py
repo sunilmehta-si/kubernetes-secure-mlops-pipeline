@@ -21,6 +21,7 @@ REPOSITORY = "https://github.com/sunilmehta-si/kubernetes-secure-mlops-pipeline"
 BUILD_TYPE = f"{REPOSITORY}/publish-model@v1"
 PREDICATE_TYPE = "https://slsa.dev/provenance/v1"
 COMMIT = re.compile(r"^[0-9a-f]{40}$")
+SHA256 = re.compile(r"[0-9a-fA-F]{64}")
 
 
 class ProvenanceError(ValueError):
@@ -32,11 +33,19 @@ def _sha256(path: Path) -> str:
 
 
 def _bom_sha256(component: dict) -> str:
-    """The SHA-256 a CycloneDX component lists, whatever order its hashes come in."""
+    """The SHA-256 a CycloneDX component lists, whatever order its hashes come in, as lowercase hex: in-toto digests
+    are compared as strings, and anything that is not 64 hex digits is no fingerprint at all."""
     for h in component.get("hashes") or []:
-        if h.get("alg") == "SHA-256" and h.get("content"):
-            return h["content"]
+        if isinstance(h, dict) and h.get("alg") == "SHA-256" and isinstance(h.get("content"), str) and SHA256.fullmatch(h["content"]):
+            return h["content"].lower()
     raise ProvenanceError(f"ML-BOM dataset {component.get('name')} has no SHA-256 fingerprint")
+
+
+def _json(path: Path) -> object:
+    try:
+        return json.loads(path.read_text())
+    except ValueError as exc:
+        raise ProvenanceError(f"{path} is not valid JSON ({exc})") from None
 
 
 def _builder(env: dict) -> tuple[str, str | None]:
@@ -61,14 +70,21 @@ def predicate(kind: str, commit: str, bundle: str | Path | None = None, env: dic
         if bundle is None:
             raise ProvenanceError("the model image's provenance needs its bundle")
         bundle = Path(bundle)
-        release = json.loads((bundle / "release.json").read_text())
-        bom = json.loads((bundle / "mlbom.cdx.json").read_text())
-        datasets = [{"uri": f"smlops:dataset/{c['name']}", "digest": {"sha256": _bom_sha256(c)}}
-                    for c in bom.get("components", []) if c.get("type") == "data"]
+        release, bom = _json(bundle / "release.json"), _json(bundle / "mlbom.cdx.json")
+        if not isinstance(release, dict) or any(release.get(k) in (None, "") or isinstance(release[k], (dict, list))
+                                                for k in ("name", "version", "run_id")):
+            raise ProvenanceError(f"{bundle}/release.json is not what smlops package writes: it needs a name, "
+                                  "version and run_id")
+        components = bom.get("components", []) if isinstance(bom, dict) else None
+        if not isinstance(components, list) or not all(isinstance(c, dict) for c in components):
+            raise ProvenanceError(f"{bundle}/mlbom.cdx.json is not a CycloneDX BOM: components must be a list of "
+                                  "objects")
+        datasets = [{"uri": f"smlops:dataset/{c.get('name')}", "digest": {"sha256": _bom_sha256(c)}}
+                    for c in components if c.get("type") == "data"]
         if not datasets:
             raise ProvenanceError(f"{bundle}/mlbom.cdx.json names no datasets; a model's provenance must")
         external = {"kind": "model", "model": release["name"], "version": str(release["version"])}
-        internal = {"trainingRun": release.get("run_id", ""),
+        internal = {"trainingRun": str(release["run_id"]),
                     "modelSignatureSha256": _sha256(bundle / "model.sig.json")}
         resolved = [source, *datasets]
     elif kind == "server":

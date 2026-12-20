@@ -4,9 +4,10 @@ from pathlib import Path
 
 import yaml
 
+from secure_mlops import gitops
 from secure_mlops.gitops import ORDER, ReleaseError, ci_argocd, promote, released_images, render, stale_releases
 
-MODEL = "kind-registry:5000/smlops/ticket-router-model@sha256:" + "a" * 64
+MODEL = "kind-registry:5000/ticket-router@sha256:" + "a" * 64
 SERVER = "kind-registry:5000/smlops/server@sha256:" + "b" * 64
 
 
@@ -44,7 +45,7 @@ class RenderTests(unittest.TestCase):
     def test_tags_and_foreign_registries_are_refused(self):
         with tempfile.TemporaryDirectory() as d:
             for model, server, message in [
-                ("kind-registry:5000/smlops/ticket-router-model:v4", SERVER, "pinned by digest"),
+                ("kind-registry:5000/ticket-router:v4", SERVER, "pinned by digest"),
                 (MODEL, "docker.io/someone/server@sha256:" + "b" * 64, "cluster registry"),
                 (MODEL, SERVER + "\nimage: evil", "pinned by digest"),
                 (MODEL + "\n", SERVER, "pinned by digest"),                    # $ alone would allow this
@@ -101,6 +102,21 @@ class PromotionTests(unittest.TestCase):
             isvc.write_text(isvc.read_text().replace("maxReplicas: 1", "maxReplicas: 9"))
             self.assertEqual(stale_releases(rendered), {"dev": ["inferenceservice.yaml"]})
 
+    def test_a_release_directory_without_its_kustomization_is_stale_not_skipped(self):
+        # stale_releases looked only at */kustomization.yaml, but the ApplicationSet makes an Application for every
+        # */target.yaml: with the kustomization deleted, Argo CD applies the directory's YAML as it is, hand edits
+        # included, and the check that every committed release is exactly the chart's render saw nothing
+        with tempfile.TemporaryDirectory() as d:
+            rendered = Path(d)
+            render(MODEL, SERVER, rendered / "dev", "dev")
+            (rendered / "dev/kustomization.yaml").unlink()
+            isvc = rendered / "dev/inferenceservice.yaml"
+            isvc.write_text(isvc.read_text().replace("maxReplicas: 1", "maxReplicas: 9"))
+            self.assertEqual(stale_releases(rendered), {"dev": ["kustomization.yaml"]})
+            (rendered / "prod").mkdir()
+            (rendered / "prod/target.yaml").write_text((rendered / "dev/target.yaml").read_text())
+            self.assertEqual(stale_releases(rendered), {"dev": ["kustomization.yaml"], "prod": ["kustomization.yaml"]})
+
     def test_re_rendering_removes_a_kind_the_release_no_longer_has(self):
         # prod at one replica renders no disruption budget. The budget file from the two-replica release must go:
         # left behind, the kustomization no longer lists it (so it reads as released but is not applied) and
@@ -137,6 +153,60 @@ class PromotionTests(unittest.TestCase):
                     released_images("dev", rendered)
                 with self.subTest(text=text), self.assertRaisesRegex(ReleaseError, "does not say which images"):
                     promote("dev", "staging", rendered)
+
+    def test_a_new_release_starts_in_dev_and_later_environments_take_only_what_ran_before(self):
+        # render-release --env prod with fresh images wrote a prod release nothing had run in staging, the order
+        # promote enforces and docs/environments.md promises
+        from secure_mlops.gitops import new_release
+        other = MODEL.replace("a" * 64, "c" * 64)
+        with tempfile.TemporaryDirectory() as d:
+            rendered = Path(d)
+            for env, message in (("prod", "staging has no release yet"), ("staging", "dev has no release yet")):
+                with self.subTest(env=env), self.assertRaisesRegex(ReleaseError, message):
+                    new_release(MODEL, SERVER, rendered / env, env, rendered)
+            new_release(MODEL, SERVER, rendered / "dev", "dev", rendered)
+            promote("dev", "staging", rendered)
+            with self.assertRaisesRegex(ReleaseError, "prod runs only images that ran in staging"):
+                new_release(other, SERVER, rendered / "prod", "prod", rendered)
+            self.assertFalse((rendered / "prod").exists())
+            new_release(MODEL, SERVER, rendered / "prod", "prod", rendered)           # staging's images: allowed
+            new_release(other, SERVER, rendered / "dev", "dev", rendered)             # dev moves on
+            promote("dev", "staging", rendered)
+            new_release(MODEL, SERVER, rendered / "prod", "prod", rendered)           # prod re-rendered as it runs
+            self.assertEqual(released_images("prod", rendered), (MODEL, SERVER))
+
+    def test_a_release_is_not_written_into_another_environments_directory(self):
+        # render-release --env dev -o deploy/gitops/rendered/prod took new images (allowed for dev) and wrote them
+        # where prod's release lives, around the order the command now enforces
+        from secure_mlops.gitops import new_release
+        with tempfile.TemporaryDirectory() as d:
+            rendered = Path(d)
+            with self.assertRaisesRegex(ReleaseError, "is prod's release directory, not dev's"):
+                new_release(MODEL, SERVER, rendered / "prod", "dev", rendered)
+            with self.assertRaisesRegex(ReleaseError, "is prod's release directory, not dev's"):
+                new_release(MODEL, SERVER, rendered / "staging" / ".." / "prod", "dev", rendered)
+            self.assertFalse((rendered / "prod").exists())
+            with self.assertRaisesRegex(ReleaseError, "is elsewhere's release directory, not dev's"):
+                new_release(MODEL, SERVER, rendered / "elsewhere", "dev", rendered)      # would be an Application too
+            new_release(MODEL, SERVER, rendered / "dev", "dev", rendered)
+            with tempfile.TemporaryDirectory() as scratch:
+                new_release(MODEL, SERVER, scratch, "dev", rendered)                     # a scratch copy is fine
+
+    def test_promotion_takes_the_images_the_release_runs_not_only_what_its_annotations_say(self):
+        # promote read the images from the kustomization's annotations alone: a hand edit there sent staging an
+        # image dev's manifests never ran
+        from secure_mlops.gitops import new_release
+        other = MODEL.replace("a" * 64, "c" * 64)
+        with tempfile.TemporaryDirectory() as d:
+            rendered = Path(d)
+            render(MODEL, SERVER, rendered / "dev", "dev")
+            kustomization = rendered / "dev/kustomization.yaml"
+            kustomization.write_text(kustomization.read_text().replace(MODEL, other))
+            with self.assertRaisesRegex(ReleaseError, r"dev's release is not what the chart renders .*inferenceservice.yaml differs"):
+                promote("dev", "staging", rendered)
+            with self.assertRaisesRegex(ReleaseError, "dev's release is not what the chart renders"):
+                new_release(other, SERVER, rendered / "staging", "staging", rendered)
+            self.assertFalse((rendered / "staging").exists())
 
     def test_the_order_covers_every_environment(self):
         envs = sorted(p.name for p in (Path(__file__).resolve().parents[1] / "deploy/gitops/envs").iterdir())
@@ -255,6 +325,20 @@ class ReleasePathDocsTests(unittest.TestCase):
                         self.fail(f"{doc.name} names {path}, which is not under argocd/, envs/ or rendered/")
                     if len(parts) > 3 and parts[2] == "rendered":
                         self.assertIn(parts[3], envs | {"README.md"})
+
+class ModelRepositoryTests(unittest.TestCase):
+    def test_a_model_image_outside_the_repository_admission_checks_is_refused(self):
+        # Kyverno requires the ML-BOM attestation only for kind-registry:5000/ticket-router*; a release naming a model
+        # image at another path in the same registry was admitted on its signature alone
+        for repository in ("smlops/ticket-router-model", "models/ticket-router", "ticket-router-shadow"):
+            model = f"kind-registry:5000/{repository}@sha256:" + "a" * 64
+            with self.subTest(repository=repository), tempfile.TemporaryDirectory() as d, \
+                    self.assertRaisesRegex(gitops.ReleaseError, "ticket-router repository, where admission checks"):
+                gitops.render(model, SERVER, d, "dev")
+
+    def test_the_policy_checks_the_ml_bom_of_that_repository(self):
+        policy = (gitops.ROOT / "deploy" / "policy" / "verify-signatures.yaml").read_text()
+        self.assertIn(f'imageReferences: ["{gitops.cluster_registry()}/{gitops.MODEL_REPOSITORY}*"]', policy)
 
 
 if __name__ == "__main__":

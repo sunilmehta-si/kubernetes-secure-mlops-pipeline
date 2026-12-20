@@ -169,14 +169,52 @@ class VersionsTests(unittest.TestCase):
         self.assertEqual(data["CERT_MANAGER_VERSION"], {
             "component": "CERT_MANAGER_VERSION", "repository": "cert-manager/cert-manager", "pinned": "v1.20.4",
             "latest": "v1.21.3", "status": "minor", "published": "2026-10-23", "adoptable_on": "2026-11-06",
-            "too_new": True, "adopt_now": False, "ready": None, "ready_published": None})
+            "too_new": True, "adopt_now": False, "pinned_early": False, "ready": None, "ready_published": None})
         self.assertTrue(data["KYVERNO_VERSION"]["adopt_now"])
         self.assertFalse(data["HELM_VERSION"]["adopt_now"])                             # current: nothing to adopt
+
+    def test_a_pin_bumped_to_a_release_younger_than_two_weeks_is_flagged_not_current(self):
+        # a pin equal to the latest release read "current" whatever its age, so a bump to a release published the day
+        # before passed the check that is there to hold such releases back
+        upstream = {"helm/helm": versions.Release("v4.3.1", date(2026, 10, 20)),
+                    "astral-sh/uv": versions.Release("0.13.6", date(2026, 9, 1))}
+        pins = {"HELM_VERSION": "v4.3.1", "UV_VERSION": "0.13.6"}
+        rows = {r.component: r for r in versions.report(pins, fetch=upstream.get, today=date(2026, 10, 27))}
+        self.assertTrue(rows["HELM_VERSION"].pinned_early)
+        self.assertFalse(rows["UV_VERSION"].pinned_early)
+        self.assertFalse(rows["HELM_VERSION"].behind)
+        text = versions.markdown(list(rows.values()))
+        self.assertIn("1 pinned before it was 14 days old", text)
+        self.assertIn("| v4.3.1 | v4.3.1 | **pinned early**: published 2026-10-20, adoptable from 2026-11-03 |", text)
+        self.assertTrue({d["component"]: d for d in versions.as_json(list(rows.values()))}["HELM_VERSION"]["pinned_early"])
+        later = versions.report(pins, fetch=upstream.get, today=date(2026, 11, 3))
+        self.assertFalse(any(r.pinned_early for r in later))
+        self.assertIn("all 2 current", versions.markdown(later))
 
     def test_a_release_without_a_date_is_never_held_back(self):
         rows = versions.report({"HELM_VERSION": "v4.3.0"}, fetch=lambda repo: "v4.3.1", today=date(2026, 10, 27))
         self.assertTrue(rows[0].behind)
         self.assertFalse(rows[0].too_new)
+
+
+class PinFileTests(unittest.TestCase):
+    def test_pins_read_as_the_scripts_that_source_the_file_read_them(self):
+        # the scripts `. deploy/versions.env`; quotes, a trailing comment and a repeated pin read differently in
+        # Python, and helm and gitops each had their own reader that kept the first value of a repeated pin
+        import tempfile
+        from unittest import mock
+
+        from secure_mlops import gitops, helm
+        text = ("# a comment\nHELM_VERSION=v4.3.0\nHELM_VERSION=\"v4.3.1\"\nREGISTRY='kind-registry:5000'   # zot on kind\n"
+                "KIND_VERSION=v0.33.0 # checked 2026-12-19\nODD=a#b\n")
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d, "versions.env")
+            path.write_text(text)
+            self.assertEqual(versions.load_pins(path), {"HELM_VERSION": "v4.3.1", "REGISTRY": "kind-registry:5000",
+                                                        "KIND_VERSION": "v0.33.0", "ODD": "a#b"})
+            with mock.patch.object(versions, "VERSIONS", path):
+                self.assertEqual(helm.pinned_version(), "v4.3.1")
+                self.assertEqual(gitops.cluster_registry(), "kind-registry:5000")
 
 
 class EarlierReleaseTests(unittest.TestCase):

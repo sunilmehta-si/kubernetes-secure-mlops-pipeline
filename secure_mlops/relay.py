@@ -48,7 +48,7 @@ def github_dispatcher(repo: str, token_file: str | Path, api: str = "https://api
                       timeout: float = 10) -> Dispatch:
     """POST /repos/{repo}/dispatches. The token (fine-grained, Contents: write on this one repository) is read from
     a file at each call, so a rotated Secret takes effect without a restart, and never appears in arguments."""
-    if not REPO.match(repo):
+    if not REPO.fullmatch(repo) or any(part in (".", "..") for part in repo.split("/")):
         raise ValueError(f"repository must be owner/name, got {repo!r}")
     url = f"{api.rstrip('/')}/repos/{repo}/dispatches"
 
@@ -84,8 +84,11 @@ def log_dispatcher(event_type: str, client_payload: dict) -> None:
 
 def forwarded(payload: dict) -> list[dict]:
     """The firing retrain alerts, reduced to what the retrain workflow reads."""
+    alerts = payload.get("alerts", [])
+    if not isinstance(alerts, list):                 # the rule retrain-check applies to the same payload
+        raise ValueError("alerts must be a list")
     keep = []
-    for alert in payload.get("alerts", []):
+    for alert in alerts:
         labels = alert.get("labels", {})
         if alert.get("status") == "firing" and labels.get("action") == "retrain":
             keep.append({"status": "firing",
