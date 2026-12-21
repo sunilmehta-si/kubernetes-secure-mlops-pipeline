@@ -108,6 +108,7 @@ def run(url: str, api_key: str, requests_total: int, concurrency: int, tickets_p
             "seconds": round(elapsed, 2), "requests_per_second": round(requests_total / elapsed, 1),
             "latency_ms": {"p50": pct(50), "p95": pct(95), "p99": pct(99), "max": round(latencies[-1], 1),
                            "mean": round(statistics.fmean(latencies), 1)},
+            "p95_ms_unrounded": percentile(latencies, 95),      # what judge() compares; latency_ms is for reading
             "errors": errors, "error_rate": round(errors / requests_total, 4),
             "status_counts": {str(s): statuses.count(s) for s in sorted(set(statuses))}}
 
@@ -127,8 +128,9 @@ def judge(report: dict, objectives: ServingObjectives) -> dict:
                         + ", ".join(f"{n}x {s}" for s, n in sorted(refused.items())) + "): the run measured how the "
                         "server turns a request away, not how it answers one; check the key, the model name and the "
                         "body")
+    p95 = report.get("p95_ms_unrounded", report["latency_ms"]["p95"])    # judged unrounded, as the error rate is
     checks = [{"name": "p95 latency (ms)", "value": report["latency_ms"]["p95"], "limit": objectives.p95_ms,
-               "passed": report["latency_ms"]["p95"] <= objectives.p95_ms},
+               "passed": p95 <= objectives.p95_ms},
               {"name": "error rate", "value": report["error_rate"], "limit": objectives.max_error_rate,
                # judged on the count: the reported rate is rounded, and 101 errors in 10,050 requests show as 0.01
                "passed": report.get("errors", report["error_rate"] * report["requests"]) / report["requests"]

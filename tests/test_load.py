@@ -173,6 +173,16 @@ class ObjectivesTests(unittest.TestCase):
         self.assertFalse(verdict["passed"])
         self.assertEqual(verdict["checks"][1]["value"], 0.01)          # still shown rounded
 
+    def test_a_p95_just_over_the_objective_is_not_rounded_into_a_pass(self):
+        # p95 was judged on the value rounded to 0.1 ms, so 250.04 ms showed as 250.0 and passed a 250 ms objective
+        from unittest import mock
+        with mock.patch("secure_mlops.load._one", return_value=(0.25004, 200)):
+            report = run("http://127.0.0.1:9/never-reached", "k", requests_total=200, concurrency=4)
+        self.assertEqual(report["latency_ms"]["p95"], 250.0)                 # still shown rounded
+        verdict = judge(report, ServingObjectives())
+        self.assertFalse(verdict["checks"][0]["passed"])
+        self.assertFalse(verdict["passed"])
+
 
 class ObjectivesRepeatTests(unittest.TestCase):
     def test_an_objective_set_twice_is_refused(self):
