@@ -780,3 +780,22 @@ class ListenPortCliTests(unittest.TestCase):
                     run.assert_called_once()
         self.assertIn("--port must be between 1 and 65535", err.getvalue())
         self.assertNotIn("on 0.0.0.0:70000", err.getvalue())
+
+
+class OutputUnderAFileCliTests(unittest.TestCase):
+    def test_an_output_directory_that_cannot_be_made_is_an_error_not_a_traceback(self):
+        # data generate, keys generate, api-keys add and pipeline compile made their output directory outside any
+        # handler, so a path under an existing file ended in a FileExistsError or NotADirectoryError traceback
+        import tempfile
+        from contextlib import redirect_stderr
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as d, redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()) as err:
+            blocker = Path(d, "file")
+            blocker.write_text("")
+            for argv in (["data", "generate", "--n", "300", "-o", f"{blocker}/data"],
+                         ["keys", "generate", "-o", f"{blocker}/keys"],
+                         ["api-keys", "add", "--client", "support", "--file", f"{blocker}/keys/api-keys.txt"],
+                         ["pipeline", "compile", "-o", f"{blocker}/pipelines/p.yaml"]):
+                with self.subTest(command=argv[:2]):
+                    self.assertEqual(main(argv), 2)
+        self.assertEqual(err.getvalue().count(f"smlops: cannot write {blocker}/"), 4, err.getvalue())

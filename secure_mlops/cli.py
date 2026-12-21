@@ -167,6 +167,11 @@ def _parser() -> argparse.ArgumentParser:
     return p
 
 
+def _cannot_write(exc: OSError, path: str) -> int:
+    print(f"smlops: cannot write {exc.filename or path}: {exc.strerror or exc}", file=sys.stderr)
+    return 2
+
+
 def _cmd_data(args: argparse.Namespace) -> int:
     import pandas as pd
 
@@ -198,6 +203,8 @@ def _cmd_data(args: argparse.Namespace) -> int:
         except StepError as exc:
             print(f"smlops: {exc}", file=sys.stderr)
             return 1
+        except OSError as exc:          # the output is under a file, or not writable
+            return _cannot_write(exc, args.output)
         print(f"smlops: wrote {spec.n} tickets to {args.output} (test fingerprint {manifest['fingerprints']['test'][:19]}...)",
               file=sys.stderr)
         return 0
@@ -288,8 +295,11 @@ def _cmd_pipeline(args: argparse.Namespace) -> int:
     from .pipeline import training_pipeline
     if args.pipeline_command == "run-local":
         return _run_local(args)
-    Path(args.output).parent.mkdir(parents=True, exist_ok=True)
-    compiler.Compiler().compile(training_pipeline, args.output)
+    try:
+        Path(args.output).parent.mkdir(parents=True, exist_ok=True)
+        compiler.Compiler().compile(training_pipeline, args.output)
+    except OSError as exc:
+        return _cannot_write(exc, args.output)
     print(f"smlops: wrote {args.output}", file=sys.stderr)
     return 0
 
@@ -491,7 +501,10 @@ def _cmd_package(args: argparse.Namespace) -> int:
 
 def _cmd_api_keys(args: argparse.Namespace) -> int:
     from .serve.auth import KeyFileError, add_client
-    Path(args.file).parent.mkdir(parents=True, exist_ok=True)
+    try:
+        Path(args.file).parent.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        return _cannot_write(exc, args.file)
     try:
         key = add_client(args.file, args.client)
     except (KeyFileError, OSError) as exc:
@@ -510,6 +523,8 @@ def _cmd_keys(args: argparse.Namespace) -> int:
     except SignatureError as exc:
         print(f"smlops: {exc}", file=sys.stderr)
         return 1
+    except OSError as exc:
+        return _cannot_write(exc, args.output)
     print(f"smlops: wrote {private} (keep it private) and {public} (share it with verifiers)", file=sys.stderr)
     return 0
 
