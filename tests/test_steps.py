@@ -178,3 +178,23 @@ class StepsTests(unittest.TestCase):
         with self.assertRaisesRegex(StepError, f"champion router v{version} cannot be loaded safely: .*cloudpickle"):
             self.run_once()
         self.assertEqual(registry.by_alias("router", registry.CHALLENGER), None)     # nothing was registered
+
+    def test_nothing_is_promoted_until_the_records_of_the_release_are_written(self):
+        # publish moved the champion alias before it checked the risk entry and built the ML-BOM: a lapsed entry or a
+        # failed ML-BOM stopped the run with a champion that had no ML-BOM, which admission requires
+        from secure_mlops.mlbom import MlBomError
+        from secure_mlops.steps import fit, judge, publish, validate_splits
+        data = self.root / "data"
+        fingerprints = validate_splits(data)
+        model = fit(data, TrainConfig(), "router")
+        evaluation, decision = judge(model, data, GatePolicy(), "router")
+        self.assertTrue(decision["passed"])
+        with mock.patch("secure_mlops.steps._ml_bom", side_effect=MlBomError("ML-BOM failed validation")), \
+                self.assertRaises(MlBomError):
+            publish(model, TrainConfig(), data, fingerprints, evaluation, decision, "router", self.root / "out")
+        self.assertIsNone(registry.by_alias("router", registry.CHAMPION))
+        (self.root / "register/router.yaml").unlink()                  # the entry lapses between training and publish
+        with self.assertRaisesRegex(StepError, "no risk register entry"):
+            publish(model, TrainConfig(), data, fingerprints, evaluation, decision, "router", self.root / "out")
+        self.assertIsNone(registry.by_alias("router", registry.CHAMPION))
+        self.assertEqual(registry.by_alias("router", registry.CHALLENGER).version, "1")    # nothing new registered

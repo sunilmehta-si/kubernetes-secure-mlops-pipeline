@@ -130,7 +130,12 @@ def signing_key(explicit: str | Path | None = None) -> Path | None:
 def publish(model, config: TrainConfig, data_dir: str | Path, fingerprints: dict, evaluation: dict, decision: dict,
             model_name: str, output_dir: str | Path, private_key: str | Path | None = None) -> Outcome:
     """Track the run, sign the stored model when a key is configured, register it, promote it if the gate passed,
-    and write the reports. An unsigned version is tagged as such, never left ambiguous."""
+    and write the reports. An unsigned version is tagged as such, never left ambiguous. The champion alias moves
+    last, once the version's ML-BOM is recorded, so a run that stops on the way leaves no champion without one."""
+    try:
+        risk = require_current(model_name)          # checked again: the entry can lapse between training and here
+    except RiskError as exc:
+        raise StepError(str(exc)) from exc
     train_frame, test_frame = read(data_dir, "train"), read(data_dir, "test")
     logged = log_run(model, config, train_frame, test_frame, fingerprints, evaluation, decision, experiment=model_name)
     key = signing_key(private_key)
@@ -139,16 +144,15 @@ def publish(model, config: TrainConfig, data_dir: str | Path, fingerprints: dict
                                                                 "data.test": fingerprints["test"],
                                                                 "run_id": logged.run_id,
                                                                 "signature": signature or "unsigned"})
-    promoted = registry.promote(version, decision)
     out = Path(output_dir)
     out.mkdir(parents=True, exist_ok=True)
     provenance = {**git_info(), **environment_info()}
-    risk = require_current(model_name)
     bom = _ml_bom(logged, model_name, version.version, fingerprints, decision, config, provenance, risk, signature)
     (out / "mlbom.cdx.json").write_text(bom)
     mlflow.MlflowClient().log_text(logged.run_id, bom, "mlbom.cdx.json")
     mlflow.MlflowClient().set_model_version_tag(model_name, version.version, "mlbom",
                                                 f"runs:/{logged.run_id}/mlbom.cdx.json")
+    promoted = registry.promote(version, decision)
     (out / "release.json").write_text(json.dumps({"name": model_name, "version": version.version,
                                                    "run_id": logged.run_id, "promoted": promoted}, indent=2) + "\n")
     (out / "evaluation.json").write_text(json.dumps(evaluation, indent=2) + "\n")
