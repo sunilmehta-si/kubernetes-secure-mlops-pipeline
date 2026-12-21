@@ -7,7 +7,9 @@ drift-alert. Everything else is acknowledged and dropped.
 - Alertmanager must present a bearer token from the same kind of key file the model server uses
   (`smlops api-keys add`): only hashes are stored, compared in constant time.
 - Only what the workflow needs is forwarded: alert name, labels and summary, never the whole payload.
-- A cooldown (default one hour) stops a long-firing alert, which Alertmanager repeats, from starting a run each time.
+- A cooldown (default one hour) follows every dispatch, whichever alert asks: a long-firing alert, which
+  Alertmanager repeats, does not start a run each time, and neither does a second retrain alert in the window,
+  since one run retrains on all recent tickets and so answers both.
 - The dispatcher is injected: GitHub in production, a log line on the CI cluster, where no token exists.
 - /metrics counts what happened to every retrain request (dispatched, suppressed, failed), so a relay that cannot
   reach GitHub is itself an alert rather than silence.

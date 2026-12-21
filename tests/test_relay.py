@@ -64,6 +64,20 @@ class RelayTests(unittest.TestCase):
         self.assertTrue(self.client.post("/alerts", json=DRIFT, headers=AUTH).json()["dispatched"])
         self.assertEqual(len(self.sent), 2)
 
+    def test_the_cooldown_covers_every_alert_and_the_docs_say_so(self):
+        # The docs described a cooldown per long-firing alert, but it is one window for the relay: a different retrain
+        # alert inside it starts nothing, since the run already started retrains on every recent ticket.
+        import secure_mlops.relay as relay
+        self.client.post("/alerts", json=DRIFT, headers=AUTH)
+        self.clock.now = 600
+        other = {"alerts": [alert("TicketRouterAccuracyDropped", action="retrain")]}
+        self.assertEqual(self.client.post("/alerts", json=other, headers=AUTH).json()["reason"], "cooldown")
+        self.assertEqual(len(self.sent), 1)
+        monitoring = " ".join((Path(__file__).resolve().parents[1] / "docs/monitoring.md").read_text().split())
+        for text in (monitoring, " ".join(relay.__doc__.split())):
+            with self.subTest(doc=text[:40]):
+                self.assertTrue("whichever alert asks" in text, "the cooldown is not described as one for every alert")
+
     def test_a_missing_or_wrong_token_is_refused_before_anything_is_read(self):
         for headers in ({}, {"Authorization": "Bearer nope"}, {"Authorization": TOKEN}):
             with self.subTest(headers=headers):

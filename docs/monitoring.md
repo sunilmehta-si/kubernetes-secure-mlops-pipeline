@@ -166,8 +166,10 @@ The relay, `smlops alert-relay` ([`relay.py`](../secure_mlops/relay.py)), is the
   model server (`smlops api-keys add`). Its network policy admits Alertmanager and Prometheus only.
 - It forwards only what the workflow reads (alert name, a few labels, a summary capped at 300 characters), never
   the whole payload.
-- A one-hour cooldown stops a long-firing alert, which Alertmanager repeats, from starting a run each time. A
-  failed dispatch answers 502, so Alertmanager retries, and does not start the cooldown.
+- A one-hour cooldown follows every dispatch, whichever alert asks: a long-firing alert, which Alertmanager
+  repeats, does not start a run each time, and neither does a second retrain alert inside the hour. One run
+  retrains on all recent tickets, so it already answers both. A failed dispatch answers 502, so Alertmanager
+  retries, and does not start the cooldown.
 - `/metrics` counts dispatched, suppressed and failed requests; TicketRouterRetrainTriggerFailing fires when one
   fails, and the dashboard shows all three.
 - The GitHub token, a fine-grained token for this repository with Contents: write and nothing more, is read from a
