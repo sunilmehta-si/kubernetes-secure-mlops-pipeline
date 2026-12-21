@@ -634,7 +634,7 @@ def _cmd_versions(args: argparse.Namespace) -> int:
     early = [r for r in rows if r.pinned_early]
     if early:
         print(f"smlops: {len(early)} pin(s) younger than {MIN_RELEASE_AGE_DAYS} days: "
-              + ", ".join(f"{r.component} {r.pinned} (published {r.published}, adoptable from {r.adoptable_on})"
+              + ", ".join(f"{r.component} {r.pinned} (published {r.pinned_on}, adoptable from {r.pinned_adoptable_on})"
                           for r in early), file=sys.stderr)
     if not node_ok:
         print("smlops: KIND_NODE_IMAGE is not an image the pinned kind release lists", file=sys.stderr)

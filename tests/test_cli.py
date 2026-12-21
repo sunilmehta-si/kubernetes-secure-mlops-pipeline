@@ -692,3 +692,24 @@ class VerifyEmptyKeyCliTests(unittest.TestCase):
             load.assert_not_called()
         self.assertNotIn("every file matches", err.getvalue())
         self.assertIn("--public-key is empty", err.getvalue())
+
+
+class VersionsPinnedEarlyThenSupersededCliTests(unittest.TestCase):
+    def test_strict_fails_on_a_young_pin_though_a_newer_release_is_out(self):
+        # a pin bumped to a release two days old passed --strict as soon as a newer, also young, release appeared
+        from contextlib import redirect_stderr
+        from datetime import date, timedelta
+        from unittest import mock
+
+        from secure_mlops import versions
+        pins = versions.load_pins()
+        pin_of = {repo: pins[name] for name, repo in versions.COMPONENTS.items()}
+        fresh = versions.Release("v9.9.9", date.today())
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()) as err, \
+                mock.patch.object(versions, "github_latest", lambda repo: fresh), \
+                mock.patch.object(versions, "github_stable",
+                                  lambda repo: [fresh, versions.Release(pin_of[repo], date.today() - timedelta(days=2))]), \
+                mock.patch.object(versions, "github_release_body", lambda repo, tag: pins["KIND_NODE_IMAGE"]):
+            self.assertEqual(main(["versions", "--strict"]), 1)
+        self.assertIn(f"HELM_VERSION {pins['HELM_VERSION']} (published {date.today() - timedelta(days=2)}, adoptable",
+                      err.getvalue())
