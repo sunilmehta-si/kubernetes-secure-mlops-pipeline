@@ -109,7 +109,11 @@ groups:
           summary: "{{ $value | printf \"%.0f\" }} requests a minute present no valid API key"
           runbook: "A client lost its key or someone is guessing; the audit log names no client for these."
       - alert: TicketRouterRateLimited
-        expr: sum(rate(smlops_predict_requests_total{status=~"413|429"}[5m])) * 60 > 30
+        # feedback spends the same ticket budget and is refused the same way (counted as rate-limited): a client
+        # flooding :feedback must count too. Either side may be missing, so each falls back to 0.
+        expr: >-
+          ((sum(rate(smlops_predict_requests_total{status=~"413|429"}[5m])) or vector(0))
+           + (sum(rate(smlops_feedback_requests_total{outcome="rate-limited"}[5m])) or vector(0))) * 60 > 30
         for: 10m
         labels: {severity: warning, threat: T9}
         annotations:

@@ -83,7 +83,7 @@ thresholds are the ones in `configs/drift.yaml`, and a test keeps them equal, so
 | TicketRouterSlow | 95th percentile latency above the 250 ms serving objective (`configs/serving.yaml`) for 10 minutes | warning |
 | TicketRouterMixedVersions | Two model digests serving together for 30 minutes: a stuck rollout | warning |
 | TicketRouterRejectedKeys | Over 10 predict or feedback requests a minute without a valid key (threat T9) | warning |
-| TicketRouterRateLimited | Over 30 requests a minute over a client's budget (threat T9) | warning |
+| TicketRouterRateLimited | Over 30 predict or feedback requests a minute over a client's budget (threat T9) | warning |
 
 [`deploy/monitoring/tests/alerts-test.yaml`](../deploy/monitoring/tests/alerts-test.yaml) replays metric series
 through the rules with `promtool test rules`: sustained drift fires, a ten-minute burst does not, the worst replica
