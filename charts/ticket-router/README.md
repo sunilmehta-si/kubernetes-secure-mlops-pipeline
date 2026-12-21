@@ -19,7 +19,7 @@ Defaults are the production shape. Environments override only what must differ, 
 
 | Value | Default | Meaning |
 |---|---|---|
-| `namespace` | `serving` | Namespace of every object; the platform creates it, the chart never does |
+| `namespace` | `serving` | Namespace of every object; the platform creates it, the chart never does. Only `serving` is accepted: the admission policies cover that namespace by name |
 | `model.name` | `ticket-router` | InferenceService name, and the label the network policy selects |
 | `model.image` | none, required | Signed modelcar image, `registry/repository@sha256:...` |
 | `server.image` | none, required | Signed `smlops` server image, `registry/repository@sha256:...` |

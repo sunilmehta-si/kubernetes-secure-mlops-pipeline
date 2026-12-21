@@ -9,6 +9,7 @@ held-out tickets, the bar that live accuracy from agents' confirmed teams is hel
 """
 from __future__ import annotations
 
+import math
 from pathlib import Path
 
 import pandas as pd
@@ -29,8 +30,35 @@ def reference_profile(train_frame: pd.DataFrame, model=None, heldout: pd.DataFra
     return profile
 
 
+def _share(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and 0 <= value <= 1
+
+
 def read_profile(model_dir: str | Path) -> dict | None:
+    """The profile in a model directory's MLmodel file; None when it has none. The server builds its live drift and
+    accuracy checks from it, so a profile of the wrong shape is refused here, with the file named, rather than
+    crashing the server as it loads or failing every later scrape of /metrics."""
     meta = Path(model_dir) / "MLmodel"
     if not meta.is_file():
         return None
-    return ((yaml.safe_load(meta.read_text()) or {}).get("metadata") or {}).get(KEY)
+    try:
+        data = yaml.safe_load(meta.read_text()) or {}
+    except yaml.YAMLError as exc:
+        raise ValueError(f"{meta} is not valid YAML: {' '.join(str(exc).split())}") from None
+    if not isinstance(data, dict):
+        raise ValueError(f"{meta} is not a mapping")
+    metadata = data.get("metadata") or {}
+    if not isinstance(metadata, dict):
+        raise ValueError(f"{meta}: metadata must be a mapping")
+    profile = metadata.get(KEY)
+    if profile is None:
+        return None
+    if not isinstance(profile, dict):
+        raise ValueError(f"{meta}: {KEY} must be a mapping")
+    teams = profile.get("teams")
+    if teams is not None and not (isinstance(teams, dict) and all(_share(v) for v in teams.values())):
+        raise ValueError(f"{meta}: {KEY}.teams must map each team to its share of training tickets, 0 to 1")
+    for key in ("new_word_rate", "accuracy"):
+        if profile.get(key) is not None and not _share(profile[key]):
+            raise ValueError(f"{meta}: {KEY}.{key} must be a number from 0 to 1, not {profile[key]!r}")
+    return profile

@@ -77,3 +77,18 @@ class BundleTests(unittest.TestCase):
                 (root / "release.json").write_bytes(content)
                 with self.subTest(content=content), self.assertRaisesRegex(BundleError, "release.json"):
                     load_verified(root, public)
+
+    def test_a_malformed_training_profile_is_a_bundle_error(self):
+        # the profile is read from the signed MLmodel after verification; metadata that was not a mapping raised
+        # AttributeError past smlops serve, and a profile that was not one crashed the app as it was built
+        import yaml
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d, "b")
+            private, public = make_bundle(root, Path(d, "keys"))
+            meta = yaml.safe_load((root / "model" / "MLmodel").read_text())
+            for metadata in ([1], {"smlops_reference": [1]}, {"smlops_reference": "teams"}):
+                (root / "model" / "MLmodel").write_text(yaml.safe_dump({**meta, "metadata": metadata}))
+                (root / "model.sig.json").unlink()
+                sign(root / "model", root / "model.sig.json", private)
+                with self.subTest(metadata=metadata), self.assertRaisesRegex(BundleError, "training profile"):
+                    load_verified(root, public)

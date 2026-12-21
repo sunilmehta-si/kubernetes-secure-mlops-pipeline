@@ -55,6 +55,14 @@ class EnvironmentTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {"SMLOPS_IMAGE": "ghcr.io/x/y@sha256:" + "b" * 64}):
             self.assertTrue(environment_info()["env.image"].endswith("b" * 64))
 
+    def test_an_empty_image_variable_is_unset_as_the_pipeline_reads_it(self):
+        # pipeline.py treats an empty SMLOPS_IMAGE (a CI output that came back empty) as unset; provenance recorded
+        # the run's image as "" and the model card printed image ``
+        from secure_mlops.provenance import environment_info
+        for value in ("", "  "):
+            with self.subTest(value=value), mock.patch.dict(os.environ, {"SMLOPS_IMAGE": value}):
+                self.assertEqual(environment_info()["env.image"], "local")
+
     def test_a_shadowed_second_copy_of_a_package_is_not_what_gets_recorded(self):
         from secure_mlops.provenance import frozen_requirements
 

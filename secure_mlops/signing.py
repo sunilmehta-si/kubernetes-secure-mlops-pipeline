@@ -53,7 +53,18 @@ def _hashing() -> model_signing.hashing.Config:
     return model_signing.hashing.Config().set_ignored_paths(paths=list(REGISTRY_BOOKKEEPING), ignore_git_paths=False)
 
 
+def _only_bookkeeping_files(model_dir: str | Path) -> None:
+    """The exclusion is for MLflow's one file. The signing library leaves out everything under an ignored path, so a
+    directory (or a link) under that name would carry unsigned files of any kind inside a signed model."""
+    for name in REGISTRY_BOOKKEEPING:
+        path = Path(model_dir) / name
+        if path.is_symlink() or (path.exists() and not path.is_file()):
+            raise SignatureError(f"{path} is not a regular file; only MLflow's {name} file is left out of a model's "
+                                 "signature, refusing to trust it")
+
+
 def sign(model_dir: str | Path, signature: str | Path, private_key: str | Path) -> Path:
+    _only_bookkeeping_files(model_dir)
     if Path(signature).resolve().is_relative_to(Path(model_dir).resolve()):
         raise SignatureError("the signature must be stored outside the model directory it signs")
     (model_signing.signing.Config().use_elliptic_key_signer(private_key=str(private_key))
@@ -66,6 +77,7 @@ def verify(model_dir: str | Path, signature: str | Path, public_key: str | Path)
         raise SignatureError(f"{model_dir} has no signature; refusing to trust it")
     if not Path(public_key).is_file():
         raise SignatureError(f"public key {public_key} not found; cannot verify {model_dir}")
+    _only_bookkeeping_files(model_dir)
     try:
         (model_signing.verifying.Config().use_elliptic_key_verifier(public_key=str(public_key))
          .set_hashing_config(_hashing()).verify(model_dir, signature))

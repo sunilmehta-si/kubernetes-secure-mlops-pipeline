@@ -25,7 +25,10 @@ class _Loader(yaml.SafeLoader):
 def _mapping(loader: _Loader, node: yaml.MappingNode):
     seen = set()
     for key_node, _ in node.value:
-        key = loader.construct_object(key_node, deep=True)
+        if key_node.tag == "tag:yaml.org,2002:merge":      # "<<": construct_mapping merges it; nothing builds it alone
+            key = "<<"
+        else:
+            key = loader.construct_object(key_node, deep=True)
         if isinstance(key, Hashable):          # an unhashable key is refused by the constructor itself
             if key in seen:
                 raise RepeatedKey(key)

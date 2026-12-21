@@ -80,3 +80,11 @@ class PersonalDataTests(unittest.TestCase):
         self.assertEqual(len(problems), 2, problems)
         self.assertTrue(any(p.startswith("text: str_length") and "2048 characters" in p for p in problems), problems)
         self.assertFalse(any("jane.doe" in p or "refund me" in p for p in problems), problems)
+
+    def test_copies_that_differ_only_in_case_or_punctuation_are_duplicates(self):
+        # the same ticket to the model, so the same ticket to the duplicate limit, as the leakage measure counts it
+        f = frame()
+        copies = [f.assign(ticket_id=f["ticket_id"] + "-upper", text=f["text"].str.upper()),
+                  f.assign(ticket_id=f["ticket_id"] + "-bang", text=f["text"] + "!")]
+        problems = validate(pd.concat([f, *copies], ignore_index=True)).problems
+        self.assertTrue(any("duplicate another ticket" in p for p in problems), problems)

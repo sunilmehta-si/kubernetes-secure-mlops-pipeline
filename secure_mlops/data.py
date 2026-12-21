@@ -130,7 +130,10 @@ def generate(spec: DataSpec) -> list[dict]:
         text = f"{filler} {text}".strip() if filler and rng.random() < 0.5 else (f"{text} {filler}".strip())
         text = _typos(text, spec.typo_rate, rng)
         if rng.random() < spec.label_noise:
-            label = rng.choice([lab for lab in LABELS if lab != label])
+            noisy = rng.choice([lab for lab in LABELS if lab != label])
+            # the first tickets keep the team they were given, or a team could be left with none; the draws are still
+            # made, so every later ticket is the same as before
+            label = noisy if i >= len(LABELS) else label
         rows.append({"ticket_id": f"T{spec.seed:03d}-{i:06d}", "text": text,
                      "channel": rng.choices(CHANNELS, channel_weights)[0],
                      "tier": rng.choices(TIERS, [0.6, 0.3, 0.1])[0], "label": label})

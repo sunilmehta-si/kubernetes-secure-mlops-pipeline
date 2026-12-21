@@ -41,7 +41,11 @@ groups:
           summary: "Agents corrected enough tickets to put live accuracy {{ $value | printf \"%.3f\" }} below the model's held-out accuracy"
           runbook: "Real harm, not just drift: retraining starts. kubectl -n serving logs -l serving.kserve.io/inferenceservice=ticket-router -c kserve-container | smlops audit-summary - shows whose corrections drive it."
       - alert: TicketRouterNoFeedback
-        expr: sum(increase(smlops_feedback_requests_total{outcome="counted"}[1d])) == 0
+        # Only once Prometheus holds a day of the series: increase() reads whatever samples exist, so an hour after a
+        # first deployment or a Prometheus restart (its storage is an emptyDir) the alert would claim a whole day.
+        expr: >-
+          sum(increase(smlops_feedback_requests_total{outcome="counted"}[1d])) == 0
+          and on() count(count_over_time(smlops_feedback_requests_total{outcome="counted"}[1h] offset 1d)) > 0
         for: 1h
         labels: {severity: warning, gate: G7}
         annotations:
@@ -54,6 +58,15 @@ groups:
         annotations:
           summary: "The alert relay could not start retraining {{ $value | printf \"%.0f\" }} times in 30 minutes"
           runbook: "kubectl -n monitoring logs deploy/alert-relay; check the GitHub token and that GitHub is reachable."
+      - alert: TicketRouterRetrainRelayDown
+        # Retrain alerts reach GitHub only through the relay, and the alert above reads the relay's own metrics: a
+        # relay Prometheus cannot scrape (or one it has no target for) would leave every retrain alert going nowhere.
+        expr: (max(up{job="alert-relay"}) or vector(0)) == 0
+        for: 10m
+        labels: {severity: critical, gate: G7}
+        annotations:
+          summary: "Prometheus cannot reach the alert relay: retrain alerts start no retraining"
+          runbook: "kubectl -n monitoring get pods -l app=alert-relay; kubectl -n monitoring logs deploy/alert-relay"
 
   - name: ticket-router-serving
     rules:
@@ -100,7 +113,11 @@ groups:
           summary: "{{ $value | printf \"%.0f\" }} requests a minute present no valid API key"
           runbook: "A client lost its key or someone is guessing; the audit log names no client for these."
       - alert: TicketRouterRateLimited
-        expr: sum(rate(smlops_predict_requests_total{status=~"413|429"}[5m])) * 60 > 30
+        # feedback spends the same ticket budget and is refused the same way (counted as rate-limited): a client
+        # flooding :feedback must count too. Either side may be missing, so each falls back to 0.
+        expr: >-
+          ((sum(rate(smlops_predict_requests_total{status=~"413|429"}[5m])) or vector(0))
+           + (sum(rate(smlops_feedback_requests_total{outcome="rate-limited"}[5m])) or vector(0))) * 60 > 30
         for: 10m
         labels: {severity: warning, threat: T9}
         annotations:

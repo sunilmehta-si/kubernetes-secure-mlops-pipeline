@@ -96,3 +96,22 @@ class GapsDocTests(unittest.TestCase):
             with self.subTest(thing=thing):
                 self.assertTrue(exists)
                 self.assertNotIn(thing, upcoming)
+
+
+class AlertAndChartCountDocTests(unittest.TestCase):
+    WORDS = {"twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15, "sixteen": 16}
+
+    def test_the_documented_alert_count_and_chart_version_are_the_committed_ones(self):
+        # The README and serving guide still said 13 alert rules and chart 0.3.0 after alerts and chart changes.
+        alerts = (ROOT / "deploy/monitoring/alerts.yaml").read_text().count("- alert:")
+        chart = re.search(r"^version: (\S+)", (ROOT / "charts/ticket-router/Chart.yaml").read_text(), re.M)[1]
+        for name in ("README.md", "docs/serving.md", "docs/monitoring.md"):
+            text = " ".join((ROOT / name).read_text().split())
+            with self.subTest(doc=name):
+                for n in re.findall(r"all (\d+) alert rules loaded", text):
+                    self.assertEqual(int(n), alerts)
+                numbers = "|".join(self.WORDS)
+                for word in re.findall(rf"\b({numbers}) alert(?: rules are unit-tested|s in)", text, re.I):
+                    self.assertEqual(self.WORDS[word.lower()], alerts, word)
+                for version in re.findall(r"chart ticket-router-(\d+\.\d+\.\d+)", text):
+                    self.assertEqual(version, chart)

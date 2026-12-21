@@ -2,8 +2,9 @@
 
 The format is read from the model's MLmodel metadata before anything is deserialised, so a pickled model, whether
 an old one or one planted in the registry, is refused without being opened. So is a skops model whose metadata
-widens skops' allow-list of types it may create, since that list is what keeps skops from running code, and one
-that ships a code directory, which loading would put on the import path.
+widens skops' allow-list of types it may create, since that list is what keeps skops from running code, one
+that ships a code directory, which loading would put on the import path, and one whose model file lies outside its
+own directory, where the model's signature does not reach.
 """
 from __future__ import annotations
 
@@ -28,7 +29,11 @@ def _local_flavors(path: Path) -> dict:
     if not meta.is_file():
         raise UnsafeModelError(f"{path} has no MLmodel file; refusing to load it")
     try:
-        data = yaml.safe_load(meta.read_text()) or {}
+        text = meta.read_bytes().decode("utf-8")
+    except UnicodeDecodeError as exc:       # a ValueError, which no caller expects from a model check
+        raise UnsafeModelError(f"{meta} is not UTF-8 text (byte {exc.start}); refusing to load it") from None
+    try:
+        data = yaml.safe_load(text) or {}
     except yaml.YAMLError as exc:
         raise UnsafeModelError(f"{meta} is not valid YAML; refusing to load it") from exc
     if not isinstance(data, dict):
@@ -74,4 +79,11 @@ def _load_checked(path: str, uri: str):
     if flavor.get("code"):
         raise UnsafeModelError(f"{uri} ships code ({flavor['code']!r}) that loading would put on the import path; "
                                f"refusing to load it")
+    # MLflow opens this file joined to the model directory: a path leading out of it would load a file that the
+    # model's signature, which covers the directory, never checked
+    file = flavor.get("pickled_model")
+    root = Path(path).resolve()
+    if not isinstance(file, str) or not file or not (root / file).resolve().is_relative_to(root):
+        raise UnsafeModelError(f"{uri} must name its model file inside the model directory, not {file!r}; "
+                               "refusing to load it")
     return mlflow.sklearn.load_model(path)

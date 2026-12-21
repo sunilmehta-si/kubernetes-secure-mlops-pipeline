@@ -191,6 +191,24 @@ class VersionsTests(unittest.TestCase):
         self.assertFalse(any(r.pinned_early for r in later))
         self.assertIn("all 2 current", versions.markdown(later))
 
+    def test_a_pin_bumped_early_stays_flagged_once_a_newer_release_is_out(self):
+        # pinned_early compared the pin with the latest release only, so a pin bumped to a two-day-old release was
+        # forgotten the moment its next patch came out: both too new, --strict passed and nothing named the early pin
+        upstream = [versions.Release("v4.3.2", date(2026, 10, 26)), versions.Release("v4.3.1", date(2026, 10, 25)),
+                    versions.Release("v4.3.0", date(2026, 9, 1))]
+        rows = versions.report({"HELM_VERSION": "v4.3.1"}, fetch=lambda repo: upstream[0], today=date(2026, 10, 27),
+                               fetch_all=lambda repo: upstream)
+        self.assertTrue(rows[0].too_new)
+        self.assertTrue(rows[0].pinned_early)
+        self.assertEqual(rows[0].pinned_on, date(2026, 10, 25))
+        text = versions.markdown(rows)
+        self.assertIn("1 pinned before it was 14 days old", text)
+        self.assertIn("| v4.3.1 | v4.3.2 | **pinned early**: published 2026-10-25, adoptable from 2026-11-08; patch behind; "
+                      "published 2026-10-26, adoptable from 2026-11-09 |", text)
+        aged = versions.report({"HELM_VERSION": "v4.3.0"}, fetch=lambda repo: upstream[0], today=date(2026, 10, 27),
+                               fetch_all=lambda repo: upstream)
+        self.assertFalse(aged[0].pinned_early)                                    # its own release is old enough
+
     def test_a_release_without_a_date_is_never_held_back(self):
         rows = versions.report({"HELM_VERSION": "v4.3.0"}, fetch=lambda repo: "v4.3.1", today=date(2026, 10, 27))
         self.assertTrue(rows[0].behind)

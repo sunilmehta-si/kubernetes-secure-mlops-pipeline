@@ -37,6 +37,14 @@ class ParseTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "not valid YAML"):
             yamlfile.parse("a: 1\n---\na: 2\n", "f.yaml")
 
+    def test_merge_keys_read_as_safe_load_reads_them(self):
+        # the key check built every key with the safe constructors, which have none for "<<", so a settings file
+        # using an anchor and a merge key was refused as "not valid YAML" although safe_load reads it
+        text = "base: &b {a: 1, c: 3}\nx:\n  <<: *b\n  a: 2\ny:\n  <<: [*b, {d: 4}]\n"
+        self.assertEqual(yamlfile.parse(text, "f.yaml"), yaml.safe_load(text))
+        with self.assertRaisesRegex(ValueError, "f.yaml: a is set twice"):
+            yamlfile.parse("base: &b {a: 1}\nx:\n  <<: *b\n  a: 2\n  a: 3\n", "f.yaml")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -90,6 +90,8 @@ class Row:
     checked_on: date | None = None
     # The newest release past the pin that is already old enough, when the latest is not.
     ready: Release | None = None
+    # When the pinned release itself was published, if it is not the latest (looked up with the earlier releases).
+    pinned_published: date | None = None
 
     @property
     def behind(self) -> bool:
@@ -105,12 +107,21 @@ class Row:
         return self.behind and self.adoptable_on is not None and (self.checked_on or date.today()) < self.adoptable_on
 
     @property
+    def pinned_on(self) -> date | None:
+        """When the pinned release was published, if known: the latest's date when the pin is the latest."""
+        if SEMVER.match(self.pinned) and SEMVER.match(self.latest) and _semver(self.pinned) == _semver(self.latest):
+            return self.published
+        return self.pinned_published
+
+    @property
+    def pinned_adoptable_on(self) -> date | None:
+        return self.pinned_on + timedelta(days=MIN_RELEASE_AGE_DAYS) if self.pinned_on else None
+
+    @property
     def pinned_early(self) -> bool:
-        """The pin is the latest release and that release is younger than MIN_RELEASE_AGE_DAYS: it was bumped to
-        before it could be adopted."""
-        return (not self.behind and self.adoptable_on is not None and SEMVER.match(self.pinned) is not None
-                and SEMVER.match(self.latest) is not None and _semver(self.pinned) == _semver(self.latest)
-                and (self.checked_on or date.today()) < self.adoptable_on)
+        """The pinned release is younger than MIN_RELEASE_AGE_DAYS: it was bumped to before it could be adopted,
+        whether or not a newer release has come out since."""
+        return self.pinned_adoptable_on is not None and (self.checked_on or date.today()) < self.pinned_adoptable_on
 
     @property
     def adopt_now(self) -> bool:
@@ -245,8 +256,12 @@ def report(pins: dict[str, str], fetch: Fetch | None = None, today: date | None 
         row = Row(component, repo, pins[component], release.tag, compare(pins[component], release.tag),
                   release.published, today)
         if row.too_new and fetch_all is not None:
+            # A newer release too new to adopt may have followed a pin that is itself too new: its date is listed too.
+            releases = fetch_all(repo)
+            pinned_published = next((r.published for r in releases if SEMVER.match(r.tag) and SEMVER.match(row.pinned)
+                                     and _semver(r.tag) == _semver(row.pinned)), None)
             row = Row(row.component, repo, row.pinned, row.latest, row.status, row.published, today,
-                      newest_ready(row.pinned, fetch_all(repo), today))
+                      newest_ready(row.pinned, releases, today), pinned_published)
         rows.append(row)
     return rows
 
@@ -264,9 +279,7 @@ def markdown(rows: list[Row], node_image_ok: bool | None = None) -> str:
                   f"{MIN_RELEASE_AGE_DAYS} days old")
     lines = [title, "", "| Component | Pinned | Latest release | Status |", "|---|---|---|---|"]
     for r in rows:
-        if r.pinned_early:
-            status = f"**pinned early**: published {r.published}, adoptable from {r.adoptable_on}"
-        elif not r.behind:
+        if not r.behind:
             status = "current"
         elif r.too_new:
             status = f"{r.status} behind; published {r.published}, adoptable from {r.adoptable_on}"
@@ -274,6 +287,9 @@ def markdown(rows: list[Row], node_image_ok: bool | None = None) -> str:
                 status += f"; **{r.ready.tag}** (published {r.ready.published}) is adoptable now"
         else:
             status = f"**{r.status} behind**"
+        if r.pinned_early:
+            early = f"**pinned early**: published {r.pinned_on}, adoptable from {r.pinned_adoptable_on}"
+            status = f"{early}; {status}" if r.behind else early
         lines.append(f"| {r.component} ([{r.repo}](https://github.com/{r.repo}/releases)) | {r.pinned} | {r.latest} | {status} |")
     if any(r.too_new or r.pinned_early for r in rows):
         lines += ["", f"Releases are adopted once they are {MIN_RELEASE_AGE_DAYS} days old, so a compromised or withdrawn "

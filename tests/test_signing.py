@@ -107,3 +107,14 @@ class SigningTests(unittest.TestCase):
             verify("model", sig, self.public)
         finally:
             os.chdir(cwd)
+
+    def test_a_directory_under_the_bookkeeping_name_is_not_excluded_with_its_files(self):
+        # the exclusion is for MLflow's one file; a directory of that name had every file in it left out of the
+        # signature, so anything could be added to a signed model there
+        sig = sign(self.model, self.root / "model.sig.json", self.private)
+        (self.model / "registered_model_meta").mkdir()
+        (self.model / "registered_model_meta" / "extra.py").write_text("print('not bookkeeping')")
+        with self.assertRaisesRegex(SignatureError, "registered_model_meta"):
+            verify(self.model, sig, self.public)
+        with self.assertRaisesRegex(SignatureError, "registered_model_meta"):
+            sign(self.model, self.root / "again.sig.json", self.private)

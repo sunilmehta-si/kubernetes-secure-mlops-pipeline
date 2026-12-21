@@ -104,6 +104,21 @@ class RejectedKeysAlertTests(unittest.TestCase):
         self.assertIn('smlops_predict_requests_total{status="401"}', rule["expr"])
         self.assertIn('smlops_feedback_requests_total{outcome="no-key"}', rule["expr"])
 
+    def test_feedback_over_a_clients_budget_counts_as_well_as_predictions(self):
+        # feedback spends the same ticket budget and is refused 429 or 413 when over it, counted as rate-limited;
+        # TicketRouterRateLimited read only predictions, so a client flooding :feedback raised nothing
+        app = (ROOT / "secure_mlops/serve/app.py").read_text()
+        self.assertIn('feedback_requests.labels("rate-limited").inc()', app)
+        rule = next(r for g in yaml.safe_load((ROOT / "deploy/monitoring/alerts.yaml").read_text())["groups"]
+                    for r in g["rules"] if r.get("alert") == "TicketRouterRateLimited")
+        self.assertIn('smlops_predict_requests_total{status=~"413|429"}', rule["expr"])
+        self.assertIn('smlops_feedback_requests_total{outcome="rate-limited"}', rule["expr"])
+        cases = yaml.safe_load((ROOT / "deploy/monitoring/tests/alerts-test.yaml").read_text())["tests"]
+        self.assertTrue(any(all("smlops_predict_requests_total" not in s["series"] for s in case["input_series"])
+                            and any(t["alertname"] == "TicketRouterRateLimited" and t.get("exp_alerts")
+                                    for t in case["alert_rule_test"]) for case in cases),
+                        "no promtool case where feedback alone raises the alert")
+
 
 if __name__ == "__main__":
     unittest.main()

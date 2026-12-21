@@ -2,6 +2,46 @@
 
 ## [Unreleased]
 
+### Security
+- `smlops verify --public-key ""` (an unset variable, say) printed "verified" without checking anything, as the
+  registry reads an empty key as "no key"; it is refused.
+- A signed model loads its weights only from inside its own signed directory: `pickled_model` set to `../x.skops` or
+  an absolute path loaded a file the signature never covered. A directory named like MLflow's bookkeeping file, which
+  the signing library leaves out, is refused in a signed model, so it cannot carry unsigned files.
+- Image references follow the distribution spec's name grammar in `verify-image` and `render-release`: `/../`, `/./`,
+  a trailing dot or a leading `-` (which cosign read as a flag) were accepted.
+- The serving chart renders only into `serving`, the namespace the Kyverno policies, Argo CD projects and verify key
+  cover; a release in another namespace got no signature or digest check.
+- A risk entry is read only from the register: a model name such as `../elsewhere/x` loaded one from outside
+  `configs/models`, which its code owners never reviewed.
+- `publish-model.sh` refuses to sign provenance naming HEAD for an image built from a working tree that differs from it.
+- An environment's own images are accepted on a re-render only when its committed manifests run them, not because
+  its kustomization annotations name them.
+
+### Changed
+- The pipeline image runs on python:3.13-slim and without the base image's pip, whose own copies of msgpack,
+  setuptools and urllib3 failed the image scan (#65). kfp 2.18.3 (pipeline recompiled, #64) and pandas 3.1.2.
+- New alert TicketRouterRetrainRelayDown, when Prometheus cannot scrape the relay that starts retraining; fourteen
+  alerts. TicketRouterRateLimited counts feedback over a client's budget, and TicketRouterNoFeedback waits for a day
+  of history before it says a day passed without feedback.
+- Duplicates and the train/test overlap compare tickets as the vectorizer reads them (case, accents, spacing and
+  punctuation ignored), and retraining drops recent test tickets the same way.
+- The relay's one-hour cooldown is documented as covering every alert: one retrain run answers them all.
+
+### Fixed
+- `publish` moves the champion alias last, once the version's ML-BOM is recorded.
+- Live drift counts words in any script, and its new-word ratio comes from the unrounded rate.
+- Feedback that crashes is counted as `error`, never as `counted`, and feedback for an unknown model is counted.
+- The load test and load drill judge p95 unrounded, and the load test keeps one connection per worker.
+- The installer can be re-run on an installed cluster, and monitoring restarts so it runs the config just applied.
+- Memory values in millibytes are refused and every Kubernetes memory unit is accepted.
+- Generated data keeps every team under label noise; drift refuses unknown teams and shares above 1; risk entries
+  must be text; the PII check finds names with an apostrophe; the model card says when a commit was not checked for
+  local changes; YAML merge keys are read; a pin bumped early stays flagged after a newer release.
+- A registry that cannot answer is reported as such, not as a model with no champion, and over a dozen commands and
+  loaders refuse bad input (ports, key files, output paths, non-UTF-8 files, unloadable models, malformed profiles)
+  with a message instead of a traceback.
+
 ## [0.10.0] - 2026-12-20
 
 Security fixes and review fixes across the pipeline. The image takes Debian's shadow-utils, glibc and OpenSSL fixes

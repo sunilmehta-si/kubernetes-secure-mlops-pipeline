@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pandas as pd
+from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.model_selection import train_test_split
 
 COLUMNS = ["ticket_id", "text", "channel", "tier", "label"]
@@ -43,14 +44,20 @@ def split(frame: pd.DataFrame, seed: int = 7, validation: float = 0.15, test: fl
     return Splits(*(d.sort_values("ticket_id").reset_index(drop=True) for d in (train_df, val_df, test_df)))
 
 
+# The words the model's TF-IDF vectorizer (train.build) reads from a ticket: lower case, accents stripped, words of two
+# or more letters; spacing, punctuation and one-letter words are dropped. Every n-gram is built from these words.
+_WORDS = TfidfVectorizer(lowercase=True, strip_accents="unicode").build_analyzer()
+
+
 def _same_to_the_model(text: pd.Series) -> pd.Series:
-    """The vectorizer lowercases and splits on whitespace, so case and spacing do not make two tickets different."""
-    return text.str.casefold().str.split().str.join(" ")
+    """Two tickets with the same words in the same order are the same ticket to the model, however they are written."""
+    return text.map(lambda t: " ".join(_WORDS(t)))
 
 
 def text_overlap(splits: Splits) -> float:
-    """Share of test tickets whose text also appears in training, ignoring case and spacing: a leakage indicator to
-    record, since templated tickets repeat and an overlap inflates test scores."""
+    """Share of test tickets whose text also appears in training, as the model reads it (ignoring case, accents,
+    spacing and punctuation): a leakage indicator to record, since templated tickets repeat and an overlap inflates
+    test scores."""
     seen = set(_same_to_the_model(splits.train["text"]))
     return float(_same_to_the_model(splits.test["text"]).isin(seen).mean()) if len(splits.test) else 0.0
 

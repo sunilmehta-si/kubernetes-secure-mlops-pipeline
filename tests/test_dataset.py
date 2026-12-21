@@ -49,10 +49,21 @@ class SplitTests(unittest.TestCase):
         self.assertTrue(0.0 <= text_overlap(split(FRAME)) < 1.0)
 
     def test_overlap_counts_text_the_model_cannot_tell_apart(self):
-        # the vectorizer lowercases and splits on whitespace, so these are the same ticket to the model
+        # the vectorizer lowercases and ignores spacing, so these are the same ticket to the model
         from secure_mlops.dataset import Splits
         row = {"ticket_id": "T1", "channel": "chat", "tier": "pro", "label": "technical"}
         train = pd.DataFrame([{**row, "text": "My router keeps dropping wifi"}])
         test = pd.DataFrame([{**row, "ticket_id": "T2", "text": " my router  KEEPS dropping wifi\n"},
                              {**row, "ticket_id": "T3", "text": "my camera keeps dropping wifi"}])
         self.assertEqual(text_overlap(Splits(train, train.iloc[:0], test)), 0.5)
+
+    def test_overlap_ignores_punctuation_and_accents_as_the_vectorizer_does(self):
+        # the vectorizer strips accents and keeps only words of two or more letters, so a comma, an exclamation mark,
+        # an "é" or a stray "a" do not make a test ticket new to the model
+        from secure_mlops.dataset import Splits
+        row = {"ticket_id": "T1", "channel": "chat", "tier": "pro", "label": "technical"}
+        train = pd.DataFrame([{**row, "text": "My café router keeps dropping wifi"}])
+        test = pd.DataFrame([{**row, "ticket_id": "T2", "text": "my cafe router, keeps dropping wifi!"},
+                             {**row, "ticket_id": "T3", "text": "my café router keeps dropping a wifi"},
+                             {**row, "ticket_id": "T4", "text": "my café router keeps dropping the wifi"}])
+        self.assertEqual(text_overlap(Splits(train, train.iloc[:0], test)), 2 / 3)

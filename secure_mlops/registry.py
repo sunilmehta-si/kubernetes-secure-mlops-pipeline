@@ -58,11 +58,20 @@ def register(model_uri: str, name: str, tags: dict[str, str]) -> Version:
     return Version(name, str(mv.version))
 
 
+def _not_found(exc: MlflowException) -> bool:
+    """No such model, or no such alias (which MLflow reports as an invalid parameter): anything else, a registry
+    that cannot be reached or read, is an error to report, not an empty registry."""
+    return exc.error_code == "RESOURCE_DOES_NOT_EXIST" or (
+        exc.error_code == "INVALID_PARAMETER_VALUE" and "alias" in exc.message and "not found" in exc.message)
+
+
 def by_alias(name: str, alias: str) -> Version | None:
     try:
         mv = MlflowClient().get_model_version_by_alias(name, alias)
-    except MlflowException:
-        return None                     # no such model or alias yet
+    except MlflowException as exc:
+        if _not_found(exc):
+            return None                 # no such model or alias yet
+        raise
     return Version(name, str(mv.version))
 
 
@@ -96,8 +105,10 @@ def retired(name: str) -> dict | None:
     """{at, reason, by} if the model was retired, else None."""
     try:
         tags = MlflowClient().get_registered_model(name).tags
-    except MlflowException:
-        return None
+    except MlflowException as exc:
+        if _not_found(exc):
+            return None                 # never registered, so never retired
+        raise
     if tags.get("retired") != "true":
         return None
     return {"at": tags.get("retired_at", ""), "reason": tags.get("retired_reason", ""), "by": tags.get("retired_by", "")}

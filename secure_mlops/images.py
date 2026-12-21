@@ -23,7 +23,11 @@ from pathlib import Path
 from .attest import BUILD_TYPE, PREDICATE_TYPE
 
 BOM_TYPE = "https://cyclonedx.org/bom"
-DIGEST_REF = re.compile(r"^[a-z0-9.-]+(:[0-9]+)?(/[a-z0-9._-]+)+@sha256:[0-9a-f]{64}$")
+# The image name grammar of the distribution spec: dot-separated host labels, then path components that start and end
+# with a letter or digit, so no "." or ".." segment and nothing cosign could take for a flag.
+_HOST = r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*"
+_COMPONENT = r"[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*"
+DIGEST_REF = re.compile(rf"^{_HOST}(:[0-9]+)?(/{_COMPONENT})+@sha256:[0-9a-f]{{64}}$")
 
 
 class ImageError(ValueError):
@@ -34,7 +38,11 @@ def _cosign(args: list[str], cosign: str) -> str:
     binary = shutil.which(cosign) or cosign
     if not Path(binary).exists() and shutil.which(cosign) is None:
         raise ImageError(f"cosign is needed to verify images; {cosign} was not found")
-    run = subprocess.run([binary, *args], capture_output=True, text=True, check=False)
+    try:
+        run = subprocess.run([binary, *args], capture_output=True, text=True, check=False)
+    except OSError as exc:                  # a directory, no execute bit, or a name PATH does not resolve
+        raise ImageError(f"{binary} could not be run ({exc.strerror or exc}); cosign is needed to verify images") \
+            from None
     if run.returncode != 0:
         detail = (run.stderr or run.stdout).strip().splitlines()
         raise ImageError(detail[-1] if detail else f"cosign {args[0]} failed")

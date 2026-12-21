@@ -20,6 +20,7 @@ from pathlib import Path
 import yaml
 
 from . import helm
+from .images import _COMPONENT, _HOST
 
 ROOT = Path(__file__).resolve().parents[1]
 CHART = ROOT / "charts" / "ticket-router"          # the namespace is not in it: the platform owns the namespace
@@ -27,7 +28,8 @@ ENVS = ROOT / "deploy" / "gitops" / "envs"
 ENV = re.compile(r"^[a-z][a-z0-9-]{0,30}$")
 RENDERED = ROOT / "deploy" / "gitops" / "rendered"     # what the ApplicationSet syncs, one directory per environment
 ORDER = ("dev", "staging", "prod")                     # a release reaches an environment only from the one before
-DIGEST = re.compile(r"^(?P<registry>[a-z0-9.-]+(:[0-9]+)?)(/[a-z0-9._-]+)+@sha256:[0-9a-f]{64}$")
+# the image name grammar smlops verify-image checks: no "." or ".." segment, nothing a tool could read as a flag
+DIGEST = re.compile(rf"^(?P<registry>{_HOST}(:[0-9]+)?)(/{_COMPONENT})+@sha256:[0-9a-f]{{64}}$")
 
 
 APPSET = ROOT / "deploy" / "gitops" / "argocd" / "applicationset.yaml"
@@ -161,6 +163,35 @@ def _differences(env: str, rendered: Path) -> list[str]:
     return sorted(n for n in set(fresh) | set(committed) if fresh.get(n) != committed.get(n))
 
 
+def deployed_images(env: str, rendered: Path = RENDERED) -> tuple[str, str]:
+    """released_images(), once the release's own manifests are seen to run both: unlike running_images() this
+    accepts a release the chart has moved on from (the re-render case), but not annotations edited to name an image
+    the environment's manifests never ran."""
+    images = released_images(env, rendered)
+    named: set[str] = set()
+
+    def walk(value) -> None:
+        if isinstance(value, str):
+            named.update((value, value.removeprefix("oci://")))
+        elif isinstance(value, dict):
+            for item in value.values():
+                walk(item)
+        elif isinstance(value, list):
+            for item in value:
+                walk(item)
+    for path in sorted((rendered / env).glob("*.yaml")):
+        if path.name not in ("kustomization.yaml", "target.yaml"):
+            try:
+                for doc in yaml.safe_load_all(path.read_text()):
+                    walk(doc)
+            except yaml.YAMLError:
+                continue
+    missing = [image for image in images if image not in named]
+    if missing:
+        raise ReleaseError(f"{env}'s manifests do not run {', '.join(missing)}, which its kustomization names")
+    return images
+
+
 def running_images(env: str, rendered: Path = RENDERED) -> tuple[str, str]:
     """released_images(), once the release's manifests are checked to run exactly those images: the annotations
     alone could be edited to name an image the environment never ran."""
@@ -186,7 +217,7 @@ def new_release(model_image: str, server_image: str, out_dir: str | Path, env: s
         allowed = []
         for source in (env, previous):
             try:
-                allowed.append((released_images if source == env else running_images)(source, rendered))
+                allowed.append((deployed_images if source == env else running_images)(source, rendered))
             except ReleaseError as exc:
                 if source == previous and not allowed:
                     raise ReleaseError(f"{env} runs only images that ran in {previous}, and {exc}") from None

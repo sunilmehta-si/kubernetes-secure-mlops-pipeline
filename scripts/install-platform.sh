@@ -38,8 +38,10 @@ base="https://github.com/kserve/kserve/releases/download/${KSERVE_VERSION}"
 kubectl create namespace kserve --dry-run=client -o yaml | kubectl apply -f -
 kserve_crds="$(fetch "$base/kserve-crds.yaml" "$KSERVE_SHA256_CRDS")"
 kserve="$(fetch "$base/kserve.yaml" "$KSERVE_SHA256_MANIFEST")"
-kubectl apply --server-side -f "$kserve_crds"
-retry kubectl apply --server-side -f "$kserve"
+# --force-conflicts: below, this script changes KServe's configmap and Kyverno's args with other field managers, so on
+# a second run the release manifests must take those fields back (the changes are then made again) or apply fails.
+kubectl apply --server-side --force-conflicts -f "$kserve_crds"
+retry kubectl apply --server-side --force-conflicts -f "$kserve"
 kubectl -n kserve wait --for=condition=Available deployment/kserve-controller-manager --timeout=300s
 # The release manifest defaults to Serverless (Knative), which this cluster does not run: switch to Standard.
 # Models arrive as OCI images (modelcar); KServe creates no Ingress, clients reach the service inside the cluster.
@@ -52,7 +54,7 @@ kubectl -n kserve rollout restart deployment/kserve-controller-manager
 kubectl -n kserve rollout status deployment/kserve-controller-manager --timeout=300s
 
 kyverno="$(fetch "https://github.com/kyverno/kyverno/releases/download/${KYVERNO_VERSION}/install.yaml" "$KYVERNO_SHA256_INSTALL_YAML")"
-kubectl apply --server-side -f "$kyverno"
+kubectl apply --server-side --force-conflicts -f "$kyverno"
 # The local registry speaks plain HTTP; Kyverno documents this flag as for testing only, which a kind cluster is.
 kubectl -n kyverno patch deployment kyverno-admission-controller --type json \
   -p '[{"op": "add", "path": "/spec/template/spec/containers/0/args/-", "value": "--allowInsecureRegistry=true"}]'

@@ -27,7 +27,7 @@ signature verification.
 | `smlops_live_labelled_tickets` | Tickets with an agent-confirmed team in the feedback window |
 | `smlops_live_accuracy`, `smlops_live_accuracy_drop` | Accuracy on confirmed tickets, and how far below the model's signed held-out accuracy it is |
 | `smlops_live_recall{team}` | Per team, the share of its confirmed tickets the model routed there |
-| `smlops_feedback_requests_total{outcome}` | Feedback counted, or refused and why |
+| `smlops_feedback_requests_total{outcome}` | Feedback counted, or refused and why, or failed in the server (`error`) |
 
 **Why a ratio and not a rate.** The vectorizer ignores rare words, so even held-out tickets from the training
 distribution score about 6% unknown words. A fixed threshold calibrated on raw words (the batch check's 1.5%) would
@@ -67,7 +67,7 @@ confirmed correct, and per model digest the requests answered: the first thing t
 
 ## Alerts
 
-[`deploy/monitoring/alerts.yaml`](../deploy/monitoring/alerts.yaml) holds thirteen alerts in three groups. The drift
+[`deploy/monitoring/alerts.yaml`](../deploy/monitoring/alerts.yaml) holds fourteen alerts in three groups. The drift
 thresholds are the ones in `configs/drift.yaml`, and a test keeps them equal, so batch and live checks agree.
 
 | Alert | Fires when | Severity |
@@ -77,12 +77,13 @@ thresholds are the ones in `configs/drift.yaml`, and a test keeps them equal, so
 | TicketRouterAccuracyDropped | Live accuracy from agents' feedback more than 0.03 below the model's held-out accuracy for 30 minutes | **critical, retrain** |
 | TicketRouterNoFeedback | No agent feedback counted for a day, so live accuracy is blind | warning |
 | TicketRouterRetrainTriggerFailing | The alert relay failed to start retraining at least once in 30 minutes | critical |
+| TicketRouterRetrainRelayDown | Prometheus has not reached the alert relay for 10 minutes, so retrain alerts start nothing | critical |
 | TicketRouterDown | No model reporting for 5 minutes (a server that cannot verify its model never starts) | critical |
 | TicketRouterErrors | Over 2% of requests fail for 10 minutes | critical |
 | TicketRouterSlow | 95th percentile latency above the 250 ms serving objective (`configs/serving.yaml`) for 10 minutes | warning |
 | TicketRouterMixedVersions | Two model digests serving together for 30 minutes: a stuck rollout | warning |
 | TicketRouterRejectedKeys | Over 10 predict or feedback requests a minute without a valid key (threat T9) | warning |
-| TicketRouterRateLimited | Over 30 requests a minute over a client's budget (threat T9) | warning |
+| TicketRouterRateLimited | Over 30 predict or feedback requests a minute over a client's budget (threat T9) | warning |
 
 [`deploy/monitoring/tests/alerts-test.yaml`](../deploy/monitoring/tests/alerts-test.yaml) replays metric series
 through the rules with `promtool test rules`: sustained drift fires, a ten-minute burst does not, the worst replica
@@ -122,7 +123,7 @@ drills. The latest run:
 
 ```text
 PASS: Prometheus scrapes the served model, digest sha256:d539d91cfd41...
-PASS: all 13 alert rules loaded
+PASS: all 14 alert rules loaded
 PASS: live drift is measuring the 2 tickets served so far
 PASS: the keyless drill request is visible to monitoring as a 401
 PASS: Prometheus sends its alerts to Alertmanager
@@ -165,8 +166,10 @@ The relay, `smlops alert-relay` ([`relay.py`](../secure_mlops/relay.py)), is the
   model server (`smlops api-keys add`). Its network policy admits Alertmanager and Prometheus only.
 - It forwards only what the workflow reads (alert name, a few labels, a summary capped at 300 characters), never
   the whole payload.
-- A one-hour cooldown stops a long-firing alert, which Alertmanager repeats, from starting a run each time. A
-  failed dispatch answers 502, so Alertmanager retries, and does not start the cooldown.
+- A one-hour cooldown follows every dispatch, whichever alert asks: a long-firing alert, which Alertmanager
+  repeats, does not start a run each time, and neither does a second retrain alert inside the hour. One run
+  retrains on all recent tickets, so it already answers both. A failed dispatch answers 502, so Alertmanager
+  retries, and does not start the cooldown.
 - `/metrics` counts dispatched, suppressed and failed requests; TicketRouterRetrainTriggerFailing fires when one
   fails, and the dashboard shows all three.
 - The GitHub token, a fine-grained token for this repository with Contents: write and nothing more, is read from a

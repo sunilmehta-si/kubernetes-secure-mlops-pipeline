@@ -35,6 +35,15 @@ class AlertRuleTests(unittest.TestCase):
                                    "TicketRouterTeamMixDrifted"])
         self.assertTrue(all(RULES[name]["labels"]["severity"] == "critical" for name in retrain))
 
+    def test_no_feedback_waits_for_a_day_of_history_before_saying_a_day_passed(self):
+        # increase() over [1d] reads whatever samples exist: an hour after a first deployment, or after Prometheus
+        # restarted (its storage is an emptyDir), "no agent feedback counted for a day" fired on an hour of data.
+        expr = " ".join(RULES["TicketRouterNoFeedback"]["expr"].split())
+        self.assertIn('[1d])) == 0', expr)
+        self.assertRegex(expr, r'and on\(\) .*smlops_feedback_requests_total\{outcome="counted"\}\[1h\] offset 1d')
+        cases = (ROOT / "deploy/monitoring/tests/alerts-test.yaml").read_text()
+        self.assertIn("a server younger than a day", cases)
+
     def test_every_metric_an_alert_reads_is_exported_by_the_server(self):
         source = "".join((ROOT / p).read_text() for p in ("secure_mlops/serve/app.py", "secure_mlops/relay.py"))
         exported = set(re.findall(r'"(smlops_[a-z_]+)"', source))
@@ -48,6 +57,20 @@ class AlertRuleTests(unittest.TestCase):
             self.assertIn(rule["labels"]["severity"], {"warning", "critical"}, name)
             self.assertTrue(rule["annotations"]["summary"], name)
             self.assertIn("for", rule, f"{name} would fire on a single scrape")
+
+    def test_a_relay_prometheus_cannot_scrape_is_an_alert(self):
+        # Retraining starts only through the alert relay, and its one alert (failed dispatches) is read from the
+        # relay's own metrics: with the relay down, every retrain alert went nowhere and nothing said so.
+        prometheus = next(d for d in yaml.safe_load_all((ROOT / "deploy/monitoring/prometheus.yaml").read_text())
+                          if d and d["kind"] == "ConfigMap")
+        jobs = {j["job_name"] for j in yaml.safe_load(prometheus["data"]["prometheus.yml"])["scrape_configs"]}
+        self.assertIn("alert-relay", jobs)
+        down = [name for name, r in RULES.items() if 'up{job="alert-relay"}' in r["expr"]]
+        self.assertEqual(len(down), 1, down)
+        self.assertEqual(RULES[down[0]]["labels"]["severity"], "critical")
+        self.assertNotIn("action", RULES[down[0]]["labels"])       # nothing to start: the relay is what is down
+        cases = (ROOT / "deploy/monitoring/tests/alerts-test.yaml").read_text()
+        self.assertIn(f"alertname: {down[0]}", cases)
 
 
 class RelayDeploymentTests(unittest.TestCase):

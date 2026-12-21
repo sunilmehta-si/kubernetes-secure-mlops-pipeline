@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import re
 import time
 import uuid
@@ -59,12 +60,24 @@ class FeedbackRequest(BaseModel):
     teams: list[str] = Field(min_length=1, max_length=MAX_INSTANCES)
 
 
+def _finite(value):
+    """NaN and infinities as strings: Python's parser takes them in a request, but they are not JSON."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return str(value)
+    if isinstance(value, dict):
+        return {k: _finite(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_finite(v) for v in value]
+    return value
+
+
 class _AsciiJSON(JSONResponse):
     """JSON escaped to ASCII. A caller's JSON may hold a lone surrogate ("\\ud800"), which a refusal echoing it back
-    could not encode as UTF-8: the refusal itself failed with a 500."""
+    could not encode as UTF-8: the refusal itself failed with a 500. It may also hold NaN or Infinity, which echoed
+    back bare made a body no strict JSON parser reads."""
 
     def render(self, content) -> bytes:
-        return json.dumps(content, separators=(",", ":")).encode()
+        return json.dumps(_finite(content), separators=(",", ":"), allow_nan=False).encode()
 
 
 def _bearer(request: Request) -> str | None:
@@ -142,7 +155,7 @@ def create_app(served: ServedModel, api_keys: dict[str, str], limiter: TicketLim
     feedback_requests = Metric("smlops_feedback_requests", "Feedback requests by outcome", ["outcome"],
                                registry=metrics)
     for outcome in ("counted", "unknown-team", "other-client", "unknown-request", "repeated", "wrong-count",
-                    "rate-limited", "no-key", "too-large", "invalid"):
+                    "rate-limited", "no-key", "too-large", "invalid", "unknown-model", "error"):
         feedback_requests.labels(outcome)            # exported as 0 from the start, so "no feedback" can alert
 
     @app.middleware("http")
@@ -184,6 +197,8 @@ def create_app(served: ServedModel, api_keys: dict[str, str], limiter: TicketLim
             if predicting:                   # answered 500 by the server; the error-rate alert must see it
                 requests.labels("500").inc()
                 latency.observe(time.perf_counter() - started)
+            if feeding:                      # neither counted nor refused for a reason: it failed
+                feedback_requests.labels("error").inc()
             raise
         if predicting:
             requests.labels(str(response.status_code)).inc()
@@ -254,7 +269,9 @@ def create_app(served: ServedModel, api_keys: dict[str, str], limiter: TicketLim
     @app.post("/v1/models/{name}:feedback")
     def feedback(name: str, request: FeedbackRequest, raw: Request) -> dict:
         client = raw.state.client                  # checked by the middleware, before the body was read
-        known(name)
+        if name != served.name:
+            feedback_requests.labels("unknown-model").inc()
+            known(name)
         allowed, wait = limiter.take(client, len(request.teams))     # feedback spends the same ticket budget
         if not allowed:
             feedback_requests.labels("rate-limited").inc()
@@ -272,12 +289,12 @@ def create_app(served: ServedModel, api_keys: dict[str, str], limiter: TicketLim
             feedback_requests.labels({403: "other-client", 404: "unknown-request", 409: "repeated",
                                       422: "wrong-count"}[exc.status]).inc()
             raise HTTPException(status_code=exc.status, detail=str(exc)) from None
-        feedback_requests.labels("counted").inc()
         accuracy.observe(pairs)
         correct = sum(p == c for p, c in pairs)
         AUDIT.info(json.dumps({"event": "feedback", "request_id": request.request_id, "client": client,
                                "model": served.name, "version": served.version, "digest": served.digest,
                                "tickets": len(pairs), "correct": correct}, sort_keys=True))
+        feedback_requests.labels("counted").inc()  # last: feedback that failed on the way must not count as counted
         return {"counted": len(pairs), "correct": correct}
 
     return app

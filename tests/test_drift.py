@@ -108,3 +108,26 @@ class DriftTests(unittest.TestCase):
                 p.write_text(text)
                 with self.subTest(policy=text), self.assertRaisesRegex(ValueError, "unknown drift key"):
                     load_policy(p)
+
+    def test_a_label_that_is_no_team_is_refused_not_counted_as_a_wrong_prediction(self):
+        # feedback to the server refuses a team it does not know (422); a batch must not instead count "Billing" or
+        # "sales" as the model's mistake and raise an accuracy alert that starts retraining
+        clean = batch(0.0)
+        for label in ("Billing", "sales"):
+            bad = clean.copy()
+            bad.loc[bad.index[:100], "label"] = label
+            with self.subTest(label=label), self.assertRaisesRegex(ValueError, f"'{label}'.*100 ticket"):
+                check(MODEL, SPLITS.train, bad, DriftPolicy(), REF_ACC)
+
+    def test_a_share_above_one_is_refused_since_it_would_silence_its_check(self):
+        # max_accuracy_drop: 3 (meaning three points) would never alert, as a rate or a drop cannot exceed 1; the
+        # gate policy refuses such shares for the same reason. PSI and the live ratios have no such ceiling.
+        with tempfile.TemporaryDirectory() as d:
+            for body in ("max_accuracy_drop: 3\n", "new_word_rate_warn: 1.5\n", "new_word_rate_alert: 3\n"):
+                with self.subTest(body=body):
+                    Path(d, "d.yaml").write_text(body)
+                    with self.assertRaisesRegex(ValueError, f"{body.split(':')[0]} must be a share between 0 and 1"):
+                        load_policy(Path(d, "d.yaml"))
+            Path(d, "d.yaml").write_text("psi_alert: 1.5\nlive_new_word_ratio_alert: 2\nmax_accuracy_drop: 1\n")
+            self.assertEqual(load_policy(Path(d, "d.yaml")),
+                             DriftPolicy(psi_alert=1.5, live_new_word_ratio_alert=2, max_accuracy_drop=1))

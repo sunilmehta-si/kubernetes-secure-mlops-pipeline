@@ -19,7 +19,8 @@ def objects(text: str) -> dict[tuple[str, str], dict]:
 
 
 # SHA-256 of the chart's templates, values and schema, per chart version: what each version number stands for.
-CHART_CONTENT = {"0.3.1": "707f38af8f7bd7f70981a1a8c2769bba5f55307d5d21e700efe0e3278f1ab07b"}
+CHART_CONTENT = {"0.3.1": "707f38af8f7bd7f70981a1a8c2769bba5f55307d5d21e700efe0e3278f1ab07b",
+                 "0.3.2": "caf34c0f6346811778c85c3c05b039f1a72c09df829d7b014e22ffb5a54cb16c"}
 
 
 def chart_fingerprint() -> str:
@@ -80,6 +81,33 @@ class ChartTests(unittest.TestCase):
                          ("kubernetes.io/hostname", "ScheduleAnyway", 1))
         dev = objects(template(CHART, [ROOT / "deploy/gitops/envs/dev/values.yaml"], IMAGES))
         self.assertNotIn("topologySpreadConstraints", dev[("InferenceService", "ticket-router")]["spec"]["predictor"])
+
+    def test_the_release_goes_only_where_admission_checks_it(self):
+        # The Kyverno policies (signatures, provenance, registry and digest, hardening), the Argo CD projects and the
+        # verify key all cover the namespace serving by name. The chart took any namespace, and a release rendered
+        # into another one ran with no signature or digest check at admission at all.
+        for namespace in ("models", "serving-prod", "default"):
+            with self.subTest(namespace=namespace), self.assertRaisesRegex(HelmError, "namespace"):
+                template(CHART, values={**IMAGES, "namespace": namespace})
+        for obj in objects(template(CHART, values=IMAGES)).values():
+            self.assertEqual(obj["metadata"]["namespace"], "serving")
+
+    def test_memory_in_millibytes_is_refused_and_every_kubernetes_unit_accepted(self):
+        # cpu and memory shared one pattern, [0-9.]+ with m, Ki, Mi or Gi: memory "512m" (half a byte, the m being
+        # valid only for cpu) rendered and linted clean and the server could not start, while "1G", "2Ti" or "1e3"
+        # (valid Kubernetes quantities) were refused, and so was nothing like "1.2.3".
+        for key, value in (("limits.memory", "768m"), ("requests.memory", "1.2.3Mi"), ("limits.cpu", "500Mi"),
+                           ("limits.cpu", "."), ("requests.cpu", "1.5k")):
+            with self.subTest(**{key: value}), self.assertRaisesRegex(HelmError, "memory|cpu"):
+                template(CHART, values={**IMAGES, f"server.resources.{key}": value})
+        for key, value in (("limits.memory", "1G"), ("limits.memory", "1.5Gi"), ("limits.memory", "2Ti"),
+                           ("limits.memory", "800M"), ("requests.memory", "500000k"), ("limits.cpu", "1.5"),
+                           ("requests.cpu", "250m"), ("limits.memory", "1e9")):
+            with self.subTest(**{key: value}):
+                rendered = objects(template(CHART, values={**IMAGES, f"server.resources.{key}": value}))
+                container = rendered[("ServingRuntime", "smlops-runtime")]["spec"]["containers"][0]
+                section, name = key.split(".")
+                self.assertEqual(str(container["resources"][section][name]), value)
 
     def test_another_helm_version_is_refused(self):
         with tempfile.TemporaryDirectory() as d:

@@ -62,6 +62,11 @@ def parse(data: dict, source: str = "risk entry") -> RiskEntry:
     if missing or unknown:
         raise RiskError(f"{source}: " + "; ".join(filter(None, [missing and f"missing {', '.join(missing)}",
                                                                    unknown and f"unknown {', '.join(unknown)}"])))
+    # the card and the gate's messages print these: a number or a list is not a use, an owner or a name
+    blank = [k for k in ("name", "owner", "intended_use", "affected_people")
+             if not isinstance(data[k], str) or not data[k].strip()]
+    if blank:
+        raise RiskError(f"{source}: {', '.join(blank)} must be text")
     if data["risk_tier"] not in TIERS:
         raise RiskError(f"{source}: risk_tier must be one of {', '.join(TIERS)}")
     if data["personal_data"] not in PERSONAL_DATA:
@@ -92,7 +97,11 @@ def register_dir() -> Path:
 
 
 def load(model_name: str, directory: str | Path | None = None) -> RiskEntry:
-    path = Path(directory or register_dir()) / f"{model_name}.yaml"
+    register = Path(directory or register_dir())
+    # the entry must come from the reviewed register itself: a name with a path in it would read one from elsewhere
+    if model_name in ("", ".", "..") or "/" in model_name or "\\" in model_name:
+        raise RiskError(f"{model_name!r} is not a model name: a risk entry is a file in the register, {register}")
+    path = register / f"{model_name}.yaml"
     if not path.exists():
         raise RiskError(f"{model_name} has no risk register entry ({path}); add one before promoting")
     entry = parse(yamlfile.parse(path.read_text(), str(path), RiskError), str(path))

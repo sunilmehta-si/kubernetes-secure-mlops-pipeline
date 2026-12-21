@@ -167,6 +167,11 @@ def _parser() -> argparse.ArgumentParser:
     return p
 
 
+def _cannot_write(exc: OSError, path: str) -> int:
+    print(f"smlops: cannot write {exc.filename or path}: {exc.strerror or exc}", file=sys.stderr)
+    return 2
+
+
 def _cmd_data(args: argparse.Namespace) -> int:
     import pandas as pd
 
@@ -198,6 +203,8 @@ def _cmd_data(args: argparse.Namespace) -> int:
         except StepError as exc:
             print(f"smlops: {exc}", file=sys.stderr)
             return 1
+        except OSError as exc:          # the output is under a file, or not writable
+            return _cannot_write(exc, args.output)
         print(f"smlops: wrote {spec.n} tickets to {args.output} (test fingerprint {manifest['fingerprints']['test'][:19]}...)",
               file=sys.stderr)
         return 0
@@ -220,6 +227,7 @@ def _cmd_data(args: argparse.Namespace) -> int:
 
 def _cmd_train(args: argparse.Namespace) -> int:
     import mlflow
+    from mlflow.exceptions import MlflowException
 
     from .config import ConfigError, load
     from .gate import load_policy
@@ -229,7 +237,7 @@ def _cmd_train(args: argparse.Namespace) -> int:
         mlflow.set_tracking_uri(args.tracking_uri)
         outcome = train_and_gate(args.data, config, policy, args.model_name, args.output, args.signing_key,
                                  args.public_key)
-    except (ConfigError, StepError, OSError, ValueError) as exc:
+    except (ConfigError, StepError, OSError, ValueError, MlflowException) as exc:   # Mlflow: an unusable registry
         print(f"smlops: {exc}", file=sys.stderr)
         return 2
     print((Path(args.output) / "gate.md").read_text(), end="")
@@ -250,12 +258,15 @@ def _run_local(args: argparse.Namespace) -> int:
     import mlflow
     import yaml
     from kfp import local
+    from mlflow.exceptions import MlflowException
 
     from . import registry
     from .config import ConfigError, load
+    from .data import DataSpec
     from .gate import load_policy
     from .pipeline import training_pipeline
     try:
+        DataSpec(n=args.n, seed=args.seed, drift=args.drift)            # what data generate refuses, the data step would
         load(args.config), load_policy(args.gate)                      # fail fast, before any step runs
         train_config = json.dumps(yaml.safe_load(Path(args.config).read_text()), sort_keys=True)
         gate_policy = json.dumps(yaml.safe_load(Path(args.gate).read_text()), sort_keys=True)
@@ -264,7 +275,11 @@ def _run_local(args: argparse.Namespace) -> int:
         return 2
     uri = _absolute_sqlite(args.tracking_uri)
     mlflow.set_tracking_uri(uri)
-    before = registry.by_alias(args.model_name, registry.CHALLENGER)     # the last run's model, if any
+    try:
+        before = registry.by_alias(args.model_name, registry.CHALLENGER)     # the last run's model, if any
+    except MlflowException as exc:                    # before any step: the registry could not say
+        print(f"smlops: cannot read {args.model_name} from the registry: {exc.message}", file=sys.stderr)
+        return 2
     local.init(runner=local.SubprocessRunner(use_venv=False), pipeline_root=str(Path(args.output).resolve()),
                raise_on_error=False)
     task = training_pipeline(n=args.n, seed=args.seed, drift=args.drift, train_config=train_config,
@@ -288,8 +303,11 @@ def _cmd_pipeline(args: argparse.Namespace) -> int:
     from .pipeline import training_pipeline
     if args.pipeline_command == "run-local":
         return _run_local(args)
-    Path(args.output).parent.mkdir(parents=True, exist_ok=True)
-    compiler.Compiler().compile(training_pipeline, args.output)
+    try:
+        Path(args.output).parent.mkdir(parents=True, exist_ok=True)
+        compiler.Compiler().compile(training_pipeline, args.output)
+    except OSError as exc:
+        return _cannot_write(exc, args.output)
     print(f"smlops: wrote {args.output}", file=sys.stderr)
     return 0
 
@@ -301,6 +319,9 @@ def _cmd_verify(args: argparse.Namespace) -> int:
     from . import registry
     from .safeload import UnsafeModelError
     from .signing import SignatureError
+    if not args.public_key.strip():          # registry.load would take an empty key as "no key" and check nothing
+        print("smlops: --public-key is empty; a model is only verified against a key", file=sys.stderr)
+        return 2
     mlflow.set_tracking_uri(args.tracking_uri)
     version = registry.Version(args.model_name, args.version) if args.version else \
         registry.by_alias(args.model_name, args.alias)
@@ -317,12 +338,17 @@ def _cmd_verify(args: argparse.Namespace) -> int:
     except (SignatureError, UnsafeModelError) as exc:
         print(f"smlops: NOT VERIFIED: {exc}", file=sys.stderr)
         return 1
+    except MlflowException as exc:                    # the files could not be fetched: nothing was checked
+        print(f"smlops: cannot read {version.name} v{version.version} from the registry: {exc.message}",
+              file=sys.stderr)
+        return 2
     print(f"smlops: {version.name} v{version.version} verified: every file matches its signature", file=sys.stderr)
     return 0
 
 
 def _cmd_rollback(args: argparse.Namespace) -> int:
     import mlflow
+    from mlflow.exceptions import MlflowException
 
     from . import registry
     mlflow.set_tracking_uri(args.tracking_uri)
@@ -331,6 +357,9 @@ def _cmd_rollback(args: argparse.Namespace) -> int:
     except ValueError as exc:
         print(f"smlops: {exc}", file=sys.stderr)
         return 1
+    except MlflowException as exc:                    # the registry could not answer: nothing was rolled back
+        print(f"smlops: cannot read {args.model_name} from the registry: {exc.message}", file=sys.stderr)
+        return 2
     print(f"smlops: {args.model_name} champion is v{version.version} again. The registry follows at once; "
           f"production follows its release: revert the commit that last changed deploy/gitops/rendered/prod/",
           file=sys.stderr)
@@ -359,13 +388,18 @@ def _cmd_retire(args: argparse.Namespace) -> int:
 def _cmd_drift(args: argparse.Namespace) -> int:
     import mlflow
     import pandas as pd
+    from mlflow.exceptions import MlflowException
 
     from . import registry
     from .drift import check, load_policy, markdown
     from .safeload import UnsafeModelError
     from .signing import SignatureError
     mlflow.set_tracking_uri(args.tracking_uri)
-    champion = registry.by_alias(args.model_name, registry.CHAMPION)
+    try:
+        champion = registry.by_alias(args.model_name, registry.CHAMPION)
+    except MlflowException as exc:                    # not "no champion": the registry could not say
+        print(f"smlops: cannot read {args.model_name} from the registry: {exc.message}", file=sys.stderr)
+        return 2
     if champion is None:
         print(f"smlops: {args.model_name} has no champion to check", file=sys.stderr)
         return 2
@@ -379,8 +413,20 @@ def _cmd_drift(args: argparse.Namespace) -> int:
     except (SignatureError, UnsafeModelError, OSError, ValueError, KeyError) as exc:
         print(f"smlops: {exc}", file=sys.stderr)
         return 2
+    except MlflowException as exc:                    # the champion's files or run could not be fetched
+        print(f"smlops: cannot read {args.model_name} v{champion.version} from the registry: {exc.message}",
+              file=sys.stderr)
+        return 2
     print(markdown(report, f"{args.model_name} v{champion.version}"), end="")
     return 1 if report["level"] == "alert" else 0
+
+
+def _port_refused(port: int) -> bool:
+    """True, with the reason printed, when port cannot be listened on (argparse takes any int; bind() then raises)."""
+    if 1 <= port <= 65535:
+        return False
+    print(f"smlops: --port must be between 1 and 65535, got {port}", file=sys.stderr)
+    return True
 
 
 def _cmd_serve(args: argparse.Namespace) -> int:
@@ -388,6 +434,8 @@ def _cmd_serve(args: argparse.Namespace) -> int:
     import os
 
     from .serve.bundle import BundleError, load_verified
+    if _port_refused(args.port):
+        return 2
     key = args.public_key or os.environ.get("SMLOPS_VERIFY_KEY")
     if not key:
         print("smlops: a public key is required to serve (--public-key or SMLOPS_VERIFY_KEY); "
@@ -401,8 +449,16 @@ def _cmd_serve(args: argparse.Namespace) -> int:
     from .serve.auth import KeyFileError, load as load_keys
     try:
         served = load_verified(args.bundle, key)
+    except (BundleError, OSError) as exc:
+        print(f"smlops: {exc}", file=sys.stderr)
+        return 2
+    except Exception as exc:     # signed, yet skops, zipfile or MLflow cannot load it: whatever they raise, never serve
+        print(f"smlops: refusing to serve: the signed model in {args.bundle} cannot be loaded "
+              f"({type(exc).__name__}: {exc})", file=sys.stderr)
+        return 2
+    try:
         api_keys = load_keys(keys_file)
-    except (BundleError, KeyFileError, OSError) as exc:
+    except (KeyFileError, OSError) as exc:
         print(f"smlops: {exc}", file=sys.stderr)
         return 2
     import uvicorn
@@ -437,6 +493,8 @@ def _cmd_alert_relay(args: argparse.Namespace) -> int:
     if not args.dry_run and not (args.repo and args.github_token_file):
         print("smlops: --repo and --github-token-file go together", file=sys.stderr)
         return 2
+    if _port_refused(args.port):
+        return 2
     if not (math.isfinite(args.cooldown) and args.cooldown >= 0):     # float() takes nan and inf
         print("smlops: --cooldown must be a finite number of seconds, 0 or more", file=sys.stderr)
         return 2
@@ -459,6 +517,7 @@ def _cmd_alert_relay(args: argparse.Namespace) -> int:
 
 def _cmd_package(args: argparse.Namespace) -> int:
     import mlflow
+    from mlflow.exceptions import MlflowException
 
     from .safeload import UnsafeModelError
     from .serve.package import PackageError, package
@@ -469,6 +528,9 @@ def _cmd_package(args: argparse.Namespace) -> int:
     except (PackageError, SignatureError, UnsafeModelError, OSError) as exc:
         print(f"smlops: {exc}", file=sys.stderr)
         return 1
+    except MlflowException as exc:                    # the champion's files could not be fetched
+        print(f"smlops: cannot read {args.model_name} from the registry: {exc.message}", file=sys.stderr)
+        return 1
     print(f"smlops: wrote bundle and Dockerfile to {out}; build it with: docker build -t <registry>/<model>:<version> {out}",
           file=sys.stderr)
     return 0
@@ -476,7 +538,10 @@ def _cmd_package(args: argparse.Namespace) -> int:
 
 def _cmd_api_keys(args: argparse.Namespace) -> int:
     from .serve.auth import KeyFileError, add_client
-    Path(args.file).parent.mkdir(parents=True, exist_ok=True)
+    try:
+        Path(args.file).parent.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        return _cannot_write(exc, args.file)
     try:
         key = add_client(args.file, args.client)
     except (KeyFileError, OSError) as exc:
@@ -495,6 +560,8 @@ def _cmd_keys(args: argparse.Namespace) -> int:
     except SignatureError as exc:
         print(f"smlops: {exc}", file=sys.stderr)
         return 1
+    except OSError as exc:
+        return _cannot_write(exc, args.output)
     print(f"smlops: wrote {private} (keep it private) and {public} (share it with verifiers)", file=sys.stderr)
     return 0
 
@@ -548,7 +615,13 @@ def _cmd_promote(args: argparse.Namespace) -> int:
 def _cmd_audit_summary(args: argparse.Namespace) -> int:
     from .audit import markdown, summarize
     try:
-        lines = sys.stdin.read().splitlines() if args.log == "-" else Path(args.log).read_text().splitlines()
+        # A byte that is not UTF-8 spoils its own line, which summarize skips, not the whole log.
+        if args.log == "-":
+            if hasattr(sys.stdin, "reconfigure"):
+                sys.stdin.reconfigure(errors="replace")
+            lines = sys.stdin.read().splitlines()
+        else:
+            lines = Path(args.log).read_bytes().decode("utf-8", "replace").splitlines()
     except OSError as exc:
         print(f"smlops: {exc}", file=sys.stderr)
         return 2
@@ -560,7 +633,10 @@ def _cmd_load(args: argparse.Namespace) -> int:
     from .load import LoadError, judge, load_objectives, markdown, run
     try:
         objectives = load_objectives(args.objectives)
-        key = (Path(args.api_key_file).read_text() if args.api_key_file else sys.stdin.read()).strip()
+        try:
+            key = (Path(args.api_key_file).read_text() if args.api_key_file else sys.stdin.read()).strip()
+        except UnicodeDecodeError:
+            raise LoadError(f"{args.api_key_file or 'stdin'} is not a text file; give the client's API key") from None
         if not key:
             raise LoadError("no API key: give --api-key-file or pass the key on stdin")
         report = run(args.url, key, args.requests, args.concurrency, args.tickets, rate=args.rate)
@@ -631,7 +707,7 @@ def _cmd_versions(args: argparse.Namespace) -> int:
     early = [r for r in rows if r.pinned_early]
     if early:
         print(f"smlops: {len(early)} pin(s) younger than {MIN_RELEASE_AGE_DAYS} days: "
-              + ", ".join(f"{r.component} {r.pinned} (published {r.published}, adoptable from {r.adoptable_on})"
+              + ", ".join(f"{r.component} {r.pinned} (published {r.pinned_on}, adoptable from {r.pinned_adoptable_on})"
                           for r in early), file=sys.stderr)
     if not node_ok:
         print("smlops: KIND_NODE_IMAGE is not an image the pinned kind release lists", file=sys.stderr)

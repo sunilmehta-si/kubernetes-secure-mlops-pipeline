@@ -79,6 +79,56 @@ def function(script: str, name: str) -> str:
     return text[start:text.index("\n}\n", start) + 3]
 
 
+class InstallPlatformTests(unittest.TestCase):
+    def test_a_second_run_on_an_installed_cluster_takes_back_the_fields_it_changed(self):
+        # After applying KServe and Kyverno server-side, the script edits what it applied: the KServe configmap
+        # (client-side apply) and the Kyverno admission controller's args (kubectl patch). On a second run, the
+        # server-side apply then conflicts with those managers over the same fields and the install failed, after
+        # six retries for KServe. Every server-side apply must take its fields back (--force-conflicts).
+        text = (ROOT / "scripts/install-platform.sh").read_text()
+        applies = [line.strip() for line in text.splitlines()
+                   if "apply --server-side" in line and not line.lstrip().startswith("#")]
+        self.assertEqual(len(applies), 3, applies)
+        with tempfile.TemporaryDirectory() as d:
+            stub(d, "kubectl", 'case " $* " in *" --server-side "*) case " $* " in *" --force-conflicts "*) ;; '
+                               '*) echo "error: Apply failed with 1 conflict: conflict with kubectl-patch" >&2; '
+                               'exit 1 ;; esac ;; esac; exit 0')
+            env = {**os.environ, "PATH": f"{d}:{os.environ['PATH']}"}
+            for line in applies:
+                with self.subTest(line=line):
+                    run = subprocess.run(["bash", "-c", "set -euo pipefail\nretry() { \"$@\"; }\n"
+                                          f"kserve_crds=a kserve=b kyverno=c\n{line}\n"],
+                                         env=env, capture_output=True, text=True)
+                    self.assertEqual(run.returncode, 0, run.stderr)
+
+
+class InstallMonitoringTests(unittest.TestCase):
+    def test_a_rerun_restarts_what_reads_its_config_only_at_start(self):
+        # Prometheus and Alertmanager read their config and rules only when they start, and the relay its token
+        # hashes. Re-run on a cluster that had them, the script updated the ConfigMaps and Secrets and the pods kept
+        # the old rules, routes and hashes: not the rules CI tested (check-monitoring.sh then failed on the rule
+        # count), and with a new WORK the relay refused Alertmanager's new token.
+        with tempfile.TemporaryDirectory() as d:
+            stub(d, "kubectl", '[ "$1 $2" = "config current-context" ] && echo kind-smlops && exit 0\n'
+                               'case " $* " in *" -f - "*) cat >/dev/null ;; esac\n'
+                               'echo "$@" >> "$(dirname "$0")/calls"')
+            stub(d, "smlops", 'echo token-not-real')
+            stub(d, "envsubst", 'cat')
+            Path(d, "images.env").write_text("SERVER_IMAGE=kind-registry:5000/smlops-server@sha256:" + "1" * 64 + "\n")
+            env = {**os.environ, "PATH": f"{d}:{os.environ['PATH']}"}
+            run = subprocess.run(["bash", str(ROOT / "scripts/install-monitoring.sh"), d], env=env,
+                                 capture_output=True, text=True, stdin=subprocess.DEVNULL)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            calls = Path(d, "calls").read_text().splitlines()
+        last_config = max(i for i, c in enumerate(calls) if "apply" in c)
+        restarts = [i for i, c in enumerate(calls) if "rollout restart" in c]
+        self.assertTrue(restarts, "nothing restarted after the config was applied")
+        restarted = " ".join(calls[i] for i in restarts)
+        for deployment in ("deployment/prometheus", "deployment/alertmanager", "deployment/alert-relay"):
+            self.assertIn(deployment, restarted)
+        self.assertGreater(min(restarts), last_config)
+
+
 class PublishTests(unittest.TestCase):
     def test_a_failed_build_or_push_is_not_replaced_by_the_tags_old_digest(self):
         # push() runs inside $(...), where bash drops set -e: a failed build or push went on to ask the registry for
@@ -104,6 +154,31 @@ class PublishTests(unittest.TestCase):
             script = "set -euo pipefail\n" + function("publish-model.sh", "push") + "push ctx kind-registry:5000/x:v1\n"
             run = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True)
             self.assertEqual((run.returncode, run.stdout), (0, f"kind-registry:5000/x@{digest}\n"), run.stderr)
+
+    def test_nothing_is_published_with_provenance_naming_a_commit_it_was_not_built_from(self):
+        # The server image is built from the working tree and its signed provenance names HEAD as its source; with
+        # uncommitted changes to what the image copies, the attestation said the image came from a commit it did not.
+        import re
+        text = (ROOT / "scripts/publish-model.sh").read_text()
+        guarded = re.search(r"git status --porcelain -- ([^)]*)\)", text).group(1).split()
+        dockerfile = (ROOT / "Dockerfile").read_text()
+        copied = [w.rstrip("/") for line in dockerfile.splitlines()
+                  if line.startswith("COPY ") and "--from=" not in line for w in line.split()[1:-1]]
+        self.assertTrue(copied)
+        for path in ["Dockerfile", *copied]:
+            self.assertIn(path, guarded, f"{path} goes into the image but a change to it is not checked")
+        for status, expected in ((" M secure_mlops/serve/app.py", 1), ("?? configs/new.yaml", 1), ("", 3)):
+            with self.subTest(status=status), tempfile.TemporaryDirectory() as d:
+                stub(d, "git", f'[ "$1" = status ] && {{ printf "%s" "{status}"; exit 0; }}; echo 1234567')
+                stub(d, "smlops", 'echo "$@" >> "$(dirname "$0")/calls"; exit 3')    # the first step after the check
+                stub(d, "docker", 'echo "$@" >> "$(dirname "$0")/calls"; exit 3')
+                env = {**os.environ, "PATH": f"{d}:{os.environ['PATH']}"}
+                run = subprocess.run(["bash", str(ROOT / "scripts/publish-model.sh"), str(Path(d, "work"))],
+                                     env=env, capture_output=True, text=True)
+                self.assertEqual(run.returncode, expected, run.stderr)
+                if expected == 1:
+                    self.assertIn("refusing to publish", run.stderr)
+                    self.assertFalse(Path(d, "calls").exists(), "something was built or trained anyway")
 
 
 class AlertRoutingScriptTests(unittest.TestCase):
@@ -231,6 +306,21 @@ class LoadDrillTests(unittest.TestCase):
             self.assertEqual(run.returncode, 0, run.stderr)
             args = Path(d, "args").read_text().split("\n")[:-1]
         self.assertEqual(kubectl_deletes(args), {("pod", "load-1"), ("secret", "smlops-load-key")})
+
+    def test_the_servers_p95_is_judged_unrounded(self):
+        # The Prometheus p95 was rounded to 0.1 ms before it was compared, so 250.04 ms passed a 250 ms objective.
+        text = (ROOT / "scripts/drill-load.sh").read_text()
+        step = text[text.index("# The server's own view"):text.index('exit "$failed"')]
+        for seconds, verdict in (("0.25004", "FAIL"), ("0.25", "PASS"), ("0.0048", "PASS"), ("0.2501", "FAIL")):
+            with self.subTest(seconds=seconds), tempfile.TemporaryDirectory() as d:
+                answer = '{"data": {"result": [{"value": [0, "%s"]}]}}' % seconds      # Prometheus's query reply
+                stub(d, "kubectl", f"echo '{answer}'")
+                stub(d, "sleep", "exit 0")
+                env = {**os.environ, "PATH": f"{d}:{os.environ['PATH']}"}
+                run = subprocess.run(["bash", "-c", f"set -euo pipefail\nfailed=0\n{step}echo \"failed=$failed\"\n"],
+                                     cwd=ROOT, env=env, capture_output=True, text=True)
+                self.assertEqual(run.returncode, 0, run.stderr)
+                self.assertIn(f"{verdict}: the server's own p95", run.stdout)
 
 
 class DeployWaitTests(unittest.TestCase):

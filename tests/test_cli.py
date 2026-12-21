@@ -673,3 +673,260 @@ class UnwritableOutputCliTests(unittest.TestCase):
             with mock.patch.object(promotion, "promotion_request", return_value="body\n"):
                 self.assertEqual(main(["promotion-request", "-o", missing]), 2)
         self.assertEqual(err.getvalue().count("No such file or directory"), 2)
+
+
+class VerifyEmptyKeyCliTests(unittest.TestCase):
+    def test_an_empty_public_key_is_refused_not_read_as_verification_off(self):
+        # registry.load reads an empty key as "no key" and loads the model unchecked, so `--public-key "$UNSET"`
+        # printed "verified: every file matches its signature" for a model whose signature was never looked at
+        from contextlib import redirect_stderr
+        from unittest import mock
+
+        from secure_mlops import registry
+        with redirect_stderr(io.StringIO()) as err, \
+                mock.patch.object(registry, "by_alias", return_value=registry.Version("ticket-router", "1")), \
+                mock.patch("mlflow.MlflowClient"), mock.patch.object(registry, "load") as load:
+            for key in ("", "  "):
+                with self.subTest(key=key):
+                    self.assertEqual(main(["verify", "--public-key", key]), 2)
+            load.assert_not_called()
+        self.assertNotIn("every file matches", err.getvalue())
+        self.assertIn("--public-key is empty", err.getvalue())
+
+
+class VersionsPinnedEarlyThenSupersededCliTests(unittest.TestCase):
+    def test_strict_fails_on_a_young_pin_though_a_newer_release_is_out(self):
+        # a pin bumped to a release two days old passed --strict as soon as a newer, also young, release appeared
+        from contextlib import redirect_stderr
+        from datetime import date, timedelta
+        from unittest import mock
+
+        from secure_mlops import versions
+        pins = versions.load_pins()
+        pin_of = {repo: pins[name] for name, repo in versions.COMPONENTS.items()}
+        fresh = versions.Release("v9.9.9", date.today())
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()) as err, \
+                mock.patch.object(versions, "github_latest", lambda repo: fresh), \
+                mock.patch.object(versions, "github_stable",
+                                  lambda repo: [fresh, versions.Release(pin_of[repo], date.today() - timedelta(days=2))]), \
+                mock.patch.object(versions, "github_release_body", lambda repo, tag: pins["KIND_NODE_IMAGE"]):
+            self.assertEqual(main(["versions", "--strict"]), 1)
+        self.assertIn(f"HELM_VERSION {pins['HELM_VERSION']} (published {date.today() - timedelta(days=2)}, adoptable",
+                      err.getvalue())
+
+
+class AuditSummaryUndecodableCliTests(unittest.TestCase):
+    def test_a_line_that_is_not_utf8_is_skipped_not_a_traceback(self):
+        # kubectl logs interleave whatever the containers wrote; one byte that is not UTF-8 ended the summary in a
+        # UnicodeDecodeError, on a file or on stdin, instead of counting that line as skipped like any other
+        import json
+        import tempfile
+        from contextlib import redirect_stderr
+        from pathlib import Path
+        from unittest import mock
+        event = json.dumps({"event": "predict", "client": "support-tool", "tickets": 2, "digest": "sha256:aa"}).encode()
+        data = event + b"\n\xff\xfe binary noise\n" + event + b"\n"
+        with tempfile.TemporaryDirectory() as d, redirect_stdout(io.StringIO()) as out, redirect_stderr(io.StringIO()):
+            log = Path(d, "audit.log")
+            log.write_bytes(data)
+            self.assertEqual(main(["audit-summary", str(log)]), 0)
+            with mock.patch("sys.stdin", io.TextIOWrapper(io.BytesIO(data), encoding="utf-8")):
+                self.assertEqual(main(["audit-summary", "-"]), 0)
+        self.assertEqual(out.getvalue().count("| support-tool | 2 | 4 | 0 | - |"), 2)
+        self.assertEqual(out.getvalue().count("1 line"), 2, out.getvalue())
+
+
+class LoadKeyFileUndecodableCliTests(unittest.TestCase):
+    def test_a_key_file_that_is_not_text_is_refused_with_a_message(self):
+        # a binary file given as --api-key-file (the signing key's DER form, say) was a UnicodeDecodeError traceback
+        import tempfile
+        from contextlib import redirect_stderr
+        from pathlib import Path
+        from unittest import mock
+
+        from secure_mlops import load
+        with tempfile.TemporaryDirectory() as d, redirect_stderr(io.StringIO()) as err, \
+                mock.patch.object(load, "run") as run:
+            key = Path(d, "key.der")
+            key.write_bytes(b"\x30\x82\xff\xfe")
+            self.assertEqual(main(["load", "--url", "http://127.0.0.1:9/x", "--api-key-file", str(key)]), 2)
+            run.assert_not_called()
+        self.assertIn(f"smlops: {key} is not a text file", err.getvalue())
+
+
+class ListenPortCliTests(unittest.TestCase):
+    def test_a_port_outside_1_to_65535_is_refused_before_the_server_starts(self):
+        # argparse takes any int: serve and alert-relay printed that they were listening, then uvicorn ended in an
+        # OverflowError traceback from bind()
+        import tempfile
+        from contextlib import redirect_stderr
+        from pathlib import Path
+        from unittest import mock
+
+        from secure_mlops.serve.auth import add_client
+        from tests.test_serve_bundle import make_bundle
+        with tempfile.TemporaryDirectory() as d, redirect_stderr(io.StringIO()) as err:
+            _, public = make_bundle(Path(d, "b"), Path(d, "keys"))
+            add_client(Path(d, "api-keys.txt"), "support")
+            commands = (["serve", "--bundle", f"{d}/b", "--public-key", str(public), "--api-keys", f"{d}/api-keys.txt"],
+                        ["alert-relay", "--api-keys", f"{d}/api-keys.txt", "--dry-run"])
+            for command in commands:
+                for port in ("0", "-1", "65536", "70000"):
+                    with self.subTest(command=command[0], port=port), mock.patch("uvicorn.run") as run:
+                        self.assertEqual(main([*command, "--port", port]), 2)
+                        run.assert_not_called()
+                with mock.patch("uvicorn.run") as run:
+                    self.assertEqual(main([*command, "--port", "65535"]), 0)
+                    run.assert_called_once()
+        self.assertIn("--port must be between 1 and 65535", err.getvalue())
+        self.assertNotIn("on 0.0.0.0:70000", err.getvalue())
+
+
+class OutputUnderAFileCliTests(unittest.TestCase):
+    def test_an_output_directory_that_cannot_be_made_is_an_error_not_a_traceback(self):
+        # data generate, keys generate, api-keys add and pipeline compile made their output directory outside any
+        # handler, so a path under an existing file ended in a FileExistsError or NotADirectoryError traceback
+        import tempfile
+        from contextlib import redirect_stderr
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as d, redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()) as err:
+            blocker = Path(d, "file")
+            blocker.write_text("")
+            for argv in (["data", "generate", "--n", "300", "-o", f"{blocker}/data"],
+                         ["keys", "generate", "-o", f"{blocker}/keys"],
+                         ["api-keys", "add", "--client", "support", "--file", f"{blocker}/keys/api-keys.txt"],
+                         ["pipeline", "compile", "-o", f"{blocker}/pipelines/p.yaml"]):
+                with self.subTest(command=argv[:2]):
+                    self.assertEqual(main(argv), 2)
+        self.assertEqual(err.getvalue().count(f"smlops: cannot write {blocker}/"), 4, err.getvalue())
+
+
+class RegistryFilesUnreachableCliTests(unittest.TestCase):
+    def test_model_files_the_registry_cannot_fetch_are_an_error_not_a_traceback(self):
+        # with a sqlite registry the artifacts sit under ./mlruns of wherever training ran; verify, drift and package
+        # run from another directory ended in an MlflowException traceback from download_artifacts
+        from contextlib import redirect_stderr
+        from unittest import mock
+
+        from mlflow.exceptions import MlflowException
+
+        from secure_mlops import registry
+        from secure_mlops.serve import package
+        gone = MlflowException("Failed to download artifacts from path 'model.sig.json'")
+        with redirect_stderr(io.StringIO()) as err, redirect_stdout(io.StringIO()), \
+                mock.patch.object(registry, "by_alias", return_value=registry.Version("ticket-router", "1")), \
+                mock.patch("mlflow.MlflowClient"), mock.patch.object(registry, "load", side_effect=gone), \
+                mock.patch.object(package, "package", side_effect=gone):
+            self.assertEqual(main(["verify", "--public-key", "k.pem"]), 2)
+            self.assertEqual(main(["drift", "--reference", "a.csv", "--current", "b.csv"]), 2)
+            self.assertEqual(main(["package", "--public-key", "k.pem", "-o", "never-written"]), 1)
+        self.assertEqual(err.getvalue().count("Failed to download artifacts from path 'model.sig.json'"), 3)
+        self.assertNotIn("NOT VERIFIED", err.getvalue())
+
+
+class TrainRegistryUnusableCliTests(unittest.TestCase):
+    def test_a_tracking_uri_mlflow_cannot_use_is_an_error_not_a_traceback(self):
+        # a mistyped --tracking-uri (or a registry server that is down) ended train in an MlflowException traceback
+        import tempfile
+        from contextlib import redirect_stderr
+        from pathlib import Path
+        from unittest import mock
+
+        import mlflow
+        from mlflow.exceptions import MlflowException
+
+        from secure_mlops import steps
+        root = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as d, redirect_stderr(io.StringIO()) as err, \
+                mock.patch.object(steps, "train_and_gate", side_effect=MlflowException("registry unavailable")):
+            try:
+                self.assertEqual(main(["train", "--data", d, "--tracking-uri", "bogus://x", "-o", f"{d}/out",
+                                       "--config", str(root / "configs/train.yaml"),
+                                       "--gate", str(root / "configs/gate.yaml")]), 2)
+            finally:
+                mlflow.set_tracking_uri("")
+        self.assertIn("smlops: registry unavailable", err.getvalue())
+
+
+class RunLocalDataSpecCliTests(unittest.TestCase):
+    def test_tickets_seed_or_drift_data_generate_refuses_are_refused_before_the_pipeline_runs(self):
+        # data generate refuses --drift 2 or --n 3 with the reason; run-local started the pipeline anyway, and its
+        # data step failed with nothing but "the pipeline failed before publishing a model; see the step logs"
+        import tempfile
+        from contextlib import redirect_stderr
+        from unittest import mock
+
+        import mlflow
+
+        from secure_mlops import pipeline
+        with tempfile.TemporaryDirectory() as d, redirect_stderr(io.StringIO()) as err, \
+                mock.patch("kfp.local.init"), mock.patch.object(pipeline, "training_pipeline") as run:
+            try:
+                for flag, value, reason in (("--drift", "2", "drift must be between 0 and 1"),
+                                            ("--n", "3", "n must be at least"), ("--seed", "-1", "seed must be")):
+                    with self.subTest(flag=flag):
+                        self.assertEqual(main(["pipeline", "run-local", flag, value,
+                                               "--tracking-uri", f"sqlite:///{d}/mlflow.db", "-o", d]), 2)
+                        self.assertIn(f"smlops: {reason}", err.getvalue())
+            finally:
+                mlflow.set_tracking_uri("")
+        run.assert_not_called()
+
+
+class ServeUnloadableModelCliTests(unittest.TestCase):
+    def test_a_signed_model_that_cannot_be_loaded_is_refused_not_a_traceback(self):
+        # load_verified's errors were caught only as BundleError, KeyFileError or OSError: a signed bundle whose skops
+        # file is not a zip (BadZipFile), whose metadata lacks a field (KeyError) or that MLflow refuses
+        # (MlflowException) ended serve in a traceback instead of the refusal every other bad bundle gets
+        import tempfile
+        from contextlib import redirect_stderr
+        from pathlib import Path
+        from unittest import mock
+
+        from mlflow.exceptions import MlflowException
+
+        from secure_mlops.serve import bundle
+        from secure_mlops.serve.auth import add_client
+        from secure_mlops.signing import sign
+        from tests.test_serve_bundle import make_bundle
+        with tempfile.TemporaryDirectory() as d, redirect_stderr(io.StringIO()) as err, \
+                mock.patch("uvicorn.run") as run:
+            root = Path(d, "b")
+            private, public = make_bundle(root, Path(d, "keys"))
+            (root / "model" / "model.skops").write_bytes(b"not a zip")          # broken, but signed as it is
+            (root / "model.sig.json").unlink()
+            sign(root / "model", root / "model.sig.json", private)
+            add_client(Path(d, "api-keys.txt"), "support")
+            argv = ["serve", "--bundle", str(root), "--public-key", str(public), "--api-keys", f"{d}/api-keys.txt"]
+            self.assertEqual(main(argv), 2)
+            with mock.patch.object(bundle, "safe_load", side_effect=MlflowException("model flavor is unreadable")):
+                self.assertEqual(main(argv), 2)
+            run.assert_not_called()
+        self.assertEqual(err.getvalue().count(f"smlops: refusing to serve: the signed model in {root} cannot be "
+                                              "loaded"), 2, err.getvalue())
+        self.assertIn("model flavor is unreadable", err.getvalue())
+
+
+class UnreadableRegistryCliTests(unittest.TestCase):
+    """A registry that cannot answer is reported as such, not as a model with no champion."""
+
+    def test_drift_and_rollback_report_the_registry_error(self):
+        from contextlib import redirect_stderr
+        from unittest import mock
+
+        from mlflow.exceptions import MlflowException
+        from mlflow.protos import databricks_pb2 as codes
+
+        from secure_mlops import registry
+        client = mock.Mock()
+        client.get_model_version_by_alias.side_effect = MlflowException(
+            "Model Registry features are not supported by the store", error_code=codes.FEATURE_DISABLED)
+        for argv in (["drift", "--reference", "r.csv", "--current", "c.csv", "--tracking-uri", "bogus://x"],
+                     ["rollback", "--tracking-uri", "bogus://x"]):
+            err = io.StringIO()
+            with self.subTest(command=argv[0]), mock.patch.object(registry, "MlflowClient", return_value=client), \
+                    mock.patch("mlflow.set_tracking_uri"), redirect_stderr(err):
+                self.assertEqual(main(argv), 2)
+            self.assertIn("cannot read ticket-router from the registry", err.getvalue())
+            self.assertNotIn("no champion", err.getvalue())
+            self.assertNotIn("no previous champion", err.getvalue())

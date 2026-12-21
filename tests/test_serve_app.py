@@ -82,6 +82,18 @@ class InputLimitTests(unittest.TestCase):
                 self.assertEqual(r.status_code, 422)
                 self.assertIn("detail", r.json())
 
+    def test_nan_or_infinity_in_a_request_is_answered_with_valid_json(self):
+        # Python's JSON parser takes NaN and Infinity; the 422 echoed them back bare, which no strict parser reads
+        def strict(text):
+            return json.loads(text, parse_constant=lambda name: self.fail(f"{name} in the response"))
+        for path, body in (("predict", b'{"instances": [{"text": NaN}]}'), ("predict", b'{"instances": -Infinity}'),
+                           ("feedback", b'{"request_id": "r-1", "teams": [Infinity]}')):
+            with self.subTest(body=body):
+                r = self.client.post(f"/v1/models/ticket-router:{path}", content=body,
+                                     headers={"content-type": "application/json"})
+                self.assertEqual(r.status_code, 422)
+                self.assertIn("detail", strict(r.text))
+
     def test_oversized_bodies_are_refused_before_parsing(self):
         from secure_mlops.serve.app import MAX_BODY_BYTES
         big = b'{"instances": [' + b'{"text": "x"},' * (MAX_BODY_BYTES // 14) + b'{"text": "x"}]}'
@@ -393,3 +405,28 @@ class FeedbackTests(unittest.TestCase):
         line = json.loads(logs.records[-1].getMessage())
         self.assertEqual((line["event"], line["client"], line["tickets"]), ("feedback", "tester", 2))
         self.assertNotIn("parcel", logs.output[-1])
+
+    def test_feedback_that_crashes_is_counted_as_an_error_and_not_as_counted(self):
+        # docs/monitoring.md: every feedback request is counted, or refused and why; one that crashed in the handler
+        # was counted under no outcome, or as "counted" when the crash came after the counter
+        from secure_mlops.serve.feedback import LiveAccuracy
+
+        class Broken(LiveAccuracy):
+            def observe(self, pairs):
+                raise RuntimeError("window failed")
+        client = TestClient(create_app(self.served, KEYS, accuracy=Broken(None)), headers=AUTH,
+                            raise_server_exceptions=False)
+        client.post("/v1/models/ticket-router:predict", headers={"X-Request-ID": "fb-5"},
+                    json={"instances": [{"text": "parcel never arrived"}]})
+        r = client.post("/v1/models/ticket-router:feedback", json={"request_id": "fb-5", "teams": ["shipping"]})
+        text = client.get("/metrics").text
+        self.assertEqual(r.status_code, 500)
+        self.assertIn('smlops_feedback_requests_total{outcome="error"} 1.0', text)
+        self.assertIn('smlops_feedback_requests_total{outcome="counted"} 0.0', text)
+
+    def test_feedback_for_another_model_is_counted_with_its_reason(self):
+        # a 404 for a model this server does not serve was counted under no outcome: a support tool configured
+        # with the wrong model name looked like no feedback at all, not like feedback being refused
+        self.assertEqual(self.send({"request_id": "fb-1", "teams": ["shipping", "billing"]}, name="other").status_code,
+                         404)
+        self.assertIn('smlops_feedback_requests_total{outcome="unknown-model"} 1.0', self.client.get("/metrics").text)

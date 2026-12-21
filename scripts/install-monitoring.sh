@@ -39,6 +39,10 @@ kubectl -n monitoring create secret generic alert-relay-keys --from-file "api-ke
 kubectl -n monitoring create configmap alertmanager-config \
   --from-file=alertmanager.yml=deploy/monitoring/alertmanager.yml --dry-run=client -o yaml | kubectl apply -f -
 envsubst '${SERVER_IMAGE}' < deploy/monitoring/alerting.yaml | kubectl apply -f -
+# Prometheus and Alertmanager read their config and rules, and the relay its token hashes, only when they start: on a
+# cluster that already runs them, what was just applied would otherwise not be what they run (a new WORK's relay
+# token would even be refused). On a first install this restarts pods that have only just started.
+kubectl -n monitoring rollout restart deployment/prometheus deployment/alertmanager deployment/alert-relay
 
 for d in prometheus alertmanager alert-relay; do
   kubectl -n monitoring rollout status "deployment/$d" --timeout=300s

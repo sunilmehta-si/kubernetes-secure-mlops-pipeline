@@ -6,7 +6,7 @@ from secure_mlops.config import TrainConfig
 from secure_mlops.data import DataSpec, generate
 from secure_mlops.dataset import split
 from secure_mlops.profile import reference_profile
-from secure_mlops.serve.live_drift import LiveDrift, model_vocabulary
+from secure_mlops.serve.live_drift import LiveDrift, model_vocabulary, new_word_rate
 from secure_mlops.train import features, train
 
 SPLITS = split(pd.DataFrame(generate(DataSpec(n=3000))))
@@ -43,3 +43,22 @@ class LiveDriftTests(unittest.TestCase):
                                               "new_word_ratio": None})
         with self.assertRaises(ValueError):
             LiveDrift(REFERENCE, frozenset(), window=10, min_tickets=20)
+
+    def test_words_in_any_script_or_with_accents_are_words(self):
+        # [a-z]+ found no words at all in a ticket written in another script, so a wave of them lowered the new-word
+        # rate instead of raising it; and the vectorizer strips accents, so "café" is its known word "cafe"
+        vocab = frozenset({"cafe", "refund"})
+        self.assertEqual(new_word_rate(["Возврат денег за заказ", "返金してください"], vocab), 1.0)
+        self.assertEqual(new_word_rate(["Café REFUND"], vocab), 0.0)
+        monitor = LiveDrift(REFERENCE, vocab, window=10, min_tickets=2)
+        monitor.observe(["refund", "Возврат денег за заказ"], ["billing"] * 2)
+        self.assertEqual(monitor.snapshot()["new_word_rate"], 0.8)
+
+    def test_the_ratio_is_taken_from_the_exact_rate_not_the_rounded_one(self):
+        # the ratio divided the rate after it was rounded to 4 decimals: against a small baseline 1 new word in 7002
+        # read as 0.0001, a ratio of 1.0, when it is 1.43 and over the alert threshold
+        monitor = LiveDrift(REFERENCE, frozenset({"known"}), window=10, min_tickets=2, baseline_new_word_rate=0.0001)
+        monitor.observe(["zzz " + "known " * 7000, "known"], ["billing"] * 2)
+        snapshot = monitor.snapshot()
+        self.assertEqual(snapshot["new_word_rate"], 0.0001)
+        self.assertEqual(snapshot["new_word_ratio"], round(1 / 7002 / 0.0001, 3))

@@ -117,13 +117,13 @@ PASS: smlops verify-image refused the signed without provenance image before any
 PASS: a client outside the allowed namespaces could not reach the model
 PASS: a request without an API key was refused (401)
 PASS: Prometheus scrapes the served model, digest sha256:e55fba06b4f7...
-PASS: all 13 alert rules loaded
+PASS: all 14 alert rules loaded
 PASS: live drift is measuring the 2 tickets served so far
 PASS: a drift alert reached the relay, which would start retraining (dry run, no GitHub token here)
 PASS: agents' feedback on a prediction was counted (2 tickets)
 PASS: 300 requests from inside the cluster met the serving objectives (client view)
 PASS: the server's own p95 over the run was 4.8 ms, within the 250 ms objective (Prometheus view)
-PASS: the endpoint runs the dev release of chart ticket-router-0.3.0, synced under project ml-serving-dev
+PASS: the endpoint runs the dev release of chart ticket-router-0.3.2, synced under project ml-serving-dev
 ```
 
 (Twenty-five checks in all; [docs/serving.md](docs/serving.md) lists every one.) Releases are rendered manifests with
@@ -152,7 +152,7 @@ differs from what the chart renders for it.
 
 The server measures its own traffic against the training profile signed into the model: the mix of predicted teams
 (PSI) and the share of words its vectorizer has never seen, as a multiple of the model's own baseline. Prometheus
-alerts on both with the same thresholds as the batch drift check; thirteen alert rules are unit-tested with promtool on
+alerts on both with the same thresholds as the batch drift check; fourteen alert rules are unit-tested with promtool on
 every push, and a Grafana dashboard is generated from code.
 
 Drift says traffic changed; only labels say whether the model got worse. Support agents confirm the right team for
