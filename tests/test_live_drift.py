@@ -53,3 +53,12 @@ class LiveDriftTests(unittest.TestCase):
         monitor = LiveDrift(REFERENCE, vocab, window=10, min_tickets=2)
         monitor.observe(["refund", "Возврат денег за заказ"], ["billing"] * 2)
         self.assertEqual(monitor.snapshot()["new_word_rate"], 0.8)
+
+    def test_the_ratio_is_taken_from_the_exact_rate_not_the_rounded_one(self):
+        # the ratio divided the rate after it was rounded to 4 decimals: against a small baseline 1 new word in 7002
+        # read as 0.0001, a ratio of 1.0, when it is 1.43 and over the alert threshold
+        monitor = LiveDrift(REFERENCE, frozenset({"known"}), window=10, min_tickets=2, baseline_new_word_rate=0.0001)
+        monitor.observe(["zzz " + "known " * 7000, "known"], ["billing"] * 2)
+        snapshot = monitor.snapshot()
+        self.assertEqual(snapshot["new_word_rate"], 0.0001)
+        self.assertEqual(snapshot["new_word_ratio"], round(1 / 7002 / 0.0001, 3))

@@ -74,7 +74,8 @@ class LiveDrift:
         if self.reference:
             out["psi_predicted_team"] = round(psi(self.reference, Counter(team for team, _, _ in rows)), 4)
         words = sum(n for _, _, n in rows)
-        out["new_word_rate"] = round(sum(new for _, new, _ in rows) / words, 4) if words else 0.0
+        rate = sum(new for _, new, _ in rows) / words if words else 0.0
+        out["new_word_rate"] = round(rate, 4)
         if self.baseline:
-            out["new_word_ratio"] = round(out["new_word_rate"] / self.baseline, 3)
+            out["new_word_ratio"] = round(rate / self.baseline, 3)     # from the exact rate, not the rounded one
         return out
