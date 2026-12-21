@@ -713,3 +713,24 @@ class VersionsPinnedEarlyThenSupersededCliTests(unittest.TestCase):
             self.assertEqual(main(["versions", "--strict"]), 1)
         self.assertIn(f"HELM_VERSION {pins['HELM_VERSION']} (published {date.today() - timedelta(days=2)}, adoptable",
                       err.getvalue())
+
+
+class AuditSummaryUndecodableCliTests(unittest.TestCase):
+    def test_a_line_that_is_not_utf8_is_skipped_not_a_traceback(self):
+        # kubectl logs interleave whatever the containers wrote; one byte that is not UTF-8 ended the summary in a
+        # UnicodeDecodeError, on a file or on stdin, instead of counting that line as skipped like any other
+        import json
+        import tempfile
+        from contextlib import redirect_stderr
+        from pathlib import Path
+        from unittest import mock
+        event = json.dumps({"event": "predict", "client": "support-tool", "tickets": 2, "digest": "sha256:aa"}).encode()
+        data = event + b"\n\xff\xfe binary noise\n" + event + b"\n"
+        with tempfile.TemporaryDirectory() as d, redirect_stdout(io.StringIO()) as out, redirect_stderr(io.StringIO()):
+            log = Path(d, "audit.log")
+            log.write_bytes(data)
+            self.assertEqual(main(["audit-summary", str(log)]), 0)
+            with mock.patch("sys.stdin", io.TextIOWrapper(io.BytesIO(data), encoding="utf-8")):
+                self.assertEqual(main(["audit-summary", "-"]), 0)
+        self.assertEqual(out.getvalue().count("| support-tool | 2 | 4 | 0 | - |"), 2)
+        self.assertEqual(out.getvalue().count("1 line"), 2, out.getvalue())

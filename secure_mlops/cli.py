@@ -551,7 +551,13 @@ def _cmd_promote(args: argparse.Namespace) -> int:
 def _cmd_audit_summary(args: argparse.Namespace) -> int:
     from .audit import markdown, summarize
     try:
-        lines = sys.stdin.read().splitlines() if args.log == "-" else Path(args.log).read_text().splitlines()
+        # A byte that is not UTF-8 spoils its own line, which summarize skips, not the whole log.
+        if args.log == "-":
+            if hasattr(sys.stdin, "reconfigure"):
+                sys.stdin.reconfigure(errors="replace")
+            lines = sys.stdin.read().splitlines()
+        else:
+            lines = Path(args.log).read_bytes().decode("utf-8", "replace").splitlines()
     except OSError as exc:
         print(f"smlops: {exc}", file=sys.stderr)
         return 2
