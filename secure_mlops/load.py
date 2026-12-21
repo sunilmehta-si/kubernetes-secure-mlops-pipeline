@@ -95,6 +95,11 @@ def run(url: str, api_key: str, requests_total: int, concurrency: int, tickets_p
             time.sleep(max(0.0, started + i / rate - time.perf_counter()))
         return _one(session, url, headers, bodies[i], timeout)
     with requests.Session() as session, ThreadPoolExecutor(max_workers=concurrency) as pool:
+        # one kept connection per worker: requests keeps 10 by default, and a worker beyond them would open and
+        # throw away a connection for every request, timing a setup a long-lived client does not pay
+        adapter = requests.adapters.HTTPAdapter(pool_maxsize=concurrency)
+        session.mount("http://", adapter)
+        session.mount("https://", adapter)
         results = list(pool.map(paced, range(requests_total)))
     elapsed = time.perf_counter() - started
     latencies = sorted(seconds * 1000 for seconds, _ in results)

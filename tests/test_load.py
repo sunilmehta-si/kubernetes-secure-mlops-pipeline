@@ -140,6 +140,29 @@ class LoadTests(unittest.TestCase):
             with self.subTest(**kwargs), self.assertRaisesRegex(LoadError, "between 1 and 64"):
                 run("http://127.0.0.1:9/never-reached", "k", requests_total=5, **{"concurrency": 1, **kwargs})
 
+    def test_more_workers_than_ten_keep_their_connections(self):
+        # requests' default pool keeps 10 connections; with more workers, every request beyond them opened a new
+        # connection and threw it away, so the run timed connection setup the way no long-lived client pays it
+        class KeepAlive(FakeEndpoint):
+            protocol_version = "HTTP/1.1"
+            connections = 0
+
+            def setup(self):
+                with FakeEndpoint.lock:
+                    KeepAlive.connections += 1
+                super().setup()
+        FakeEndpoint.slow_every = 1                       # 50 ms each, so all sixteen are in flight together
+        server = RoomyServer(("127.0.0.1", 0), KeepAlive)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            url = f"http://127.0.0.1:{server.server_port}/v1/models/ticket-router:predict"
+            report = run(url, "smk_test", requests_total=160, concurrency=16)
+        finally:
+            server.shutdown()
+            server.server_close()
+        self.assertEqual(report["status_counts"], {"200": 160})
+        self.assertLessEqual(KeepAlive.connections, 16, f"{KeepAlive.connections} connections for 16 workers")
+
 
 class ObjectivesTests(unittest.TestCase):
     def test_objectives_of_the_wrong_type_or_range_are_refused(self):
