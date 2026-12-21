@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import re
 import time
 import uuid
@@ -59,12 +60,24 @@ class FeedbackRequest(BaseModel):
     teams: list[str] = Field(min_length=1, max_length=MAX_INSTANCES)
 
 
+def _finite(value):
+    """NaN and infinities as strings: Python's parser takes them in a request, but they are not JSON."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return str(value)
+    if isinstance(value, dict):
+        return {k: _finite(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_finite(v) for v in value]
+    return value
+
+
 class _AsciiJSON(JSONResponse):
     """JSON escaped to ASCII. A caller's JSON may hold a lone surrogate ("\\ud800"), which a refusal echoing it back
-    could not encode as UTF-8: the refusal itself failed with a 500."""
+    could not encode as UTF-8: the refusal itself failed with a 500. It may also hold NaN or Infinity, which echoed
+    back bare made a body no strict JSON parser reads."""
 
     def render(self, content) -> bytes:
-        return json.dumps(content, separators=(",", ":")).encode()
+        return json.dumps(_finite(content), separators=(",", ":"), allow_nan=False).encode()
 
 
 def _bearer(request: Request) -> str | None:

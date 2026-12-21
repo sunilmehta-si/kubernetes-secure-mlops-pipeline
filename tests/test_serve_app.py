@@ -82,6 +82,18 @@ class InputLimitTests(unittest.TestCase):
                 self.assertEqual(r.status_code, 422)
                 self.assertIn("detail", r.json())
 
+    def test_nan_or_infinity_in_a_request_is_answered_with_valid_json(self):
+        # Python's JSON parser takes NaN and Infinity; the 422 echoed them back bare, which no strict parser reads
+        def strict(text):
+            return json.loads(text, parse_constant=lambda name: self.fail(f"{name} in the response"))
+        for path, body in (("predict", b'{"instances": [{"text": NaN}]}'), ("predict", b'{"instances": -Infinity}'),
+                           ("feedback", b'{"request_id": "r-1", "teams": [Infinity]}')):
+            with self.subTest(body=body):
+                r = self.client.post(f"/v1/models/ticket-router:{path}", content=body,
+                                     headers={"content-type": "application/json"})
+                self.assertEqual(r.status_code, 422)
+                self.assertIn("detail", strict(r.text))
+
     def test_oversized_bodies_are_refused_before_parsing(self):
         from secure_mlops.serve.app import MAX_BODY_BYTES
         big = b'{"instances": [' + b'{"text": "x"},' * (MAX_BODY_BYTES // 14) + b'{"text": "x"}]}'
