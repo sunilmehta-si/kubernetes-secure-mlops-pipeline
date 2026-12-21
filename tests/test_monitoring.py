@@ -35,6 +35,15 @@ class AlertRuleTests(unittest.TestCase):
                                    "TicketRouterTeamMixDrifted"])
         self.assertTrue(all(RULES[name]["labels"]["severity"] == "critical" for name in retrain))
 
+    def test_no_feedback_waits_for_a_day_of_history_before_saying_a_day_passed(self):
+        # increase() over [1d] reads whatever samples exist: an hour after a first deployment, or after Prometheus
+        # restarted (its storage is an emptyDir), "no agent feedback counted for a day" fired on an hour of data.
+        expr = " ".join(RULES["TicketRouterNoFeedback"]["expr"].split())
+        self.assertIn('[1d])) == 0', expr)
+        self.assertRegex(expr, r'and on\(\) .*smlops_feedback_requests_total\{outcome="counted"\}\[1h\] offset 1d')
+        cases = (ROOT / "deploy/monitoring/tests/alerts-test.yaml").read_text()
+        self.assertIn("a server younger than a day", cases)
+
     def test_every_metric_an_alert_reads_is_exported_by_the_server(self):
         source = "".join((ROOT / p).read_text() for p in ("secure_mlops/serve/app.py", "secure_mlops/relay.py"))
         exported = set(re.findall(r'"(smlops_[a-z_]+)"', source))

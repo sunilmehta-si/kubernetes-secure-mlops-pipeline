@@ -90,6 +90,22 @@ tests:
               summary: "No agent feedback counted for a day: live accuracy is blind"
               runbook: "Check that the support tool still sends confirmed teams to :feedback with its API key."
 
+  - name: a server younger than a day without feedback does not claim a day has passed
+    interval: 1h
+    input_series:
+      - series: 'smlops_feedback_requests_total{outcome="counted"}'
+        values: '0x30'
+    alert_rule_test:
+      - {eval_time: 3h, alertname: TicketRouterNoFeedback, exp_alerts: []}
+      - {eval_time: 20h, alertname: TicketRouterNoFeedback, exp_alerts: []}
+      - eval_time: 27h
+        alertname: TicketRouterNoFeedback
+        exp_alerts:
+          - exp_labels: {severity: warning, gate: G7}
+            exp_annotations:
+              summary: "No agent feedback counted for a day: live accuracy is blind"
+              runbook: "Check that the support tool still sends confirmed teams to :feedback with its API key."
+
   - name: a retraining trigger that fails is itself an alert
     interval: 1m
     input_series:

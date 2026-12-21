@@ -41,7 +41,11 @@ groups:
           summary: "Agents corrected enough tickets to put live accuracy {{ $value | printf \"%.3f\" }} below the model's held-out accuracy"
           runbook: "Real harm, not just drift: retraining starts. kubectl -n serving logs -l serving.kserve.io/inferenceservice=ticket-router -c kserve-container | smlops audit-summary - shows whose corrections drive it."
       - alert: TicketRouterNoFeedback
-        expr: sum(increase(smlops_feedback_requests_total{outcome="counted"}[1d])) == 0
+        # Only once Prometheus holds a day of the series: increase() reads whatever samples exist, so an hour after a
+        # first deployment or a Prometheus restart (its storage is an emptyDir) the alert would claim a whole day.
+        expr: >-
+          sum(increase(smlops_feedback_requests_total{outcome="counted"}[1d])) == 0
+          and on() count(count_over_time(smlops_feedback_requests_total{outcome="counted"}[1h] offset 1d)) > 0
         for: 1h
         labels: {severity: warning, gate: G7}
         annotations:
