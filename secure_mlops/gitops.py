@@ -20,6 +20,7 @@ from pathlib import Path
 import yaml
 
 from . import helm
+from .images import _COMPONENT, _HOST
 
 ROOT = Path(__file__).resolve().parents[1]
 CHART = ROOT / "charts" / "ticket-router"          # the namespace is not in it: the platform owns the namespace
@@ -27,7 +28,8 @@ ENVS = ROOT / "deploy" / "gitops" / "envs"
 ENV = re.compile(r"^[a-z][a-z0-9-]{0,30}$")
 RENDERED = ROOT / "deploy" / "gitops" / "rendered"     # what the ApplicationSet syncs, one directory per environment
 ORDER = ("dev", "staging", "prod")                     # a release reaches an environment only from the one before
-DIGEST = re.compile(r"^(?P<registry>[a-z0-9.-]+(:[0-9]+)?)(/[a-z0-9._-]+)+@sha256:[0-9a-f]{64}$")
+# the image name grammar smlops verify-image checks: no "." or ".." segment, nothing a tool could read as a flag
+DIGEST = re.compile(rf"^(?P<registry>{_HOST}(:[0-9]+)?)(/{_COMPONENT})+@sha256:[0-9a-f]{{64}}$")
 
 
 APPSET = ROOT / "deploy" / "gitops" / "argocd" / "applicationset.yaml"

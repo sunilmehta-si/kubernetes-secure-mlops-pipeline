@@ -358,5 +358,15 @@ class ModelRepositoryTests(unittest.TestCase):
         self.assertIn(f'imageReferences: ["{gitops.cluster_registry()}/{gitops.MODEL_REPOSITORY}*"]', policy)
 
 
+class ImageReferenceTests(unittest.TestCase):
+    def test_a_reference_with_dot_segments_or_a_leading_dash_is_refused(self):
+        digest = "@sha256:" + "b" * 64
+        for ref in ("kind-registry:5000/smlops/../server", "kind-registry:5000/./smlops/server",
+                    "kind-registry:5000/smlops/server.", "kind-registry:5000/-server", "kind-registry:5000/smlops//server"):
+            with self.subTest(ref=ref), self.assertRaisesRegex(ReleaseError, "pinned by digest"):
+                gitops.check_image(ref + digest, "the server image")
+        gitops.check_image(SERVER, "the server image")              # the ordinary reference still passes
+
+
 if __name__ == "__main__":
     unittest.main()
