@@ -110,6 +110,22 @@ class VerifyImageTests(unittest.TestCase):
             with self.subTest(cosign=cosign), self.assertRaisesRegex(ImageError, "could not be run"):
                 verify_image(SERVER, self.key, "server", cosign=cosign)
 
+    def test_a_reference_outside_the_image_name_grammar_is_refused_before_cosign_runs(self):
+        # "." and ".." segments, or a part that starts with a dash, are no image name the cluster can pull, yet they
+        # passed the digest check and reached cosign (a leading dash as one of its flags)
+        cosign = self.cosign({"slsaprovenance1": [envelope(PREDICATE_TYPE, provenance("server"))]})
+        digest = "@sha256:" + "b" * 64
+        for ref in ("kind-registry:5000/../smlops-server", "kind-registry:5000/./smlops-server",
+                    "kind-registry:5000/x/../smlops-server", "-kind-registry:5000/smlops-server",
+                    "kind-registry:5000/-smlops-server", "kind-registry:5000/smlops-server.", "kind..registry/s",
+                    "kind-registry:5000/smlops--server_"):
+            with self.subTest(ref=ref), self.assertRaisesRegex(ImageError, "by digest"):
+                verify_image(ref + digest, self.key, "server", cosign=cosign)
+        self.assertFalse(Path(cosign).with_name("calls.log").exists())
+        for ref in ("kind-registry:5000/smlops-server", "ghcr.io/owner/smlops_server", "r.example/a/b.c/d__e--f"):
+            with self.subTest(ref=ref):
+                self.assertTrue(verify_image(ref + digest, self.key, "server", cosign=cosign)["signature"])
+
 
 if __name__ == "__main__":
     unittest.main()

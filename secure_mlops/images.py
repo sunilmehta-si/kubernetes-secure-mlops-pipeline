@@ -23,7 +23,11 @@ from pathlib import Path
 from .attest import BUILD_TYPE, PREDICATE_TYPE
 
 BOM_TYPE = "https://cyclonedx.org/bom"
-DIGEST_REF = re.compile(r"^[a-z0-9.-]+(:[0-9]+)?(/[a-z0-9._-]+)+@sha256:[0-9a-f]{64}$")
+# The image name grammar of the distribution spec: dot-separated host labels, then path components that start and end
+# with a letter or digit, so no "." or ".." segment and nothing cosign could take for a flag.
+_HOST = r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*"
+_COMPONENT = r"[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*"
+DIGEST_REF = re.compile(rf"^{_HOST}(:[0-9]+)?(/{_COMPONENT})+@sha256:[0-9a-f]{{64}}$")
 
 
 class ImageError(ValueError):
