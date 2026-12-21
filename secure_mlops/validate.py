@@ -12,6 +12,7 @@ import pandas as pd
 import pandera.pandas as pa
 
 from .data import CHANNELS, LABELS, TIERS
+from .dataset import _same_to_the_model
 from .pii import summary as pii_summary
 
 
@@ -72,7 +73,8 @@ def validate(frame: pd.DataFrame) -> Report:
         if rows:
             found = ", ".join(f"{kind}: {n}" for kind, n in sorted(kinds.items()))
             report.problems.append(f"text: {rows} ticket(s) contain personal data ({found}), e.g. {'; '.join(examples)}")
-        dup = frame["text"].duplicated().mean() if len(frame) else 0.0
+        # as the model reads them (and as the leakage measure compares them): a copy in capitals is still a copy
+        dup = _same_to_the_model(frame["text"]).duplicated().mean() if len(frame) else 0.0
         if dup > MAX_DUPLICATE_TEXT_SHARE:
             report.problems.append(f"text: {dup:.0%} of tickets duplicate another ticket's text "
                                    f"(more than {MAX_DUPLICATE_TEXT_SHARE:.0%})")
