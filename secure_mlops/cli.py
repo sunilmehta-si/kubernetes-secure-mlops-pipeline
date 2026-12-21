@@ -261,9 +261,11 @@ def _run_local(args: argparse.Namespace) -> int:
 
     from . import registry
     from .config import ConfigError, load
+    from .data import DataSpec
     from .gate import load_policy
     from .pipeline import training_pipeline
     try:
+        DataSpec(n=args.n, seed=args.seed, drift=args.drift)            # what data generate refuses, the data step would
         load(args.config), load_policy(args.gate)                      # fail fast, before any step runs
         train_config = json.dumps(yaml.safe_load(Path(args.config).read_text()), sort_keys=True)
         gate_policy = json.dumps(yaml.safe_load(Path(args.gate).read_text()), sort_keys=True)

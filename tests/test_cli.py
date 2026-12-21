@@ -846,3 +846,28 @@ class TrainRegistryUnusableCliTests(unittest.TestCase):
             finally:
                 mlflow.set_tracking_uri("")
         self.assertIn("smlops: registry unavailable", err.getvalue())
+
+
+class RunLocalDataSpecCliTests(unittest.TestCase):
+    def test_tickets_seed_or_drift_data_generate_refuses_are_refused_before_the_pipeline_runs(self):
+        # data generate refuses --drift 2 or --n 3 with the reason; run-local started the pipeline anyway, and its
+        # data step failed with nothing but "the pipeline failed before publishing a model; see the step logs"
+        import tempfile
+        from contextlib import redirect_stderr
+        from unittest import mock
+
+        import mlflow
+
+        from secure_mlops import pipeline
+        with tempfile.TemporaryDirectory() as d, redirect_stderr(io.StringIO()) as err, \
+                mock.patch("kfp.local.init"), mock.patch.object(pipeline, "training_pipeline") as run:
+            try:
+                for flag, value, reason in (("--drift", "2", "drift must be between 0 and 1"),
+                                            ("--n", "3", "n must be at least"), ("--seed", "-1", "seed must be")):
+                    with self.subTest(flag=flag):
+                        self.assertEqual(main(["pipeline", "run-local", flag, value,
+                                               "--tracking-uri", f"sqlite:///{d}/mlflow.db", "-o", d]), 2)
+                        self.assertIn(f"smlops: {reason}", err.getvalue())
+            finally:
+                mlflow.set_tracking_uri("")
+        run.assert_not_called()
