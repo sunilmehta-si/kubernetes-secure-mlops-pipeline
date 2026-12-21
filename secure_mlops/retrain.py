@@ -3,7 +3,8 @@ traffic has become, and let the evaluation gate decide.
 
 - combine(): the data for a retrain. Train and validation are the existing data plus recent labelled tickets; test is
   recent tickets only, so champion and challenger are judged on today's traffic. Recent test texts are removed from
-  the training side, so the comparison cannot be inflated by leakage. Recent tickets alone are not enough: on the
+  the training side, ignoring case and spacing as the vectorizer does, so the comparison cannot be inflated by
+  leakage. Recent tickets alone are not enough: on the
   generator, a model trained only on shifted tickets lost 6.6 points of account recall and the gate blocked it;
   trained on both it scored 0.964 against the champion's 0.942 on the same recent tickets.
 - retrain_reasons(): reads an Alertmanager webhook payload and returns the firing alerts that call for retraining
@@ -19,20 +20,20 @@ from pathlib import Path
 
 import pandas as pd
 
-from .dataset import Splits, read, write
+from .dataset import Splits, _same_to_the_model, read, write
 from .steps import StepError, validate_splits
 
 
 def combine(base_dir: str | Path, recent_dir: str | Path, out_dir: str | Path) -> dict:
     base = {name: read(base_dir, name) for name in ("train", "validation")}
     recent = {name: read(recent_dir, name) for name in ("train", "validation", "test")}
-    held_out = set(recent["test"]["text"])
+    held_out = set(_same_to_the_model(recent["test"]["text"]))      # case and spacing do not hide a test ticket
     sides = {}
     for name in ("train", "validation"):
         frame = pd.concat([base[name], recent[name]], ignore_index=True)
         if frame["ticket_id"].duplicated().any():
             raise StepError(f"{name}: the base and recent data share ticket ids; they must be different tickets")
-        sides[name] = frame[~frame["text"].isin(held_out)].sort_values("ticket_id").reset_index(drop=True)
+        sides[name] = frame[~_same_to_the_model(frame["text"]).isin(held_out)].sort_values("ticket_id").reset_index(drop=True)
     split_of: dict[str, str] = {}
     for name, frame in (("train", sides["train"]), ("validation", sides["validation"]), ("test", recent["test"])):
         for ticket in frame["ticket_id"]:

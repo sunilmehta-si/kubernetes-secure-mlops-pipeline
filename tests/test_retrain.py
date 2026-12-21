@@ -48,6 +48,22 @@ class CombineTests(unittest.TestCase):
         with self.assertRaisesRegex(StepError, f"{seen.split(',')[0]} is in both train and validation"):
             combine(self.base, recent, Path(self.dir.name, "overlap"))
 
+    def test_a_test_ticket_differing_only_in_case_or_spacing_is_kept_out_of_training(self):
+        # combine dropped only training tickets with exactly a test ticket's text; the vectorizer lowercases and
+        # splits on whitespace, so the same ticket in other case or spacing still leaked into training
+        import shutil
+        base = Path(self.dir.name, "base-cased")
+        shutil.copytree(self.base, base)
+        held_out = read(self.recent, "test")["text"].iloc[0]
+        train = read(base, "train")
+        train.loc[0, "text"] = "  " + held_out.upper().replace(" ", "   ") + " "
+        train.to_csv(base / "train.csv", index=False, lineterminator="\n")
+        out = Path(self.dir.name, "combined-cased")
+        manifest = combine(base, self.recent, out)
+        seen = {" ".join(t.casefold().split()) for t in read(out, "train")["text"]}
+        self.assertNotIn(" ".join(held_out.casefold().split()), seen)
+        self.assertGreaterEqual(manifest["combined"]["removed_for_overlap_with_test"]["train"], 1)
+
 
 class AlertTests(unittest.TestCase):
     def alert(self, name, status="firing", **labels):
