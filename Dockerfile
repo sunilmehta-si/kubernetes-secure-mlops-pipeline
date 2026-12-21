@@ -1,6 +1,6 @@
 # The image every pipeline step runs in: this package and its pinned dependencies, nothing else.
-# Base pinned by digest (python:3.12-slim, multi-arch index), so a rebuild cannot silently change it.
-FROM python:3.12-slim@sha256:a6e34c598f2467ed0e9a8d349809fcd8b5c603269512df273a0bb1784edc11b1
+# Base pinned by digest (python:3.13-slim, multi-arch index), so a rebuild cannot silently change it.
+FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -22,13 +22,17 @@ COPY configs ./configs
 # QUIC denial of service, fixed in 3.5.10-1~deb13u1), and its glibc CVE-2026-136270 (HIGH, privilege escalation in
 # AT_SECURE programs, fixed in 2.41-12+deb13u6), and its shadow-utils CVE-2026-150246 (HIGH, local privilege
 # escalation, fixed in 1:4.17.5-0+deb13u1); Debian's fixes are in its security archive before they are in a new
-# python:3.12-slim, so the build takes the security upgrades before apt is removed.
+# python:3.13-slim, so the build takes the security upgrades before apt is removed. The base image's pip goes too:
+# uv installs the dependencies, and pip carries its own copies of urllib3, msgpack and pkg_resources, which the image
+# scan judges like any other code in the image.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends --only-upgrade zlib1g libzstd1 libssl3t64 openssl openssl-provider-legacy libc6 libc-bin passwd login.defs \
     && uv sync --frozen --no-dev --no-editable --compile-bytecode \
     && useradd --uid 10001 --create-home --shell /usr/sbin/nologin pipeline \
     && dpkg --purge --force-remove-protected apt libapt-pkg7.0 \
-    && rm -rf /var/lib/apt /var/cache/apt /etc/apt
+    && rm -rf /var/lib/apt /var/cache/apt /etc/apt \
+    && python -m pip uninstall --yes --no-input pip \
+    && rm -f /usr/local/lib/python3*/ensurepip/_bundled/*.whl
 ENV PATH="/app/.venv/bin:$PATH"
 
 USER 10001:10001
