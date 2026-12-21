@@ -34,7 +34,11 @@ def _cosign(args: list[str], cosign: str) -> str:
     binary = shutil.which(cosign) or cosign
     if not Path(binary).exists() and shutil.which(cosign) is None:
         raise ImageError(f"cosign is needed to verify images; {cosign} was not found")
-    run = subprocess.run([binary, *args], capture_output=True, text=True, check=False)
+    try:
+        run = subprocess.run([binary, *args], capture_output=True, text=True, check=False)
+    except OSError as exc:                  # a directory, no execute bit, or a name PATH does not resolve
+        raise ImageError(f"{binary} could not be run ({exc.strerror or exc}); cosign is needed to verify images") \
+            from None
     if run.returncode != 0:
         detail = (run.stderr or run.stdout).strip().splitlines()
         raise ImageError(detail[-1] if detail else f"cosign {args[0]} failed")

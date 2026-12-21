@@ -101,6 +101,15 @@ class VerifyImageTests(unittest.TestCase):
         with self.assertRaisesRegex(ImageError, "resolved dependencies"):
             verify_image(SERVER, self.key, "server", cosign=self.cosign({"slsaprovenance1": [envelope(PREDICATE_TYPE, bare)]}))
 
+    def test_a_cosign_that_cannot_be_run_is_an_image_error_not_a_traceback(self):
+        # the CLI turns only ImageError into a message: a directory or a file without the execute bit was an OS
+        # traceback from subprocess
+        plain = Path(self.dir.name, "cosign-not-executable")
+        plain.write_text("#!/bin/sh\nexit 0\n")
+        for cosign in (self.dir.name, str(plain)):
+            with self.subTest(cosign=cosign), self.assertRaisesRegex(ImageError, "could not be run"):
+                verify_image(SERVER, self.key, "server", cosign=cosign)
+
 
 if __name__ == "__main__":
     unittest.main()
