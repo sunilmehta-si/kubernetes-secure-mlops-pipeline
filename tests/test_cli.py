@@ -871,3 +871,37 @@ class RunLocalDataSpecCliTests(unittest.TestCase):
             finally:
                 mlflow.set_tracking_uri("")
         run.assert_not_called()
+
+
+class ServeUnloadableModelCliTests(unittest.TestCase):
+    def test_a_signed_model_that_cannot_be_loaded_is_refused_not_a_traceback(self):
+        # load_verified's errors were caught only as BundleError, KeyFileError or OSError: a signed bundle whose skops
+        # file is not a zip (BadZipFile), whose metadata lacks a field (KeyError) or that MLflow refuses
+        # (MlflowException) ended serve in a traceback instead of the refusal every other bad bundle gets
+        import tempfile
+        from contextlib import redirect_stderr
+        from pathlib import Path
+        from unittest import mock
+
+        from mlflow.exceptions import MlflowException
+
+        from secure_mlops.serve import bundle
+        from secure_mlops.serve.auth import add_client
+        from secure_mlops.signing import sign
+        from tests.test_serve_bundle import make_bundle
+        with tempfile.TemporaryDirectory() as d, redirect_stderr(io.StringIO()) as err, \
+                mock.patch("uvicorn.run") as run:
+            root = Path(d, "b")
+            private, public = make_bundle(root, Path(d, "keys"))
+            (root / "model" / "model.skops").write_bytes(b"not a zip")          # broken, but signed as it is
+            (root / "model.sig.json").unlink()
+            sign(root / "model", root / "model.sig.json", private)
+            add_client(Path(d, "api-keys.txt"), "support")
+            argv = ["serve", "--bundle", str(root), "--public-key", str(public), "--api-keys", f"{d}/api-keys.txt"]
+            self.assertEqual(main(argv), 2)
+            with mock.patch.object(bundle, "safe_load", side_effect=MlflowException("model flavor is unreadable")):
+                self.assertEqual(main(argv), 2)
+            run.assert_not_called()
+        self.assertEqual(err.getvalue().count(f"smlops: refusing to serve: the signed model in {root} cannot be "
+                                              "loaded"), 2, err.getvalue())
+        self.assertIn("model flavor is unreadable", err.getvalue())

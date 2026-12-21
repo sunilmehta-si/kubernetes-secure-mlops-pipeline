@@ -436,8 +436,16 @@ def _cmd_serve(args: argparse.Namespace) -> int:
     from .serve.auth import KeyFileError, load as load_keys
     try:
         served = load_verified(args.bundle, key)
+    except (BundleError, OSError) as exc:
+        print(f"smlops: {exc}", file=sys.stderr)
+        return 2
+    except Exception as exc:     # signed, yet skops, zipfile or MLflow cannot load it: whatever they raise, never serve
+        print(f"smlops: refusing to serve: the signed model in {args.bundle} cannot be loaded "
+              f"({type(exc).__name__}: {exc})", file=sys.stderr)
+        return 2
+    try:
         api_keys = load_keys(keys_file)
-    except (BundleError, KeyFileError, OSError) as exc:
+    except (KeyFileError, OSError) as exc:
         print(f"smlops: {exc}", file=sys.stderr)
         return 2
     import uvicorn
