@@ -115,3 +115,21 @@ class SafeLoadTests(unittest.TestCase):
             Path(d, "MLmodel").write_bytes(b"flavors:\n  sklearn:\n    serialization_format: \xff\n")
             with self.assertRaisesRegex(UnsafeModelError, "not UTF-8"):
                 load(d)
+
+    def test_a_model_file_missing_from_the_metadata_or_outside_the_model_is_refused(self):
+        # MLflow loads flavors.sklearn.pickled_model joined to the model directory: without one it raised KeyError,
+        # and "../elsewhere.skops" loaded a file outside the directory that the model's signature covers
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "m"
+            save_model(MODEL, path)
+            shutil.copy(path / "model.skops", Path(d) / "elsewhere.skops")
+            meta = yaml.safe_load((path / "MLmodel").read_text())
+            for value in (None, 7, "../elsewhere.skops", str(Path(d) / "elsewhere.skops")):
+                flavor = dict(meta["flavors"]["sklearn"])
+                if value is None:
+                    del flavor["pickled_model"]
+                else:
+                    flavor["pickled_model"] = value
+                (path / "MLmodel").write_text(yaml.safe_dump({**meta, "flavors": {**meta["flavors"], "sklearn": flavor}}))
+                with self.subTest(pickled_model=value), self.assertRaisesRegex(UnsafeModelError, "model file"):
+                    load(str(path))
