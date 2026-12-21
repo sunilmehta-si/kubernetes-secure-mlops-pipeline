@@ -24,6 +24,7 @@ from .train import features
 
 WORD = re.compile(r"[a-z]+")
 LEVELS = ("ok", "warn", "alert")
+SHARES = ("new_word_rate_warn", "new_word_rate_alert", "max_accuracy_drop")
 
 
 @dataclass(frozen=True)
@@ -51,6 +52,9 @@ def load_policy(path: str | Path) -> DriftPolicy:
             raise ValueError(f"{path}: {key} must be a number of at least 0, not {value!r}")
         if key == "min_batch" and (not isinstance(value, int) or value < 1):
             raise ValueError(f"{path}: min_batch must be a whole number of at least 1, not {value!r}")
+        # a rate or an accuracy drop never exceeds 1, so a limit above it (3 meaning three points) silences its check
+        if key in SHARES and value > 1:
+            raise ValueError(f"{path}: {key} must be a share between 0 and 1, not {value!r}")
     return DriftPolicy(**data)
 
 
