@@ -227,6 +227,7 @@ def _cmd_data(args: argparse.Namespace) -> int:
 
 def _cmd_train(args: argparse.Namespace) -> int:
     import mlflow
+    from mlflow.exceptions import MlflowException
 
     from .config import ConfigError, load
     from .gate import load_policy
@@ -236,7 +237,7 @@ def _cmd_train(args: argparse.Namespace) -> int:
         mlflow.set_tracking_uri(args.tracking_uri)
         outcome = train_and_gate(args.data, config, policy, args.model_name, args.output, args.signing_key,
                                  args.public_key)
-    except (ConfigError, StepError, OSError, ValueError) as exc:
+    except (ConfigError, StepError, OSError, ValueError, MlflowException) as exc:   # Mlflow: an unusable registry
         print(f"smlops: {exc}", file=sys.stderr)
         return 2
     print((Path(args.output) / "gate.md").read_text(), end="")

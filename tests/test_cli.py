@@ -822,3 +822,27 @@ class RegistryFilesUnreachableCliTests(unittest.TestCase):
             self.assertEqual(main(["package", "--public-key", "k.pem", "-o", "never-written"]), 1)
         self.assertEqual(err.getvalue().count("Failed to download artifacts from path 'model.sig.json'"), 3)
         self.assertNotIn("NOT VERIFIED", err.getvalue())
+
+
+class TrainRegistryUnusableCliTests(unittest.TestCase):
+    def test_a_tracking_uri_mlflow_cannot_use_is_an_error_not_a_traceback(self):
+        # a mistyped --tracking-uri (or a registry server that is down) ended train in an MlflowException traceback
+        import tempfile
+        from contextlib import redirect_stderr
+        from pathlib import Path
+        from unittest import mock
+
+        import mlflow
+        from mlflow.exceptions import MlflowException
+
+        from secure_mlops import steps
+        root = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as d, redirect_stderr(io.StringIO()) as err, \
+                mock.patch.object(steps, "train_and_gate", side_effect=MlflowException("registry unavailable")):
+            try:
+                self.assertEqual(main(["train", "--data", d, "--tracking-uri", "bogus://x", "-o", f"{d}/out",
+                                       "--config", str(root / "configs/train.yaml"),
+                                       "--gate", str(root / "configs/gate.yaml")]), 2)
+            finally:
+                mlflow.set_tracking_uri("")
+        self.assertIn("smlops: registry unavailable", err.getvalue())
