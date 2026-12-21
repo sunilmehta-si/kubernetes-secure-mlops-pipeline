@@ -258,6 +258,7 @@ def _run_local(args: argparse.Namespace) -> int:
     import mlflow
     import yaml
     from kfp import local
+    from mlflow.exceptions import MlflowException
 
     from . import registry
     from .config import ConfigError, load
@@ -274,7 +275,11 @@ def _run_local(args: argparse.Namespace) -> int:
         return 2
     uri = _absolute_sqlite(args.tracking_uri)
     mlflow.set_tracking_uri(uri)
-    before = registry.by_alias(args.model_name, registry.CHALLENGER)     # the last run's model, if any
+    try:
+        before = registry.by_alias(args.model_name, registry.CHALLENGER)     # the last run's model, if any
+    except MlflowException as exc:                    # before any step: the registry could not say
+        print(f"smlops: cannot read {args.model_name} from the registry: {exc.message}", file=sys.stderr)
+        return 2
     local.init(runner=local.SubprocessRunner(use_venv=False), pipeline_root=str(Path(args.output).resolve()),
                raise_on_error=False)
     task = training_pipeline(n=args.n, seed=args.seed, drift=args.drift, train_config=train_config,
@@ -343,6 +348,7 @@ def _cmd_verify(args: argparse.Namespace) -> int:
 
 def _cmd_rollback(args: argparse.Namespace) -> int:
     import mlflow
+    from mlflow.exceptions import MlflowException
 
     from . import registry
     mlflow.set_tracking_uri(args.tracking_uri)
@@ -351,6 +357,9 @@ def _cmd_rollback(args: argparse.Namespace) -> int:
     except ValueError as exc:
         print(f"smlops: {exc}", file=sys.stderr)
         return 1
+    except MlflowException as exc:                    # the registry could not answer: nothing was rolled back
+        print(f"smlops: cannot read {args.model_name} from the registry: {exc.message}", file=sys.stderr)
+        return 2
     print(f"smlops: {args.model_name} champion is v{version.version} again. The registry follows at once; "
           f"production follows its release: revert the commit that last changed deploy/gitops/rendered/prod/",
           file=sys.stderr)
@@ -386,7 +395,11 @@ def _cmd_drift(args: argparse.Namespace) -> int:
     from .safeload import UnsafeModelError
     from .signing import SignatureError
     mlflow.set_tracking_uri(args.tracking_uri)
-    champion = registry.by_alias(args.model_name, registry.CHAMPION)
+    try:
+        champion = registry.by_alias(args.model_name, registry.CHAMPION)
+    except MlflowException as exc:                    # not "no champion": the registry could not say
+        print(f"smlops: cannot read {args.model_name} from the registry: {exc.message}", file=sys.stderr)
+        return 2
     if champion is None:
         print(f"smlops: {args.model_name} has no champion to check", file=sys.stderr)
         return 2

@@ -76,3 +76,34 @@ class RegistryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "router is retired"):
             registry.register(logged_model(), "router", {})
         self.assertIsNone(registry.by_alias("router", registry.CHALLENGER))
+
+
+class RegistryErrorTests(unittest.TestCase):
+    """Only "no such model or alias" means none: a registry that cannot answer must say so, not read as empty."""
+
+    def _client(self, exc):
+        from unittest import mock
+        client = mock.Mock()
+        client.get_model_version_by_alias.side_effect = exc
+        client.get_registered_model.side_effect = exc
+        return mock.patch.object(registry, "MlflowClient", return_value=client)
+
+    def test_a_missing_model_or_alias_is_none(self):
+        from mlflow.exceptions import MlflowException
+        from mlflow.protos import databricks_pb2 as codes
+        for exc in (MlflowException("Registered Model with name=m not found", error_code=codes.RESOURCE_DOES_NOT_EXIST),
+                    MlflowException("Registered model alias champion not found.", error_code=codes.INVALID_PARAMETER_VALUE)):
+            with self.subTest(exc=exc.error_code), self._client(exc):
+                self.assertIsNone(registry.by_alias("m", registry.CHAMPION))
+        with self._client(MlflowException("not found", error_code=codes.RESOURCE_DOES_NOT_EXIST)):
+            self.assertIsNone(registry.retired("m"))
+
+    def test_a_registry_that_cannot_answer_raises(self):
+        from mlflow.exceptions import MlflowException
+        from mlflow.protos import databricks_pb2 as codes
+        down = MlflowException("Model Registry features are not supported by the store", error_code=codes.FEATURE_DISABLED)
+        with self._client(down):
+            with self.assertRaises(MlflowException):
+                registry.by_alias("m", registry.CHAMPION)
+            with self.assertRaises(MlflowException):
+                registry.retired("m")

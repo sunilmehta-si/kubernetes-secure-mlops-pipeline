@@ -905,3 +905,28 @@ class ServeUnloadableModelCliTests(unittest.TestCase):
         self.assertEqual(err.getvalue().count(f"smlops: refusing to serve: the signed model in {root} cannot be "
                                               "loaded"), 2, err.getvalue())
         self.assertIn("model flavor is unreadable", err.getvalue())
+
+
+class UnreadableRegistryCliTests(unittest.TestCase):
+    """A registry that cannot answer is reported as such, not as a model with no champion."""
+
+    def test_drift_and_rollback_report_the_registry_error(self):
+        from contextlib import redirect_stderr
+        from unittest import mock
+
+        from mlflow.exceptions import MlflowException
+        from mlflow.protos import databricks_pb2 as codes
+
+        from secure_mlops import registry
+        client = mock.Mock()
+        client.get_model_version_by_alias.side_effect = MlflowException(
+            "Model Registry features are not supported by the store", error_code=codes.FEATURE_DISABLED)
+        for argv in (["drift", "--reference", "r.csv", "--current", "c.csv", "--tracking-uri", "bogus://x"],
+                     ["rollback", "--tracking-uri", "bogus://x"]):
+            err = io.StringIO()
+            with self.subTest(command=argv[0]), mock.patch.object(registry, "MlflowClient", return_value=client), \
+                    mock.patch("mlflow.set_tracking_uri"), redirect_stderr(err):
+                self.assertEqual(main(argv), 2)
+            self.assertIn("cannot read ticket-router from the registry", err.getvalue())
+            self.assertNotIn("no champion", err.getvalue())
+            self.assertNotIn("no previous champion", err.getvalue())
