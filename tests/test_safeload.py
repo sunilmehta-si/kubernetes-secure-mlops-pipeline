@@ -108,3 +108,10 @@ class SafeLoadTests(unittest.TestCase):
                 model = load(store.as_uri())
             x = pd.DataFrame({"text": ["please refund the $40 charge from last week"]})
             self.assertEqual(list(model.predict(x)), ["billing"])
+
+    def test_an_mlmodel_file_that_is_not_utf8_is_refused_not_a_crash(self):
+        # read_text raised UnicodeDecodeError past every caller that expects UnsafeModelError, as a traceback
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "MLmodel").write_bytes(b"flavors:\n  sklearn:\n    serialization_format: \xff\n")
+            with self.assertRaisesRegex(UnsafeModelError, "not UTF-8"):
+                load(d)

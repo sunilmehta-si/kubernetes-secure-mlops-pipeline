@@ -28,7 +28,11 @@ def _local_flavors(path: Path) -> dict:
     if not meta.is_file():
         raise UnsafeModelError(f"{path} has no MLmodel file; refusing to load it")
     try:
-        data = yaml.safe_load(meta.read_text()) or {}
+        text = meta.read_bytes().decode("utf-8")
+    except UnicodeDecodeError as exc:       # a ValueError, which no caller expects from a model check
+        raise UnsafeModelError(f"{meta} is not UTF-8 text (byte {exc.start}); refusing to load it") from None
+    try:
+        data = yaml.safe_load(text) or {}
     except yaml.YAMLError as exc:
         raise UnsafeModelError(f"{meta} is not valid YAML; refusing to load it") from exc
     if not isinstance(data, dict):
