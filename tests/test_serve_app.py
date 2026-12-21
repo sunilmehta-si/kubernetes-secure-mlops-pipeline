@@ -411,3 +411,10 @@ class FeedbackTests(unittest.TestCase):
         self.assertEqual(r.status_code, 500)
         self.assertIn('smlops_feedback_requests_total{outcome="error"} 1.0', text)
         self.assertIn('smlops_feedback_requests_total{outcome="counted"} 0.0', text)
+
+    def test_feedback_for_another_model_is_counted_with_its_reason(self):
+        # a 404 for a model this server does not serve was counted under no outcome: a support tool configured
+        # with the wrong model name looked like no feedback at all, not like feedback being refused
+        self.assertEqual(self.send({"request_id": "fb-1", "teams": ["shipping", "billing"]}, name="other").status_code,
+                         404)
+        self.assertIn('smlops_feedback_requests_total{outcome="unknown-model"} 1.0', self.client.get("/metrics").text)

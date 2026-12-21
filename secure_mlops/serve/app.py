@@ -142,7 +142,7 @@ def create_app(served: ServedModel, api_keys: dict[str, str], limiter: TicketLim
     feedback_requests = Metric("smlops_feedback_requests", "Feedback requests by outcome", ["outcome"],
                                registry=metrics)
     for outcome in ("counted", "unknown-team", "other-client", "unknown-request", "repeated", "wrong-count",
-                    "rate-limited", "no-key", "too-large", "invalid", "error"):
+                    "rate-limited", "no-key", "too-large", "invalid", "unknown-model", "error"):
         feedback_requests.labels(outcome)            # exported as 0 from the start, so "no feedback" can alert
 
     @app.middleware("http")
@@ -256,7 +256,9 @@ def create_app(served: ServedModel, api_keys: dict[str, str], limiter: TicketLim
     @app.post("/v1/models/{name}:feedback")
     def feedback(name: str, request: FeedbackRequest, raw: Request) -> dict:
         client = raw.state.client                  # checked by the middleware, before the body was read
-        known(name)
+        if name != served.name:
+            feedback_requests.labels("unknown-model").inc()
+            known(name)
         allowed, wait = limiter.take(client, len(request.teams))     # feedback spends the same ticket budget
         if not allowed:
             feedback_requests.labels("rate-limited").inc()
