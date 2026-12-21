@@ -42,3 +42,10 @@ class GeneratorTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "seed"):
                 DataSpec(seed=seed)
         DataSpec(seed=0), DataSpec(seed=2 ** 32 - 1)
+
+    def test_label_noise_never_takes_a_team_out_of_the_first_tickets(self):
+        # the first five tickets carry one team each, so even n=5 has every team; noise must not relabel them
+        for seed in (1, 2, 10):                       # seeds whose noise hits one of the first five tickets
+            with self.subTest(seed=seed):
+                self.assertEqual({r["label"] for r in generate(DataSpec(n=5, seed=seed))}, set(LABELS))
+        self.assertEqual({r["label"] for r in generate(DataSpec(n=5, label_noise=1.0))}, set(LABELS))
