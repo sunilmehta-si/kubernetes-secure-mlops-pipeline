@@ -49,5 +49,17 @@ class ModelCardTests(unittest.TestCase):
         self.assertIn("(first model, floors only)", card(GOOD))
 
 
+    def test_a_checkout_not_checked_for_changes_is_not_shown_as_clean(self):
+        # provenance records code.git_dirty=unknown when git status failed or there is no checkout: a failed check
+        # proves nothing, so the card must not show the commit as if the model can be rebuilt from it
+        env = {"env.python": "3.12", "env.image": "img", "env.deps_hash": "sha256:d"}
+        clean = card(GOOD, provenance={"code.git_commit": "abc", "code.git_dirty": "false", **env})
+        self.assertIn("- Code: commit `abc`\n", clean)
+        unknown = card(GOOD, provenance={"code.git_commit": "abc", "code.git_dirty": "unknown", **env})
+        self.assertIn("- Code: commit `abc` (not known whether it had uncommitted changes)", unknown)
+        self.assertIn("(uncommitted changes: not reproducible from the commit)",
+                      card(GOOD, provenance={"code.git_commit": "abc", "code.git_dirty": "true", **env}))
+
+
 if __name__ == "__main__":
     unittest.main()
