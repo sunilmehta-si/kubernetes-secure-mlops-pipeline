@@ -86,3 +86,13 @@ class PiiTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual([(f.kind, f.masked) for f in scan(text)], [("name", name[0] + "*" * max(3, len(name) - 2) + name[-1])])
         self.assertEqual(scan("hi team, hi All, hello there"), [])
+
+    def test_a_surname_with_an_apostrophe_is_found_whole_with_either_apostrophe(self):
+        # O'Brien is one surname, not "O" left behind; phones turn ' into ’, and "I’m" is still a self-introduction
+        for text, name in (("thanks, Sean O'Brien", "Sean O'Brien"), ("thanks, Sean O’Brien", "Sean O’Brien"),
+                           ("Regards, Mary D'Angelo", "Mary D'Angelo"), ("Dear Mr O'Brien,", "O'Brien"),
+                           ("I’m Priya Shah and my invoice is wrong", "Priya Shah")):
+            with self.subTest(text=text):
+                (finding,) = scan(text)
+                self.assertEqual(finding.kind, "name")
+                self.assertEqual(len(finding.masked), len(name.replace(" ", "")))      # the whole name, not "Sean O"

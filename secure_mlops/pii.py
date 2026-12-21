@@ -26,10 +26,12 @@ PHONE = re.compile(r"(?<![\w#])(?:\+\d{1,3}[\s.-]?(?:\(0\)[\s.-]?)?\d(?:[\s.-]?\
 CARD = re.compile(r"(?<!\d)\d+(?:[ -]\d+)*(?!\d)")
 # Written in capitals or not; the mod-97 check, made on the capitalised value, keeps out words that look like one
 IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b", re.IGNORECASE)
-# A capitalised word, allowing O'Brien, Jean-Luc and particles inside a name (van, de, da, al, bin)
-_NAME = r"[A-Z][a-z]+(?:['-][A-Z]?[a-z]+)?(?:\s+(?:(?:van|von|de|da|del|di|al|bin|der|den)\s+)?[A-Z][a-z]+(?:['-][A-Z]?[a-z]+)?){0,2}"
+# A capitalised word, allowing O'Brien and D'Angelo (also with ’, as phones type the apostrophe) and Jean-Luc, and
+# particles inside a name (van, de, da, al, bin)
+_WORD = r"(?:[A-Z][a-z]*['’][A-Z][a-z]+|[A-Z][a-z]+(?:['’-][A-Z]?[a-z]+)?)"
+_NAME = _WORD + r"(?:\s+(?:(?:van|von|de|da|del|di|al|bin|der|den)\s+)?" + _WORD + r"){0,2}"
 NAME_CUES = re.compile(
-    r"(?:\b(?:[Mm]y name is|[Tt]his is|[Ii] am|[Ii]'m)\s+(?P<intro>" + _NAME + r")"
+    r"(?:\b(?:[Mm]y name is|[Tt]his is|[Ii] am|[Ii]['’]m)\s+(?P<intro>" + _NAME + r")"
     r"|\b(?:[Dd]ear|[Hh]i|[Hh]ello)\s+(?:(?:Mr|Mrs|Ms|Dr)\.?\s+)?(?P<greeting>" + _NAME + r")"
     r"|\b(?:[Rr]egards|[Tt]hanks|[Tt]hank you|[Cc]heers|[Ss]incerely|[Bb]est)\s*,\s*(?P<signoff>" + _NAME + r"))")
 # Words that follow those cues without being a person: "this is Urgent", "Thanks, Support Team", "Hi All"
