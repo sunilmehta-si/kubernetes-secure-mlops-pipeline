@@ -386,11 +386,21 @@ def _cmd_drift(args: argparse.Namespace) -> int:
     return 1 if report["level"] == "alert" else 0
 
 
+def _port_refused(port: int) -> bool:
+    """True, with the reason printed, when port cannot be listened on (argparse takes any int; bind() then raises)."""
+    if 1 <= port <= 65535:
+        return False
+    print(f"smlops: --port must be between 1 and 65535, got {port}", file=sys.stderr)
+    return True
+
+
 def _cmd_serve(args: argparse.Namespace) -> int:
     import logging
     import os
 
     from .serve.bundle import BundleError, load_verified
+    if _port_refused(args.port):
+        return 2
     key = args.public_key or os.environ.get("SMLOPS_VERIFY_KEY")
     if not key:
         print("smlops: a public key is required to serve (--public-key or SMLOPS_VERIFY_KEY); "
@@ -439,6 +449,8 @@ def _cmd_alert_relay(args: argparse.Namespace) -> int:
         return 2
     if not args.dry_run and not (args.repo and args.github_token_file):
         print("smlops: --repo and --github-token-file go together", file=sys.stderr)
+        return 2
+    if _port_refused(args.port):
         return 2
     if not (math.isfinite(args.cooldown) and args.cooldown >= 0):     # float() takes nan and inf
         print("smlops: --cooldown must be a finite number of seconds, 0 or more", file=sys.stderr)

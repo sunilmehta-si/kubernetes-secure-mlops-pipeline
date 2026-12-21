@@ -752,3 +752,31 @@ class LoadKeyFileUndecodableCliTests(unittest.TestCase):
             self.assertEqual(main(["load", "--url", "http://127.0.0.1:9/x", "--api-key-file", str(key)]), 2)
             run.assert_not_called()
         self.assertIn(f"smlops: {key} is not a text file", err.getvalue())
+
+
+class ListenPortCliTests(unittest.TestCase):
+    def test_a_port_outside_1_to_65535_is_refused_before_the_server_starts(self):
+        # argparse takes any int: serve and alert-relay printed that they were listening, then uvicorn ended in an
+        # OverflowError traceback from bind()
+        import tempfile
+        from contextlib import redirect_stderr
+        from pathlib import Path
+        from unittest import mock
+
+        from secure_mlops.serve.auth import add_client
+        from tests.test_serve_bundle import make_bundle
+        with tempfile.TemporaryDirectory() as d, redirect_stderr(io.StringIO()) as err:
+            _, public = make_bundle(Path(d, "b"), Path(d, "keys"))
+            add_client(Path(d, "api-keys.txt"), "support")
+            commands = (["serve", "--bundle", f"{d}/b", "--public-key", str(public), "--api-keys", f"{d}/api-keys.txt"],
+                        ["alert-relay", "--api-keys", f"{d}/api-keys.txt", "--dry-run"])
+            for command in commands:
+                for port in ("0", "-1", "65536", "70000"):
+                    with self.subTest(command=command[0], port=port), mock.patch("uvicorn.run") as run:
+                        self.assertEqual(main([*command, "--port", port]), 2)
+                        run.assert_not_called()
+                with mock.patch("uvicorn.run") as run:
+                    self.assertEqual(main([*command, "--port", "65535"]), 0)
+                    run.assert_called_once()
+        self.assertIn("--port must be between 1 and 65535", err.getvalue())
+        self.assertNotIn("on 0.0.0.0:70000", err.getvalue())
