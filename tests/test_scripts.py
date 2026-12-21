@@ -79,6 +79,29 @@ def function(script: str, name: str) -> str:
     return text[start:text.index("\n}\n", start) + 3]
 
 
+class InstallPlatformTests(unittest.TestCase):
+    def test_a_second_run_on_an_installed_cluster_takes_back_the_fields_it_changed(self):
+        # After applying KServe and Kyverno server-side, the script edits what it applied: the KServe configmap
+        # (client-side apply) and the Kyverno admission controller's args (kubectl patch). On a second run, the
+        # server-side apply then conflicts with those managers over the same fields and the install failed, after
+        # six retries for KServe. Every server-side apply must take its fields back (--force-conflicts).
+        text = (ROOT / "scripts/install-platform.sh").read_text()
+        applies = [line.strip() for line in text.splitlines()
+                   if "apply --server-side" in line and not line.lstrip().startswith("#")]
+        self.assertEqual(len(applies), 3, applies)
+        with tempfile.TemporaryDirectory() as d:
+            stub(d, "kubectl", 'case " $* " in *" --server-side "*) case " $* " in *" --force-conflicts "*) ;; '
+                               '*) echo "error: Apply failed with 1 conflict: conflict with kubectl-patch" >&2; '
+                               'exit 1 ;; esac ;; esac; exit 0')
+            env = {**os.environ, "PATH": f"{d}:{os.environ['PATH']}"}
+            for line in applies:
+                with self.subTest(line=line):
+                    run = subprocess.run(["bash", "-c", "set -euo pipefail\nretry() { \"$@\"; }\n"
+                                          f"kserve_crds=a kserve=b kyverno=c\n{line}\n"],
+                                         env=env, capture_output=True, text=True)
+                    self.assertEqual(run.returncode, 0, run.stderr)
+
+
 class PublishTests(unittest.TestCase):
     def test_a_failed_build_or_push_is_not_replaced_by_the_tags_old_digest(self):
         # push() runs inside $(...), where bash drops set -e: a failed build or push went on to ask the registry for
