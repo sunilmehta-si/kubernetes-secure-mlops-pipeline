@@ -371,11 +371,11 @@ wheels = [
 
 [[package]]
 name = "certifi"
-version = "2026.10.23"
+version = "2026.11.20"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/fd/11/b524cbd9bbdaca58608e4cf4053fd463417549e1959fa8d3aa18319f9555/certifi-2026.10.23.tar.gz", hash = "sha256:a9895e6e2758b371e0545e321a3a8fd1fcfd9829ada8824a936dfb16aaaf36cd", size = 136225, upload-time = "2026-10-23T11:36:16.478Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/51/33/4cd27639502f010084bcef7a2036391dd637439901341ce1a530f36f6e51/certifi-2026.11.20.tar.gz", hash = "sha256:af1cb240a8133f105aa52684a3a3258339d7f2fd0bd4e2812698ff5cf5588c4e", size = 128901, upload-time = "2026-11-20T23:37:49.522Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/32/d1/a3652fe2c19134d0d15922177821d863cbd7e842d53a21bbe7e8e3a1b5ac/certifi-2026.10.23-py3-none-any.whl", hash = "sha256:e9b54de76e530bb6cf0ccd036787103acb58fd42ba930ea8bf948ddbaa2f61d1", size = 135082, upload-time = "2026-10-23T11:36:14.763Z" },
+    { url = "https://files.pythonhosted.org/packages/6d/39/5eec3296860b94ac20bb8ed807725b88f6adfab3f343df592afd975f5f86/certifi-2026.11.20-py3-none-any.whl", hash = "sha256:7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f", size = 127913, upload-time = "2026-11-20T23:37:48.117Z" },
 ]
 
 [[package]]
@@ -1439,7 +1439,7 @@ wheels = [
 
 [[package]]
 name = "kfp"
-version = "2.18.2"
+version = "2.18.3"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "certifi" },
@@ -1461,9 +1461,9 @@ dependencies = [
     { name = "tabulate" },
     { name = "urllib3" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/a3/1a/76a9584a3b784e975dba21e6459f7c3e80b68eeb6eecac98eaaef20face0/kfp-2.18.2.tar.gz", hash = "sha256:3196d7663006a66c659f081871495abae486b6b24fafe799e554dfa0603986f9", size = 1103883, upload-time = "2026-11-23T10:53:06.5Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/9e/66/e62c2bd168cbe61f32c0e3bf261527b0ff488bbf2ee5387757f17a0e246d/kfp-2.18.3.tar.gz", hash = "sha256:a65041abe7df074ebfa6f4b510a6d9641bd943d5838bd92ddfca206362d16f6b", size = 1129458, upload-time = "2026-12-02T21:51:40.207Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/e1/21/576364351a92929401e3170cf3fc96f5e76fdbd5ae47546111504363ba56/kfp-2.18.2-py3-none-any.whl", hash = "sha256:9bf49e1c3fb7ec730d646b5309b5b58ebad680ecb3e47c196d841e2ce87885c8", size = 1227378, upload-time = "2026-11-23T10:53:04.666Z" },
+    { url = "https://files.pythonhosted.org/packages/c2/28/cb3f211bbd94c1ae5deb5e366a5e88137c812c9fbc274df35d58af11b546/kfp-2.18.3-py3-none-any.whl", hash = "sha256:956c8b0165e8d23093702e216cadb294a7cdafed4454bcd68e88a6fb6840ae80", size = 1253114, upload-time = "2026-12-02T21:51:38.765Z" },
 ]
 
 [[package]]
@@ -1651,7 +1651,7 @@ requires-dist = [
     { name = "cyclonedx-python-lib", extras = ["json-validation"], specifier = "==11.14.0" },
     { name = "fastapi", specifier = "==0.165.0" },
     { name = "httpx", marker = "extra == 'test'", specifier = "==0.29.0" },
-    { name = "kfp", specifier = "==2.18.2" },
+    { name = "kfp", specifier = "==2.18.3" },
     { name = "mlflow", specifier = "==3.18.0" },
     { name = "model-signing", specifier = "==1.1.1" },
     { name = "pandas", specifier = "==3.1.1" },
