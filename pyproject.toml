@@ -24,7 +24,7 @@ dependencies = [
     "pyopenssl==26.5.1",
     "cyclonedx-python-lib[json-validation]==11.14.0",
     "fastapi==0.165.2",
-    "uvicorn==0.54.0",
+    "uvicorn==0.55.0",
     "prometheus-client==0.26.0",
     "requests==2.34.2",            # the load tool's client; the pin matches kfp's own exact pin
 ]
