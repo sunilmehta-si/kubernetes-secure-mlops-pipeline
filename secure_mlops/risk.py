@@ -62,6 +62,11 @@ def parse(data: dict, source: str = "risk entry") -> RiskEntry:
     if missing or unknown:
         raise RiskError(f"{source}: " + "; ".join(filter(None, [missing and f"missing {', '.join(missing)}",
                                                                    unknown and f"unknown {', '.join(unknown)}"])))
+    # the card and the gate's messages print these: a number or a list is not a use, an owner or a name
+    blank = [k for k in ("name", "owner", "intended_use", "affected_people")
+             if not isinstance(data[k], str) or not data[k].strip()]
+    if blank:
+        raise RiskError(f"{source}: {', '.join(blank)} must be text")
     if data["risk_tier"] not in TIERS:
         raise RiskError(f"{source}: risk_tier must be one of {', '.join(TIERS)}")
     if data["personal_data"] not in PERSONAL_DATA:

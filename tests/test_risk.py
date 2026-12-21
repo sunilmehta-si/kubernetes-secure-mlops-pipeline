@@ -79,3 +79,11 @@ class RiskTests(unittest.TestCase):
         for extra in ({1: "x"}, {True: "x", "ownr": "y"}, {None: "x"}):
             with self.subTest(extra=extra), self.assertRaisesRegex(RiskError, "unknown"):
                 parse({**ENTRY, **extra})
+
+    def test_text_fields_must_be_text_not_numbers_lists_or_blanks(self):
+        # intended_use is written into the model card, which would crash on a number after the gate had passed, and
+        # a blank one would leave the card with no intended use at all
+        for field in ("name", "owner", "intended_use", "affected_people"):
+            for value in (42, ["support"], "   "):
+                with self.subTest(field=field, value=value), self.assertRaisesRegex(RiskError, field):
+                    parse({**ENTRY, field: value})
