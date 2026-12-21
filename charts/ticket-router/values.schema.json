@@ -46,7 +46,8 @@
   "properties": {
     "namespace": {
       "type": "string",
-      "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+      "description": "Only serving: the admission policies (deploy/policy), the Argo CD projects and the verify key cover that namespace by name, so a release anywhere else would run unchecked",
+      "const": "serving"
     },
     "model": {
       "type": "object",
