@@ -307,6 +307,21 @@ class LoadDrillTests(unittest.TestCase):
             args = Path(d, "args").read_text().split("\n")[:-1]
         self.assertEqual(kubectl_deletes(args), {("pod", "load-1"), ("secret", "smlops-load-key")})
 
+    def test_the_servers_p95_is_judged_unrounded(self):
+        # The Prometheus p95 was rounded to 0.1 ms before it was compared, so 250.04 ms passed a 250 ms objective.
+        text = (ROOT / "scripts/drill-load.sh").read_text()
+        step = text[text.index("# The server's own view"):text.index('exit "$failed"')]
+        for seconds, verdict in (("0.25004", "FAIL"), ("0.25", "PASS"), ("0.0048", "PASS"), ("0.2501", "FAIL")):
+            with self.subTest(seconds=seconds), tempfile.TemporaryDirectory() as d:
+                answer = '{"data": {"result": [{"value": [0, "%s"]}]}}' % seconds      # Prometheus's query reply
+                stub(d, "kubectl", f"echo '{answer}'")
+                stub(d, "sleep", "exit 0")
+                env = {**os.environ, "PATH": f"{d}:{os.environ['PATH']}"}
+                run = subprocess.run(["bash", "-c", f"set -euo pipefail\nfailed=0\n{step}echo \"failed=$failed\"\n"],
+                                     cwd=ROOT, env=env, capture_output=True, text=True)
+                self.assertEqual(run.returncode, 0, run.stderr)
+                self.assertIn(f"{verdict}: the server's own p95", run.stdout)
+
 
 class DeployWaitTests(unittest.TestCase):
     FAKE_KUBECTL = """

@@ -61,8 +61,8 @@ for i in $(seq 1 12); do          # the last scrape of the run has to land first
 done
 limit="$(sed -n 's/^p95_ms: *\([0-9.]*\).*/\1/p' configs/serving.yaml)"
 if [ -n "$p95" ] && [ "$p95" != "NaN" ]; then
-  p95_ms="$(awk -v s="$p95" 'BEGIN{printf "%.1f", s*1000}')"
-  if awk -v v="$p95_ms" -v l="$limit" 'BEGIN{exit !(v <= l)}'; then
+  p95_ms="$(awk -v s="$p95" 'BEGIN{printf "%.1f", s*1000}')"     # shown rounded, judged unrounded
+  if awk -v s="$p95" -v l="$limit" 'BEGIN{exit !(s * 1000 <= l)}'; then
     echo "PASS: the server's own p95 over the run was ${p95_ms} ms, within the ${limit} ms objective (Prometheus view)"
   else
     echo "FAIL: the server's own p95 over the run was ${p95_ms} ms, above the ${limit} ms objective"; failed=1
