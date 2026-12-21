@@ -67,7 +67,7 @@ confirmed correct, and per model digest the requests answered: the first thing t
 
 ## Alerts
 
-[`deploy/monitoring/alerts.yaml`](../deploy/monitoring/alerts.yaml) holds thirteen alerts in three groups. The drift
+[`deploy/monitoring/alerts.yaml`](../deploy/monitoring/alerts.yaml) holds fourteen alerts in three groups. The drift
 thresholds are the ones in `configs/drift.yaml`, and a test keeps them equal, so batch and live checks agree.
 
 | Alert | Fires when | Severity |
@@ -77,6 +77,7 @@ thresholds are the ones in `configs/drift.yaml`, and a test keeps them equal, so
 | TicketRouterAccuracyDropped | Live accuracy from agents' feedback more than 0.03 below the model's held-out accuracy for 30 minutes | **critical, retrain** |
 | TicketRouterNoFeedback | No agent feedback counted for a day, so live accuracy is blind | warning |
 | TicketRouterRetrainTriggerFailing | The alert relay failed to start retraining at least once in 30 minutes | critical |
+| TicketRouterRetrainRelayDown | Prometheus has not reached the alert relay for 10 minutes, so retrain alerts start nothing | critical |
 | TicketRouterDown | No model reporting for 5 minutes (a server that cannot verify its model never starts) | critical |
 | TicketRouterErrors | Over 2% of requests fail for 10 minutes | critical |
 | TicketRouterSlow | 95th percentile latency above the 250 ms serving objective (`configs/serving.yaml`) for 10 minutes | warning |
@@ -122,7 +123,7 @@ drills. The latest run:
 
 ```text
 PASS: Prometheus scrapes the served model, digest sha256:d539d91cfd41...
-PASS: all 13 alert rules loaded
+PASS: all 14 alert rules loaded
 PASS: live drift is measuring the 2 tickets served so far
 PASS: the keyless drill request is visible to monitoring as a 401
 PASS: Prometheus sends its alerts to Alertmanager

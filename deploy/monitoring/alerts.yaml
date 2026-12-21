@@ -54,6 +54,15 @@ groups:
         annotations:
           summary: "The alert relay could not start retraining {{ $value | printf \"%.0f\" }} times in 30 minutes"
           runbook: "kubectl -n monitoring logs deploy/alert-relay; check the GitHub token and that GitHub is reachable."
+      - alert: TicketRouterRetrainRelayDown
+        # Retrain alerts reach GitHub only through the relay, and the alert above reads the relay's own metrics: a
+        # relay Prometheus cannot scrape (or one it has no target for) would leave every retrain alert going nowhere.
+        expr: (max(up{job="alert-relay"}) or vector(0)) == 0
+        for: 10m
+        labels: {severity: critical, gate: G7}
+        annotations:
+          summary: "Prometheus cannot reach the alert relay: retrain alerts start no retraining"
+          runbook: "kubectl -n monitoring get pods -l app=alert-relay; kubectl -n monitoring logs deploy/alert-relay"
 
   - name: ticket-router-serving
     rules:

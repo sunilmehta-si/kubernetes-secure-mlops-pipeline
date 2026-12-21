@@ -107,6 +107,35 @@ tests:
               summary: "The alert relay could not start retraining 1 times in 30 minutes"
               runbook: "kubectl -n monitoring logs deploy/alert-relay; check the GitHub token and that GitHub is reachable."
 
+  - name: a relay Prometheus cannot scrape is an alert, as retraining starts only through it
+    interval: 1m
+    input_series:
+      - series: 'up{job="alert-relay",instance="alert-relay.monitoring.svc:9095"}'
+        values: '1x10 0x20'
+    alert_rule_test:
+      - {eval_time: 15m, alertname: TicketRouterRetrainRelayDown, exp_alerts: []}
+      - eval_time: 25m
+        alertname: TicketRouterRetrainRelayDown
+        exp_alerts:
+          - exp_labels: {severity: critical, gate: G7}
+            exp_annotations:
+              summary: "Prometheus cannot reach the alert relay: retrain alerts start no retraining"
+              runbook: "kubectl -n monitoring get pods -l app=alert-relay; kubectl -n monitoring logs deploy/alert-relay"
+
+  - name: no relay target at all is the same alert
+    interval: 1m
+    input_series:
+      - series: 'up{job="ticket-router",pod="router-a"}'
+        values: '1x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: TicketRouterRetrainRelayDown
+        exp_alerts:
+          - exp_labels: {severity: critical, gate: G7}
+            exp_annotations:
+              summary: "Prometheus cannot reach the alert relay: retrain alerts start no retraining"
+              runbook: "kubectl -n monitoring get pods -l app=alert-relay; kubectl -n monitoring logs deploy/alert-relay"
+
   - name: a slow 95th percentile breaks the serving objective after ten minutes
     interval: 1m
     input_series:

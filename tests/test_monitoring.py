@@ -49,6 +49,20 @@ class AlertRuleTests(unittest.TestCase):
             self.assertTrue(rule["annotations"]["summary"], name)
             self.assertIn("for", rule, f"{name} would fire on a single scrape")
 
+    def test_a_relay_prometheus_cannot_scrape_is_an_alert(self):
+        # Retraining starts only through the alert relay, and its one alert (failed dispatches) is read from the
+        # relay's own metrics: with the relay down, every retrain alert went nowhere and nothing said so.
+        prometheus = next(d for d in yaml.safe_load_all((ROOT / "deploy/monitoring/prometheus.yaml").read_text())
+                          if d and d["kind"] == "ConfigMap")
+        jobs = {j["job_name"] for j in yaml.safe_load(prometheus["data"]["prometheus.yml"])["scrape_configs"]}
+        self.assertIn("alert-relay", jobs)
+        down = [name for name, r in RULES.items() if 'up{job="alert-relay"}' in r["expr"]]
+        self.assertEqual(len(down), 1, down)
+        self.assertEqual(RULES[down[0]]["labels"]["severity"], "critical")
+        self.assertNotIn("action", RULES[down[0]]["labels"])       # nothing to start: the relay is what is down
+        cases = (ROOT / "deploy/monitoring/tests/alerts-test.yaml").read_text()
+        self.assertIn(f"alertname: {down[0]}", cases)
+
 
 class RelayDeploymentTests(unittest.TestCase):
     def relay(self, path):
