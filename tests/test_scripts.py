@@ -102,6 +102,33 @@ class InstallPlatformTests(unittest.TestCase):
                     self.assertEqual(run.returncode, 0, run.stderr)
 
 
+class InstallMonitoringTests(unittest.TestCase):
+    def test_a_rerun_restarts_what_reads_its_config_only_at_start(self):
+        # Prometheus and Alertmanager read their config and rules only when they start, and the relay its token
+        # hashes. Re-run on a cluster that had them, the script updated the ConfigMaps and Secrets and the pods kept
+        # the old rules, routes and hashes: not the rules CI tested (check-monitoring.sh then failed on the rule
+        # count), and with a new WORK the relay refused Alertmanager's new token.
+        with tempfile.TemporaryDirectory() as d:
+            stub(d, "kubectl", '[ "$1 $2" = "config current-context" ] && echo kind-smlops && exit 0\n'
+                               'case " $* " in *" -f - "*) cat >/dev/null ;; esac\n'
+                               'echo "$@" >> "$(dirname "$0")/calls"')
+            stub(d, "smlops", 'echo token-not-real')
+            stub(d, "envsubst", 'cat')
+            Path(d, "images.env").write_text("SERVER_IMAGE=kind-registry:5000/smlops-server@sha256:" + "1" * 64 + "\n")
+            env = {**os.environ, "PATH": f"{d}:{os.environ['PATH']}"}
+            run = subprocess.run(["bash", str(ROOT / "scripts/install-monitoring.sh"), d], env=env,
+                                 capture_output=True, text=True, stdin=subprocess.DEVNULL)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            calls = Path(d, "calls").read_text().splitlines()
+        last_config = max(i for i, c in enumerate(calls) if "apply" in c)
+        restarts = [i for i, c in enumerate(calls) if "rollout restart" in c]
+        self.assertTrue(restarts, "nothing restarted after the config was applied")
+        restarted = " ".join(calls[i] for i in restarts)
+        for deployment in ("deployment/prometheus", "deployment/alertmanager", "deployment/alert-relay"):
+            self.assertIn(deployment, restarted)
+        self.assertGreater(min(restarts), last_config)
+
+
 class PublishTests(unittest.TestCase):
     def test_a_failed_build_or_push_is_not_replaced_by_the_tags_old_digest(self):
         # push() runs inside $(...), where bash drops set -e: a failed build or push went on to ask the registry for
