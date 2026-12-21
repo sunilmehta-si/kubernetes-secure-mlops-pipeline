@@ -393,3 +393,21 @@ class FeedbackTests(unittest.TestCase):
         line = json.loads(logs.records[-1].getMessage())
         self.assertEqual((line["event"], line["client"], line["tickets"]), ("feedback", "tester", 2))
         self.assertNotIn("parcel", logs.output[-1])
+
+    def test_feedback_that_crashes_is_counted_as_an_error_and_not_as_counted(self):
+        # docs/monitoring.md: every feedback request is counted, or refused and why; one that crashed in the handler
+        # was counted under no outcome, or as "counted" when the crash came after the counter
+        from secure_mlops.serve.feedback import LiveAccuracy
+
+        class Broken(LiveAccuracy):
+            def observe(self, pairs):
+                raise RuntimeError("window failed")
+        client = TestClient(create_app(self.served, KEYS, accuracy=Broken(None)), headers=AUTH,
+                            raise_server_exceptions=False)
+        client.post("/v1/models/ticket-router:predict", headers={"X-Request-ID": "fb-5"},
+                    json={"instances": [{"text": "parcel never arrived"}]})
+        r = client.post("/v1/models/ticket-router:feedback", json={"request_id": "fb-5", "teams": ["shipping"]})
+        text = client.get("/metrics").text
+        self.assertEqual(r.status_code, 500)
+        self.assertIn('smlops_feedback_requests_total{outcome="error"} 1.0', text)
+        self.assertIn('smlops_feedback_requests_total{outcome="counted"} 0.0', text)

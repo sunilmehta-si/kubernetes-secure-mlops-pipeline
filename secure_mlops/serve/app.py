@@ -142,7 +142,7 @@ def create_app(served: ServedModel, api_keys: dict[str, str], limiter: TicketLim
     feedback_requests = Metric("smlops_feedback_requests", "Feedback requests by outcome", ["outcome"],
                                registry=metrics)
     for outcome in ("counted", "unknown-team", "other-client", "unknown-request", "repeated", "wrong-count",
-                    "rate-limited", "no-key", "too-large", "invalid"):
+                    "rate-limited", "no-key", "too-large", "invalid", "error"):
         feedback_requests.labels(outcome)            # exported as 0 from the start, so "no feedback" can alert
 
     @app.middleware("http")
@@ -184,6 +184,8 @@ def create_app(served: ServedModel, api_keys: dict[str, str], limiter: TicketLim
             if predicting:                   # answered 500 by the server; the error-rate alert must see it
                 requests.labels("500").inc()
                 latency.observe(time.perf_counter() - started)
+            if feeding:                      # neither counted nor refused for a reason: it failed
+                feedback_requests.labels("error").inc()
             raise
         if predicting:
             requests.labels(str(response.status_code)).inc()
@@ -272,12 +274,12 @@ def create_app(served: ServedModel, api_keys: dict[str, str], limiter: TicketLim
             feedback_requests.labels({403: "other-client", 404: "unknown-request", 409: "repeated",
                                       422: "wrong-count"}[exc.status]).inc()
             raise HTTPException(status_code=exc.status, detail=str(exc)) from None
-        feedback_requests.labels("counted").inc()
         accuracy.observe(pairs)
         correct = sum(p == c for p, c in pairs)
         AUDIT.info(json.dumps({"event": "feedback", "request_id": request.request_id, "client": client,
                                "model": served.name, "version": served.version, "digest": served.digest,
                                "tickets": len(pairs), "correct": correct}, sort_keys=True))
+        feedback_requests.labels("counted").inc()  # last: feedback that failed on the way must not count as counted
         return {"counted": len(pairs), "correct": correct}
 
     return app

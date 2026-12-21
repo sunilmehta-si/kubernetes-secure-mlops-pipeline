@@ -27,7 +27,7 @@ signature verification.
 | `smlops_live_labelled_tickets` | Tickets with an agent-confirmed team in the feedback window |
 | `smlops_live_accuracy`, `smlops_live_accuracy_drop` | Accuracy on confirmed tickets, and how far below the model's signed held-out accuracy it is |
 | `smlops_live_recall{team}` | Per team, the share of its confirmed tickets the model routed there |
-| `smlops_feedback_requests_total{outcome}` | Feedback counted, or refused and why |
+| `smlops_feedback_requests_total{outcome}` | Feedback counted, or refused and why, or failed in the server (`error`) |
 
 **Why a ratio and not a rate.** The vectorizer ignores rare words, so even held-out tickets from the training
 distribution score about 6% unknown words. A fixed threshold calibrated on raw words (the batch check's 1.5%) would
