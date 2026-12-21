@@ -108,3 +108,13 @@ class DriftTests(unittest.TestCase):
                 p.write_text(text)
                 with self.subTest(policy=text), self.assertRaisesRegex(ValueError, "unknown drift key"):
                     load_policy(p)
+
+    def test_a_label_that_is_no_team_is_refused_not_counted_as_a_wrong_prediction(self):
+        # feedback to the server refuses a team it does not know (422); a batch must not instead count "Billing" or
+        # "sales" as the model's mistake and raise an accuracy alert that starts retraining
+        clean = batch(0.0)
+        for label in ("Billing", "sales"):
+            bad = clean.copy()
+            bad.loc[bad.index[:100], "label"] = label
+            with self.subTest(label=label), self.assertRaisesRegex(ValueError, f"'{label}'.*100 ticket"):
+                check(MODEL, SPLITS.train, bad, DriftPolicy(), REF_ACC)

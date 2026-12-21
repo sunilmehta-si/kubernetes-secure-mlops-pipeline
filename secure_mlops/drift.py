@@ -19,6 +19,7 @@ from pathlib import Path
 import pandas as pd
 from . import yamlfile
 
+from .data import LABELS
 from .train import features
 
 WORD = re.compile(r"[a-z]+")
@@ -96,6 +97,14 @@ def check(model, reference: pd.DataFrame, current: pd.DataFrame, policy: DriftPo
                    "level": _level(rate, policy.new_word_rate_warn, policy.new_word_rate_alert)})
     labels = current["label"].fillna("").astype(str).str.strip() if "label" in current else pd.Series("", current.index)
     labelled = current[labels != ""]
+    # as feedback to the server is: a label that is no team the model routes to is a broken export, not a ticket the
+    # model got wrong, and counting it as one would raise an accuracy alert and start retraining
+    teams = set(map(str, getattr(model, "classes_", LABELS)))
+    unknown = labels[(labels != "") & ~labels.isin(teams)]
+    if len(unknown):
+        names = ", ".join(repr(v) for v in sorted(set(unknown))[:5])
+        raise ValueError(f"batch labels {names} on {len(unknown)} ticket(s) are not teams the model routes to "
+                         f"({', '.join(sorted(teams))})")
     # Agents re-route only some tickets: accuracy is measured on the labelled ones, and only once there are as many
     # as a batch needs, since a blank label is not a wrong prediction and a few labels are not a measurement. The
     # label is compared without surrounding spaces, as it is judged blank without them.
