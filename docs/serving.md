@@ -137,7 +137,7 @@ PASS: an image referenced by tag rejected by require-registry-and-digest
 PASS: a client outside the allowed namespaces could not reach the model
 PASS: a request without an API key was refused (401)
 PASS: Prometheus scrapes the served model, digest sha256:e55fba06b4f7...
-PASS: all 13 alert rules loaded
+PASS: all 14 alert rules loaded
 PASS: live drift is measuring the 2 tickets served so far
 PASS: the keyless drill request is visible to monitoring as a 401
 PASS: Prometheus sends its alerts to Alertmanager
@@ -150,7 +150,7 @@ PASS: Prometheus sees the agent-confirmed tickets in live accuracy
 PASS: the audit log shows the support tool's confirmed tickets, without any ticket text
 PASS: 300 requests from inside the cluster met the serving objectives (client view)
 PASS: the server's own p95 over the run was 4.8 ms, within the 250 ms objective (Prometheus view)
-PASS: the endpoint runs the dev release of chart ticket-router-0.3.0, synced under project ml-serving-dev
+PASS: the endpoint runs the dev release of chart ticket-router-0.3.2, synced under project ml-serving-dev
 PASS: a hand edit to the endpoint was reverted to the release by Argo CD
 PASS: a release adding a ClusterRole and a Secret was refused by the project; neither was created
 ```
