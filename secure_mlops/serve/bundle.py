@@ -75,4 +75,10 @@ def load_verified(root: str | Path, public_key: str | Path) -> ServedModel:
         model = safe_load(str(root / MODEL))
     except UnsafeModelError as exc:        # signed, but in a format that can run code: refused like a bad signature
         raise BundleError(f"refusing to serve: {exc}") from exc
-    return ServedModel(name, version, run_id, digest, model, read_profile(root / MODEL))
+    try:
+        profile = read_profile(root / MODEL)
+    except (ValueError, AttributeError, TypeError) as exc:   # signed, but not what training writes
+        raise BundleError(f"refusing to serve: the model's training profile is malformed ({exc})") from None
+    if profile is not None and not isinstance(profile, dict):
+        raise BundleError(f"refusing to serve: the model's training profile is not a mapping: {profile!r:.80}")
+    return ServedModel(name, version, run_id, digest, model, profile)
