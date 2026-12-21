@@ -301,6 +301,9 @@ def _cmd_verify(args: argparse.Namespace) -> int:
     from . import registry
     from .safeload import UnsafeModelError
     from .signing import SignatureError
+    if not args.public_key.strip():          # registry.load would take an empty key as "no key" and check nothing
+        print("smlops: --public-key is empty; a model is only verified against a key", file=sys.stderr)
+        return 2
     mlflow.set_tracking_uri(args.tracking_uri)
     version = registry.Version(args.model_name, args.version) if args.version else \
         registry.by_alias(args.model_name, args.alias)

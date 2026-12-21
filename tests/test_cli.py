@@ -673,3 +673,22 @@ class UnwritableOutputCliTests(unittest.TestCase):
             with mock.patch.object(promotion, "promotion_request", return_value="body\n"):
                 self.assertEqual(main(["promotion-request", "-o", missing]), 2)
         self.assertEqual(err.getvalue().count("No such file or directory"), 2)
+
+
+class VerifyEmptyKeyCliTests(unittest.TestCase):
+    def test_an_empty_public_key_is_refused_not_read_as_verification_off(self):
+        # registry.load reads an empty key as "no key" and loads the model unchecked, so `--public-key "$UNSET"`
+        # printed "verified: every file matches its signature" for a model whose signature was never looked at
+        from contextlib import redirect_stderr
+        from unittest import mock
+
+        from secure_mlops import registry
+        with redirect_stderr(io.StringIO()) as err, \
+                mock.patch.object(registry, "by_alias", return_value=registry.Version("ticket-router", "1")), \
+                mock.patch("mlflow.MlflowClient"), mock.patch.object(registry, "load") as load:
+            for key in ("", "  "):
+                with self.subTest(key=key):
+                    self.assertEqual(main(["verify", "--public-key", key]), 2)
+            load.assert_not_called()
+        self.assertNotIn("every file matches", err.getvalue())
+        self.assertIn("--public-key is empty", err.getvalue())
