@@ -799,3 +799,26 @@ class OutputUnderAFileCliTests(unittest.TestCase):
                 with self.subTest(command=argv[:2]):
                     self.assertEqual(main(argv), 2)
         self.assertEqual(err.getvalue().count(f"smlops: cannot write {blocker}/"), 4, err.getvalue())
+
+
+class RegistryFilesUnreachableCliTests(unittest.TestCase):
+    def test_model_files_the_registry_cannot_fetch_are_an_error_not_a_traceback(self):
+        # with a sqlite registry the artifacts sit under ./mlruns of wherever training ran; verify, drift and package
+        # run from another directory ended in an MlflowException traceback from download_artifacts
+        from contextlib import redirect_stderr
+        from unittest import mock
+
+        from mlflow.exceptions import MlflowException
+
+        from secure_mlops import registry
+        from secure_mlops.serve import package
+        gone = MlflowException("Failed to download artifacts from path 'model.sig.json'")
+        with redirect_stderr(io.StringIO()) as err, redirect_stdout(io.StringIO()), \
+                mock.patch.object(registry, "by_alias", return_value=registry.Version("ticket-router", "1")), \
+                mock.patch("mlflow.MlflowClient"), mock.patch.object(registry, "load", side_effect=gone), \
+                mock.patch.object(package, "package", side_effect=gone):
+            self.assertEqual(main(["verify", "--public-key", "k.pem"]), 2)
+            self.assertEqual(main(["drift", "--reference", "a.csv", "--current", "b.csv"]), 2)
+            self.assertEqual(main(["package", "--public-key", "k.pem", "-o", "never-written"]), 1)
+        self.assertEqual(err.getvalue().count("Failed to download artifacts from path 'model.sig.json'"), 3)
+        self.assertNotIn("NOT VERIFIED", err.getvalue())

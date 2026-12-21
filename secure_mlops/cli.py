@@ -330,6 +330,10 @@ def _cmd_verify(args: argparse.Namespace) -> int:
     except (SignatureError, UnsafeModelError) as exc:
         print(f"smlops: NOT VERIFIED: {exc}", file=sys.stderr)
         return 1
+    except MlflowException as exc:                    # the files could not be fetched: nothing was checked
+        print(f"smlops: cannot read {version.name} v{version.version} from the registry: {exc.message}",
+              file=sys.stderr)
+        return 2
     print(f"smlops: {version.name} v{version.version} verified: every file matches its signature", file=sys.stderr)
     return 0
 
@@ -372,6 +376,7 @@ def _cmd_retire(args: argparse.Namespace) -> int:
 def _cmd_drift(args: argparse.Namespace) -> int:
     import mlflow
     import pandas as pd
+    from mlflow.exceptions import MlflowException
 
     from . import registry
     from .drift import check, load_policy, markdown
@@ -391,6 +396,10 @@ def _cmd_drift(args: argparse.Namespace) -> int:
         report = check(model, reference, current, load_policy(args.policy), baseline)
     except (SignatureError, UnsafeModelError, OSError, ValueError, KeyError) as exc:
         print(f"smlops: {exc}", file=sys.stderr)
+        return 2
+    except MlflowException as exc:                    # the champion's files or run could not be fetched
+        print(f"smlops: cannot read {args.model_name} v{champion.version} from the registry: {exc.message}",
+              file=sys.stderr)
         return 2
     print(markdown(report, f"{args.model_name} v{champion.version}"), end="")
     return 1 if report["level"] == "alert" else 0
@@ -484,6 +493,7 @@ def _cmd_alert_relay(args: argparse.Namespace) -> int:
 
 def _cmd_package(args: argparse.Namespace) -> int:
     import mlflow
+    from mlflow.exceptions import MlflowException
 
     from .safeload import UnsafeModelError
     from .serve.package import PackageError, package
@@ -493,6 +503,9 @@ def _cmd_package(args: argparse.Namespace) -> int:
         out = package(args.model_name, args.public_key, args.output, args.alias)
     except (PackageError, SignatureError, UnsafeModelError, OSError) as exc:
         print(f"smlops: {exc}", file=sys.stderr)
+        return 1
+    except MlflowException as exc:                    # the champion's files could not be fetched
+        print(f"smlops: cannot read {args.model_name} from the registry: {exc.message}", file=sys.stderr)
         return 1
     print(f"smlops: wrote bundle and Dockerfile to {out}; build it with: docker build -t <registry>/<model>:<version> {out}",
           file=sys.stderr)
