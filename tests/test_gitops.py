@@ -208,6 +208,23 @@ class PromotionTests(unittest.TestCase):
                 new_release(other, SERVER, rendered / "staging", "staging", rendered)
             self.assertFalse((rendered / "staging").exists())
 
+    def test_a_re_render_keeps_only_images_the_environments_manifests_run(self):
+        # new_release trusted prod's own kustomization annotations alone: editing them to name a model image staging
+        # never ran let render-release --env prod write a release with it, and the result was not even stale
+        from secure_mlops.gitops import new_release
+        other = MODEL.replace("a" * 64, "c" * 64)
+        with tempfile.TemporaryDirectory() as d:
+            rendered = Path(d)
+            new_release(MODEL, SERVER, rendered / "dev", "dev", rendered)
+            promote("dev", "staging", rendered)
+            promote("staging", "prod", rendered)
+            kustomization = rendered / "prod/kustomization.yaml"
+            kustomization.write_text(kustomization.read_text().replace(MODEL, other))
+            with self.assertRaisesRegex(ReleaseError, "prod runs only images that ran in staging"):
+                new_release(other, SERVER, rendered / "prod", "prod", rendered)
+            self.assertNotIn(other, (rendered / "prod/inferenceservice.yaml").read_text())
+            new_release(MODEL, SERVER, rendered / "prod", "prod", rendered)           # what prod runs: allowed
+
     def test_the_order_covers_every_environment(self):
         envs = sorted(p.name for p in (Path(__file__).resolve().parents[1] / "deploy/gitops/envs").iterdir())
         self.assertEqual(sorted(ORDER), envs)
