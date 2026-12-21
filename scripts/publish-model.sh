@@ -13,6 +13,13 @@ cd "$(dirname "$0")/.."
 work="${1:?usage: publish-model.sh WORK_DIR}"
 mkdir -p "$work"
 keys="$work/keys"
+# The provenance signed below names HEAD as the source of both images, and the server image is built from the working
+# tree: an uncommitted change to anything the image copies would make that signed statement untrue.
+dirty="$(git status --porcelain -- Dockerfile pyproject.toml uv.lock README.md LICENSE secure_mlops configs)"
+if [ -n "$dirty" ]; then
+  echo "refusing to publish: provenance would name commit $(git rev-parse --short HEAD), but these differ from it:" >&2
+  echo "$dirty" >&2; exit 1
+fi
 
 [ -f "$keys/signing-key.pem" ] || smlops keys generate -o "$keys"
 if [ ! -f "$keys/cosign.key" ]; then

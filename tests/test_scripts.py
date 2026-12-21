@@ -155,6 +155,31 @@ class PublishTests(unittest.TestCase):
             run = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True)
             self.assertEqual((run.returncode, run.stdout), (0, f"kind-registry:5000/x@{digest}\n"), run.stderr)
 
+    def test_nothing_is_published_with_provenance_naming_a_commit_it_was_not_built_from(self):
+        # The server image is built from the working tree and its signed provenance names HEAD as its source; with
+        # uncommitted changes to what the image copies, the attestation said the image came from a commit it did not.
+        import re
+        text = (ROOT / "scripts/publish-model.sh").read_text()
+        guarded = re.search(r"git status --porcelain -- ([^)]*)\)", text).group(1).split()
+        dockerfile = (ROOT / "Dockerfile").read_text()
+        copied = [w.rstrip("/") for line in dockerfile.splitlines()
+                  if line.startswith("COPY ") and "--from=" not in line for w in line.split()[1:-1]]
+        self.assertTrue(copied)
+        for path in ["Dockerfile", *copied]:
+            self.assertIn(path, guarded, f"{path} goes into the image but a change to it is not checked")
+        for status, expected in ((" M secure_mlops/serve/app.py", 1), ("?? configs/new.yaml", 1), ("", 3)):
+            with self.subTest(status=status), tempfile.TemporaryDirectory() as d:
+                stub(d, "git", f'[ "$1" = status ] && {{ printf "%s" "{status}"; exit 0; }}; echo 1234567')
+                stub(d, "smlops", 'echo "$@" >> "$(dirname "$0")/calls"; exit 3')    # the first step after the check
+                stub(d, "docker", 'echo "$@" >> "$(dirname "$0")/calls"; exit 3')
+                env = {**os.environ, "PATH": f"{d}:{os.environ['PATH']}"}
+                run = subprocess.run(["bash", str(ROOT / "scripts/publish-model.sh"), str(Path(d, "work"))],
+                                     env=env, capture_output=True, text=True)
+                self.assertEqual(run.returncode, expected, run.stderr)
+                if expected == 1:
+                    self.assertIn("refusing to publish", run.stderr)
+                    self.assertFalse(Path(d, "calls").exists(), "something was built or trained anyway")
+
 
 class AlertRoutingScriptTests(unittest.TestCase):
     def run_routing(self, python3: str) -> subprocess.CompletedProcess:
