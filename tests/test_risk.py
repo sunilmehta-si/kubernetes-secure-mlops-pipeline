@@ -87,3 +87,17 @@ class RiskTests(unittest.TestCase):
             for value in (42, ["support"], "   "):
                 with self.subTest(field=field, value=value), self.assertRaisesRegex(RiskError, field):
                     parse({**ENTRY, field: value})
+
+    def test_a_model_name_cannot_reach_an_entry_outside_the_register(self):
+        # the register is configs/models, reviewed by its code owners: "../elsewhere/x" must not read an entry from an
+        # unreviewed directory, even one whose name field matches
+        with tempfile.TemporaryDirectory() as d:
+            register, elsewhere = Path(d, "models"), Path(d, "elsewhere")
+            register.mkdir(), elsewhere.mkdir()
+            name = "../elsewhere/x"
+            (elsewhere / "x.yaml").write_text(yaml.safe_dump({**ENTRY, "name": name}))
+            with self.assertRaisesRegex(RiskError, "not a model name"):
+                load(name, register)
+            for bad in ("", ".", "..", "a/b", "a\\b"):
+                with self.subTest(name=bad), self.assertRaisesRegex(RiskError, "not a model name"):
+                    load(bad, register)

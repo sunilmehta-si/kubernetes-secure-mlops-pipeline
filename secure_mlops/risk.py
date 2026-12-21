@@ -97,7 +97,11 @@ def register_dir() -> Path:
 
 
 def load(model_name: str, directory: str | Path | None = None) -> RiskEntry:
-    path = Path(directory or register_dir()) / f"{model_name}.yaml"
+    register = Path(directory or register_dir())
+    # the entry must come from the reviewed register itself: a name with a path in it would read one from elsewhere
+    if model_name in ("", ".", "..") or "/" in model_name or "\\" in model_name:
+        raise RiskError(f"{model_name!r} is not a model name: a risk entry is a file in the register, {register}")
+    path = register / f"{model_name}.yaml"
     if not path.exists():
         raise RiskError(f"{model_name} has no risk register entry ({path}); add one before promoting")
     entry = parse(yamlfile.parse(path.read_text(), str(path), RiskError), str(path))
