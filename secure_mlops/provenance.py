@@ -53,5 +53,5 @@ def environment_info() -> dict[str, str]:
     "local", and the dependency hash then identifies the environment instead."""
     deps = frozen_requirements()
     return {"env.python": platform.python_version(), "env.platform": f"{platform.system()}-{platform.machine()}",
-            "env.image": os.environ.get("SMLOPS_IMAGE", "local"),
+            "env.image": os.environ.get("SMLOPS_IMAGE", "").strip() or "local",     # empty is unset, as in pipeline.py
             "env.deps_hash": "sha256:" + hashlib.sha256(deps.encode()).hexdigest()}
