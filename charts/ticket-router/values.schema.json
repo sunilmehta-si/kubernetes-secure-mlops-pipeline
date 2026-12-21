@@ -20,12 +20,21 @@
       "description": "registry/repository@sha256:<64 hex>, or empty in the chart defaults (a release must set it)",
       "pattern": "^$|^[a-z0-9.-]+(:[0-9]+)?(/[a-z0-9._-]+)+@sha256:[0-9a-f]{64}$"
     },
-    "quantity": {
+    "cpu": {
       "type": [
         "string",
         "number"
       ],
-      "pattern": "^[0-9.]+(m|Ki|Mi|Gi)?$"
+      "description": "Cores, or millicores with m: 1, 0.5, 500m",
+      "pattern": "^([0-9]+(\\.[0-9]*)?|\\.[0-9]+)m?$"
+    },
+    "memory": {
+      "type": [
+        "string",
+        "number"
+      ],
+      "description": "Bytes, with a binary (Ki, Mi, Gi, ...) or decimal (k, M, G, ...) suffix; never m, which means a thousandth of a byte",
+      "pattern": "^([0-9]+(\\.[0-9]*)?|\\.[0-9]+)([KMGTPE]i|[kMGTPE]|[eE][0-9]+)?$"
     },
     "resourceList": {
       "type": "object",
@@ -35,10 +44,10 @@
       ],
       "properties": {
         "cpu": {
-          "$ref": "#/definitions/quantity"
+          "$ref": "#/definitions/cpu"
         },
         "memory": {
-          "$ref": "#/definitions/quantity"
+          "$ref": "#/definitions/memory"
         }
       }
     }
