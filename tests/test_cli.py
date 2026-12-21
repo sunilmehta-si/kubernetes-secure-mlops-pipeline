@@ -734,3 +734,21 @@ class AuditSummaryUndecodableCliTests(unittest.TestCase):
                 self.assertEqual(main(["audit-summary", "-"]), 0)
         self.assertEqual(out.getvalue().count("| support-tool | 2 | 4 | 0 | - |"), 2)
         self.assertEqual(out.getvalue().count("1 line"), 2, out.getvalue())
+
+
+class LoadKeyFileUndecodableCliTests(unittest.TestCase):
+    def test_a_key_file_that_is_not_text_is_refused_with_a_message(self):
+        # a binary file given as --api-key-file (the signing key's DER form, say) was a UnicodeDecodeError traceback
+        import tempfile
+        from contextlib import redirect_stderr
+        from pathlib import Path
+        from unittest import mock
+
+        from secure_mlops import load
+        with tempfile.TemporaryDirectory() as d, redirect_stderr(io.StringIO()) as err, \
+                mock.patch.object(load, "run") as run:
+            key = Path(d, "key.der")
+            key.write_bytes(b"\x30\x82\xff\xfe")
+            self.assertEqual(main(["load", "--url", "http://127.0.0.1:9/x", "--api-key-file", str(key)]), 2)
+            run.assert_not_called()
+        self.assertIn(f"smlops: {key} is not a text file", err.getvalue())

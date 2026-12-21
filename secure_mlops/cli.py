@@ -569,7 +569,10 @@ def _cmd_load(args: argparse.Namespace) -> int:
     from .load import LoadError, judge, load_objectives, markdown, run
     try:
         objectives = load_objectives(args.objectives)
-        key = (Path(args.api_key_file).read_text() if args.api_key_file else sys.stdin.read()).strip()
+        try:
+            key = (Path(args.api_key_file).read_text() if args.api_key_file else sys.stdin.read()).strip()
+        except UnicodeDecodeError:
+            raise LoadError(f"{args.api_key_file or 'stdin'} is not a text file; give the client's API key") from None
         if not key:
             raise LoadError("no API key: give --api-key-file or pass the key on stdin")
         report = run(args.url, key, args.requests, args.concurrency, args.tickets, rate=args.rate)
