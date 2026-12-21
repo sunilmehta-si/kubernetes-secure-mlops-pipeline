@@ -23,6 +23,12 @@ class DockerfileTests(unittest.TestCase):
                         "apt may only upgrade what the base image already has, never add a package")
         self.assertLess(TEXT.index("apt-get install"), TEXT.index("dpkg --purge"))   # the upgrade comes before apt goes
 
+    def test_the_base_image_pip_is_removed_after_uv_installs(self):
+        # pip carries its own urllib3, msgpack and pkg_resources, which the image scan judges as the image's code
+        self.assertRegex(TEXT, r"python -m pip uninstall --yes[^\n]*\bpip\b")
+        self.assertRegex(TEXT, r"rm -f /usr/local/lib/python3\*/ensurepip/_bundled/\*\.whl")
+        self.assertLess(TEXT.index("uv sync"), TEXT.index("pip uninstall"))
+
     def test_secrets_and_local_state_stay_out_of_the_build_context(self):
         ignored = (ROOT / ".dockerignore").read_text().split()
         for path in (".git", "mlflow.db", "data/", "runs/"):
