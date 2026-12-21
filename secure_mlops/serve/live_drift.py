@@ -12,11 +12,20 @@ from __future__ import annotations
 
 import re
 import threading
+import unicodedata
 from collections import Counter, deque
 
 from ..drift import psi
 
-WORD = re.compile(r"[a-z]+")
+# Runs of letters in any script: [a-z]+ found no words at all in a ticket written in another script, so a wave of
+# them lowered the new-word rate instead of raising it.
+WORD = re.compile(r"[^\W\d_]+")
+
+
+def words(text: str) -> list[str]:
+    """Lowercased, with accents stripped as the model's vectorizer strips them, so "café" is its known word "cafe"."""
+    decomposed = unicodedata.normalize("NFKD", text.lower())
+    return WORD.findall("".join(ch for ch in decomposed if not unicodedata.combining(ch)))
 
 
 def model_vocabulary(model) -> frozenset[str]:
@@ -30,8 +39,8 @@ def model_vocabulary(model) -> frozenset[str]:
 
 
 def new_word_rate(texts, vocabulary: frozenset[str]) -> float:
-    words = [w for t in texts for w in WORD.findall(t.lower())]
-    return sum(w not in vocabulary for w in words) / len(words) if words else 0.0
+    found = [w for t in texts for w in words(t)]
+    return sum(w not in vocabulary for w in found) / len(found) if found else 0.0
 
 
 class LiveDrift:
@@ -49,8 +58,8 @@ class LiveDrift:
     def observe(self, texts, teams) -> None:
         rows = []
         for text, team in zip(texts, teams):
-            words = WORD.findall(text.lower())
-            rows.append((str(team), sum(w not in self.vocabulary for w in words), len(words)))
+            found = words(text)
+            rows.append((str(team), sum(w not in self.vocabulary for w in found), len(found)))
         with self._lock:
             self._recent.extend(rows)
 
