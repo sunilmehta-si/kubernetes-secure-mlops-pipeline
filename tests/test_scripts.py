@@ -356,6 +356,25 @@ class LoadDrillTests(unittest.TestCase):
             args = Path(d, "args").read_text().split("\n")[:-1]
         self.assertEqual(kubectl_deletes(args), {("pod", "load-1"), ("secret", "smlops-load-key")})
 
+    def test_the_wait_for_the_load_run_grows_with_the_requests_it_sends(self):
+        # The run is paced at 4 requests a second, yet the drill waited a fixed three minutes for it: with
+        # LOAD_REQUESTS above about 700 a run that met every objective was reported as not finishing.
+        text = (ROOT / "scripts/drill-load.sh").read_text()
+        wait = text[text.index('pod="load-'):text.index('kubectl -n support logs "$pod"')]
+        for requests, polls_needed in (("300", 20), ("1000", 55), ("2000", 105)):
+            with self.subTest(requests=requests), tempfile.TemporaryDirectory() as d:
+                # the pod runs for requests/4 seconds; each poll is 5 s apart: Running until then, then Succeeded
+                stub(d, "kubectl", 'n=$(cat "$(dirname "$0")/n" 2>/dev/null || echo 0); n=$((n + 1)); '
+                                   'echo $n > "$(dirname "$0")/n"\n'
+                                   'case "$*" in *exitCode*) echo 0;; *) [ $n -ge ' + str(polls_needed)
+                                   + ' ] && echo Succeeded || echo Running;; esac')
+                stub(d, "sleep", "exit 0")
+                env = {**os.environ, "PATH": f"{d}:{os.environ['PATH']}"}
+                run = subprocess.run(["bash", "-c", f"set -euo pipefail\nrequests={requests}\nSERVER_IMAGE=s url=u\n{wait}"
+                                      'echo "rc=$rc"\n'], env=env, capture_output=True, text=True)
+                self.assertEqual(run.returncode, 0, run.stderr)
+                self.assertIn("rc=0", run.stdout)
+
     def test_the_servers_p95_is_judged_unrounded(self):
         # The Prometheus p95 was rounded to 0.1 ms before it was compared, so 250.04 ms passed a 250 ms objective.
         text = (ROOT / "scripts/drill-load.sh").read_text()

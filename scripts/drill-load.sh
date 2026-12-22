@@ -15,6 +15,7 @@ work="${1:?usage: drill-load.sh WORK_DIR}"
 set -a; . "$work/images.env"; set +a
 url="http://ticket-router-predictor.serving.svc.cluster.local/v1/models/ticket-router:predict"
 requests="${LOAD_REQUESTS:-300}"
+[[ "$requests" =~ ^[1-9][0-9]{0,5}$ ]] || { echo "LOAD_REQUESTS must be a whole number from 1, got '$requests'" >&2; exit 2; }
 failed=0
 
 # The run is paced at 4 requests a second (8 tickets, under the client's 600 a minute) so it measures the server
@@ -30,8 +31,11 @@ sed 's/^Authorization: Bearer //' "$work/support-tool.header" | tr -d '\n' \
   | kubectl apply -f - >/dev/null
 pod="load-$(date +%s)"
 kubectl -n support run "$pod" --restart=Never --image "$SERVER_IMAGE" --overrides='{"spec":{"containers":[{"name":"load","image":"'"$SERVER_IMAGE"'","args":["load","--url","'"$url"'","--api-key-file","/etc/smlops/key","--requests","'"$requests"'","--concurrency","8","--rate","4","--objectives","/etc/smlops/serving.yaml"],"volumeMounts":[{"name":"smlops","mountPath":"/etc/smlops","readOnly":true}],"securityContext":{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"runAsNonRoot":true,"seccompProfile":{"type":"RuntimeDefault"}}}],"volumes":[{"name":"smlops","projected":{"sources":[{"configMap":{"name":"smlops-serving-objectives"}},{"secret":{"name":"smlops-load-key"}}]}}]}}' >/dev/null
+# Paced at 4 a second, the run takes requests/4 seconds: wait that long plus two minutes for the pod to start and
+# report, not a fixed three minutes, which a run of more than about 700 requests could not meet.
+waited=$((requests / 4 + 120))
 rc=""
-for i in $(seq 1 36); do
+for i in $(seq 1 $((waited / 5))); do
   phase="$(kubectl -n support get pod "$pod" -o jsonpath='{.status.phase}' 2>/dev/null || true)"
   case "$phase" in Succeeded|Failed)
     rc="$(kubectl -n support get pod "$pod" -o jsonpath='{.status.containerStatuses[0].state.terminated.exitCode}')"; break;; esac
@@ -43,7 +47,7 @@ cat "$work/load.md"
 if [ "$rc" = 0 ]; then
   echo "PASS: ${requests} requests from inside the cluster met the serving objectives (client view)"
 elif [ -z "$rc" ]; then
-  echo "FAIL: the load run did not finish in three minutes"; failed=1
+  echo "FAIL: the load run did not finish in ${waited} seconds"; failed=1
 elif [ "$rc" = 2 ]; then
   echo "FAIL: the load run could not be judged: $(tail -1 "$work/load.md")"; failed=1
 else
