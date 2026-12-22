@@ -111,6 +111,24 @@ class ProvenanceTests(unittest.TestCase):
             with self.assertRaisesRegex(ProvenanceError, "release.json is not valid JSON"):
                 predicate("model", COMMIT, root, env={}, now=NOW)
 
+    def test_release_json_is_held_to_the_types_the_server_accepts(self):
+        # the server refuses a bundle whose name is not text, whose version is a boolean or a float, or whose run_id
+        # is not text (serve/bundle.py), but provenance was written for it anyway: version 4.0 became "4.0", which
+        # verify-image then compared with the registry's "4", and true became the version "True"
+        for field, value in (("name", 7), ("name", True), ("version", True), ("version", 4.0), ("version", [4]),
+                             ("run_id", 123), ("run_id", False)):
+            with tempfile.TemporaryDirectory() as d, self.subTest(field=field, value=value):
+                root = bundle(d)
+                release = json.loads((root / "release.json").read_text())
+                (root / "release.json").write_text(json.dumps({**release, field: value}))
+                with self.assertRaisesRegex(ProvenanceError, "release.json is not what smlops package writes"):
+                    predicate("model", COMMIT, root, env={}, now=NOW)
+        with tempfile.TemporaryDirectory() as d:
+            root = bundle(d)
+            (root / "release.json").write_text(json.dumps({"name": "ticket-router", "version": 4, "run_id": "abc123"}))
+            self.assertEqual(predicate("model", COMMIT, root, env={}, now=NOW)["buildDefinition"]["externalParameters"]
+                             ["version"], "4")                              # an integer version, as the server reads it
+
 
 if __name__ == "__main__":
     unittest.main()
