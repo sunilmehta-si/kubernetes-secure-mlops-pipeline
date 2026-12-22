@@ -35,6 +35,19 @@ class GovernanceTests(unittest.TestCase):
             self.assertTrue(row.rstrip(" |").lower().endswith(status), tid)
             self.assertIn(f"| {owasp} |", row, tid)
 
+    def test_the_text_gives_each_gate_the_status_its_row_does(self):
+        # The NIST mapping said release approval (G4, planned) and drift alerts (G7, partial), and the page said a
+        # model would need G4 to G6 "when they exist", while the gates table had G4 partial and G6 and G7 built.
+        import re
+        status = {g[0]: g[7] for g in gov.GATES}
+        text = " ".join(DOC.split())
+        for gid, said in re.findall(r"\((G\d), (built|partial|planned)\)", text):
+            with self.subTest(gate=gid):
+                self.assertEqual(said, status[gid])
+        for first, last in re.findall(r"when (G\d) to (G\d) exist", text):
+            gates = [g for g in status if first <= g <= last]
+            self.assertFalse([g for g in gates if status[g] == "built"], f"{first} to {last} said not to exist yet")
+
     def test_committed_svgs_match_the_generator_and_are_accessible(self):
         with tempfile.TemporaryDirectory() as d:
             for fresh in gov.write(Path(d)):

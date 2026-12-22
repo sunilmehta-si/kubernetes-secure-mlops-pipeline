@@ -32,7 +32,8 @@ the code does.
 | G6 Deploy admission | Will the cluster run only that artifact? | **Built**: in `serving`, Kyverno admits only images signed by the pipeline's key (server and model image alike), from the cluster registry, pinned by digest; KServe's injected containers are hardened so the namespace stays Pod Security "restricted". The cluster workflow drills an unsigned image and a tag reference on every push. Releases are rendered manifests with both images by digest (`smlops render-release`), and Argo CD delivers every CI release under the committed project, which confines it to `serving` and the kinds a release contains. One Helm chart renders every environment; each environment has its own project (prod only syncs in working hours), and CI fails if a committed release differs from what the chart renders for it. Drilled on every push: a hand edit to the endpoint is reverted, and a release adding a ClusterRole and a Secret is refused with neither created. Once the release serves, 300 requests from the support namespace must meet the serving objectives in `configs/serving.yaml` (p95 under 250 ms, under 1% errors) as the client measures them and as the server does | [`verify-signatures.yaml`](../deploy/policy/verify-signatures.yaml), [`require-digests.yaml`](../deploy/policy/require-digests.yaml), [`harden-serving-pods.yaml`](../deploy/policy/harden-serving-pods.yaml), [`gitops.py`](../secure_mlops/gitops.py), [`drill-gitops.sh`](../scripts/drill-gitops.sh) | Keyless signatures from CI's identity instead of a key; canary rollouts with automatic rollback |
 | G7 Operate & retire | Is it still working, and can we undo it? | **Built**: live accuracy and recall per team from agents' feedback, guarded against poisoning, held to the model's signed held-out accuracy; live drift on the serving path (team mix PSI, unknown words against the model's own baseline) with Prometheus alerts and a dashboard; Alertmanager sends retrain alerts to a token-checked relay that starts the retraining workflow, and the gate judges the result (drilled on the cluster as a dry run; the workflow has run); `smlops drift` for labelled batches; `smlops rollback` and `smlops retire`, with retirement recorded in the registry and the risk entry | [`serve/live_drift.py`](../secure_mlops/serve/live_drift.py), [`alerts.yaml`](../deploy/monitoring/alerts.yaml), [`relay.py`](../secure_mlops/relay.py), [`retrain.yml`](../.github/workflows/retrain.yml), [`registry.py`](../secure_mlops/registry.py) | The relay with a real GitHub token on a long-lived cluster |
 
-A model is promoted only when G3 passes today; when G4 to G6 exist, it will be promoted only when all of them pass.
+A model is promoted in the registry only when G3 passes. It reaches a cluster only as a rendered release that
+admission checks (G6, built), and the review that release needs (G4, partial) is enforced once branch protection is on.
 
 ## 2. Roles
 
@@ -118,10 +119,10 @@ of conformance or certification.
 
 | Function | In this pipeline |
 |---|---|
-| Govern | Roles, policies as code, release approval (G4, planned), this document |
+| Govern | Roles, policies as code, release approval (G4, partial), this document |
 | Map | Intended use and limits in the model card (G0), threat model (section 4) |
 | Measure | Evaluation gate with per-team and per-slice metrics, calibration, leakage measure (G3) |
-| Manage | Promotion only on a pass, rollback, drift alerts (G7, partial) |
+| Manage | Promotion only on a pass, rollback, drift alerts (G7, built) |
 
 **OWASP Machine Learning Security Top 10 (2023):** see the threat table; covered entries are ML01, ML02, ML05, ML06,
 ML08 and ML10.
