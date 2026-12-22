@@ -17,9 +17,9 @@ spec:
         - name: relay  # acr:ignore[ACR-K8S-007] acr:ignore[ACR-K8S-009] a strategic merge patch: limits and the non-root user come from alerting.yaml, which it patches
           args: ["alert-relay", "--api-keys", "/etc/relay/api-keys.txt",
                  "--repo", "sunilmehta-si/kubernetes-secure-mlops-pipeline",
-                 "--github-token-file", "/etc/relay/github/token", "--port", "9095"]
+                 "--github-token-file", "/etc/relay-github/token", "--port", "9095"]
           volumeMounts:
-            - {name: github-token, mountPath: /etc/relay/github, readOnly: true}
+            - {name: github-token, mountPath: /etc/relay-github, readOnly: true}
       volumes:
         - name: github-token
           secret: {secretName: alert-relay-github}

@@ -94,6 +94,21 @@ class RelayDeploymentTests(unittest.TestCase):
         self.assertTrue(mount["readOnly"])
         self.assertEqual(patch["volumes"][0]["secret"]["secretName"], "alert-relay-github")
 
+    def test_the_patched_relay_mounts_nothing_inside_a_read_only_secret_volume(self):
+        # The production patch mounted the GitHub token at /etc/relay/github, inside the read-only Secret volume at
+        # /etc/relay. Secret volumes are read-only, so the runtime cannot create the inner mount point there and the
+        # patched relay would not start; CI never applies the patch, so nothing caught it.
+        ci = self.relay("deploy/monitoring/alerting.yaml")["spec"]["template"]["spec"]
+        patch = self.relay("deploy/monitoring/relay-github-patch.yaml")["spec"]["template"]["spec"]
+        mounts = {m["name"]: m["mountPath"] for c in (ci, patch) for m in c["containers"][0]["volumeMounts"]}
+        sources = {v["name"]: v for c in (ci, patch) for v in c["volumes"]}
+        for inner, inner_path in mounts.items():
+            for outer, outer_path in mounts.items():
+                if inner != outer and ("secret" in sources[outer] or "configMap" in sources[outer]):
+                    with self.subTest(inner=inner, outer=outer):
+                        self.assertFalse(inner_path.startswith(outer_path.rstrip("/") + "/"),
+                                         f"{inner} at {inner_path} is inside the read-only {outer} at {outer_path}")
+
 
 class MonitoringDocTests(unittest.TestCase):
     DOC = (ROOT / "docs/monitoring.md").read_text()
