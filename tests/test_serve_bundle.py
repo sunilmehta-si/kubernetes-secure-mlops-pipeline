@@ -92,3 +92,27 @@ class BundleTests(unittest.TestCase):
                 sign(root / "model", root / "model.sig.json", private)
                 with self.subTest(metadata=metadata), self.assertRaisesRegex(BundleError, "training profile"):
                     load_verified(root, public)
+
+    def test_a_signed_model_that_cannot_be_loaded_is_a_bundle_error(self):
+        # only smlops serve turned these into a refusal: load_verified itself raised FileNotFoundError,
+        # IsADirectoryError or skops' zip error to anyone else building a server from a bundle
+        import yaml
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d, "b")
+            private, public = make_bundle(root, Path(d, "keys"))
+            meta = yaml.safe_load((root / "model" / "MLmodel").read_text())
+            for model_file in ("missing.skops", "."):
+                meta["flavors"]["sklearn"]["pickled_model"] = model_file
+                (root / "model" / "MLmodel").write_text(yaml.safe_dump(meta))
+                (root / "model.sig.json").unlink()
+                sign(root / "model", root / "model.sig.json", private)
+                with self.subTest(model_file=model_file), \
+                        self.assertRaisesRegex(BundleError, "refusing to serve: .*cannot be loaded"):
+                    load_verified(root, public)
+            meta["flavors"]["sklearn"]["pickled_model"] = "model.skops"
+            (root / "model" / "MLmodel").write_text(yaml.safe_dump(meta))
+            (root / "model" / "model.skops").write_bytes(b"not a zip archive")
+            (root / "model.sig.json").unlink()
+            sign(root / "model", root / "model.sig.json", private)
+            with self.assertRaisesRegex(BundleError, "refusing to serve: .*cannot be loaded"):
+                load_verified(root, public)

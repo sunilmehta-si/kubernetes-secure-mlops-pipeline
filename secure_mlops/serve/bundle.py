@@ -75,6 +75,9 @@ def load_verified(root: str | Path, public_key: str | Path) -> ServedModel:
         model = safe_load(str(root / MODEL))
     except UnsafeModelError as exc:        # signed, but in a format that can run code: refused like a bad signature
         raise BundleError(f"refusing to serve: {exc}") from exc
+    except Exception as exc:               # signed, yet skops, zipfile or MLflow cannot load it: whatever they raise
+        raise BundleError(f"refusing to serve: the signed model in {root} cannot be loaded "
+                          f"({type(exc).__name__}: {exc})") from exc
     try:
         profile = read_profile(root / MODEL)
     except (ValueError, AttributeError, TypeError) as exc:   # signed, but not what training writes
