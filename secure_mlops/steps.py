@@ -66,13 +66,18 @@ def prepare(spec, data_dir: str | Path) -> dict:
 
 
 def validate_splits(data_dir: str | Path) -> dict[str, str]:
-    """Every split must pass the data contract; returns their fingerprints."""
-    prints = {}
+    """Every split must pass the data contract, and a ticket belongs to one split only; returns their fingerprints."""
+    prints, split_of = {}, {}
     for name in ("train", "validation", "test"):
         frame = read(data_dir, name)
         report = validate(frame)
         if not report.ok:
             raise StepError(f"{name} split failed the data contract: " + "; ".join(report.problems))
+        # a training ticket in the test split is scored as unseen, and inflates every number the gate judges
+        for ticket in frame["ticket_id"]:
+            if split_of.setdefault(ticket, name) != name:
+                raise StepError(f"ticket {ticket} is in both {split_of[ticket]} and {name}; "
+                                f"a ticket belongs to one split only")
         prints[name] = fingerprint(frame)
     return prints
 
