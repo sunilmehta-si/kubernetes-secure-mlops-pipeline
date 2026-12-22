@@ -1048,3 +1048,31 @@ class TrainEmptyKeyCliTests(unittest.TestCase):
                         self.assertEqual(main(["train", "--data", "data", flag, key]), 2)
                         self.assertIn(f"smlops: {flag} is empty", err.getvalue())
             train.assert_not_called()
+
+
+class LoadKeyOnTwoLinesCliTests(unittest.TestCase):
+    def test_a_key_file_with_more_than_one_line_is_refused_not_run_as_a_dead_server(self):
+        # only the ends were stripped: a key file of two lines put a newline inside the Authorization header, which
+        # requests refuses before sending, so every request counted as no answer and the server failed the objectives
+        import tempfile
+        from contextlib import redirect_stderr
+        from pathlib import Path
+        from unittest import mock
+
+        import requests
+
+        from secure_mlops import load
+        with self.assertRaises(requests.exceptions.InvalidHeader):          # what each request would have met
+            requests.Request("POST", "http://127.0.0.1:9/x", headers={"Authorization": "Bearer smk_a\nsmk_b"}).prepare()
+        with tempfile.TemporaryDirectory() as d, redirect_stderr(io.StringIO()) as err, \
+                mock.patch.object(load, "run", side_effect=load.LoadError("stop here")) as run:
+            for text in ("smk_a\nsmk_b\n", "smk_a\r\n# the support tool's key\n", "smk_\ta"):
+                with self.subTest(text=text):
+                    key = Path(d, "key")
+                    key.write_text(text)
+                    self.assertEqual(main(["load", "--url", "http://127.0.0.1:9/x", "--api-key-file", str(key)]), 2)
+            run.assert_not_called()
+            Path(d, "key").write_text("  smk_a  \n")                          # surrounding whitespace is still fine
+            main(["load", "--url", "http://127.0.0.1:9/x", "--api-key-file", str(Path(d, "key"))])
+            self.assertEqual(run.call_args.args[1], "smk_a")
+        self.assertIn("is not one API key: it holds whitespace or a line break inside", err.getvalue())

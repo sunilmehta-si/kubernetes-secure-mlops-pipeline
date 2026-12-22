@@ -663,6 +663,9 @@ def _cmd_load(args: argparse.Namespace) -> int:
             raise LoadError(f"{args.api_key_file or 'stdin'} is not a text file; give the client's API key") from None
         if not key:
             raise LoadError("no API key: give --api-key-file or pass the key on stdin")
+        if any(c.isspace() or not c.isprintable() for c in key):   # requests refuses such a header: all "no answer"
+            raise LoadError(f"{args.api_key_file or 'stdin'} is not one API key: it holds whitespace or a line break "
+                            "inside; give the client's key alone")
         report = run(args.url, key, args.requests, args.concurrency, args.tickets, rate=args.rate)
         verdict = judge(report, objectives)
     except (LoadError, OSError) as exc:
