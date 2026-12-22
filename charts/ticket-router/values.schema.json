@@ -143,7 +143,8 @@
       "properties": {
         "namespaceLabel": {
           "type": "string",
-          "minLength": 1
+          "description": "A Kubernetes label key: an optional DNS-subdomain prefix and /, then a name of 1-63 letters, digits, -, _ or . that starts and ends with a letter or digit",
+          "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?([.][a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?[A-Za-z0-9]([-A-Za-z0-9_.]{0,61}[A-Za-z0-9])?$"
         }
       }
     },

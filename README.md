@@ -123,7 +123,7 @@ PASS: a drift alert reached the relay, which would start retraining (dry run, no
 PASS: agents' feedback on a prediction was counted (2 tickets)
 PASS: 300 requests from inside the cluster met the serving objectives (client view)
 PASS: the server's own p95 over the run was 4.8 ms, within the 250 ms objective (Prometheus view)
-PASS: the endpoint runs the dev release of chart ticket-router-0.3.3, synced under project ml-serving-dev
+PASS: the endpoint runs the dev release of chart ticket-router-0.3.4, synced under project ml-serving-dev
 ```
 
 (Twenty-five checks in all; [docs/serving.md](docs/serving.md) lists every one.) Releases are rendered manifests with
