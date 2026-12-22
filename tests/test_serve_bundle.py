@@ -116,3 +116,13 @@ class BundleTests(unittest.TestCase):
             sign(root / "model", root / "model.sig.json", private)
             with self.assertRaisesRegex(BundleError, "refusing to serve: .*cannot be loaded"):
                 load_verified(root, public)
+
+    def test_a_release_file_that_cannot_be_read_is_a_bundle_error(self):
+        # a release.json that is a directory passed the exists() check and raised IsADirectoryError past the bundle
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d, "b")
+            _, public = make_bundle(root, Path(d, "keys"))
+            (root / "release.json").unlink()
+            (root / "release.json").mkdir()
+            with self.assertRaisesRegex(BundleError, "release.json cannot be read"):
+                load_verified(root, public)

@@ -45,7 +45,11 @@ class ServedModel:
 def _release(path: Path) -> tuple[str, str, str]:
     """(name, version, run id) from release.json; BundleError, never a traceback, when it is not that."""
     try:
-        release = json.loads(path.read_bytes().decode("utf-8"))
+        data = path.read_bytes()
+    except OSError as exc:                      # a directory, or unreadable: exists() does not tell
+        raise BundleError(f"{path} cannot be read: {exc.strerror or exc}") from None
+    try:
+        release = json.loads(data.decode("utf-8"))
     except ValueError as exc:                   # not UTF-8, or not JSON
         raise BundleError(f"{path} is not valid JSON: {exc}") from None
     if not isinstance(release, dict):
