@@ -110,6 +110,15 @@ jobs:
             echo "the shifted batch should have raised a drift alert"; exit 1
           fi
           cat shifted.md >> "$GITHUB_STEP_SUMMARY"
+      - name: API key, rollback and retirement
+        run: |
+          smlops api-keys add --client support-tool --file "$RUNNER_TEMP/keys/api-keys.txt" > /dev/null
+          grep -q '^support-tool:' "$RUNNER_TEMP/keys/api-keys.txt"
+          # a second champion, so there is one to roll back from; then the first again, still verified
+          smlops train --data data --signing-key "$RUNNER_TEMP/keys/signing-key.pem" -o runs/second > /dev/null
+          smlops rollback
+          smlops verify --public-key "$RUNNER_TEMP/keys/signing-key.pub.pem"
+          smlops retire --reason "drill: end of the CI run" --by @ci
 
   dependencies:
     # Every package in uv.lock checked against the OSV database. The lock is what CI, the image and the cluster

@@ -35,5 +35,59 @@ class PromotionRequestTests(unittest.TestCase):
                 with self.assertRaisesRegex(PromotionError, f"{name} is not"):
                     promotion_request(run_dir(d, **{name.replace(".", "_"): text}))
 
+    def test_only_a_gate_that_says_passed_true_gets_a_request(self):
+        # passed was read for truth, so "false", "no" or 1 in gate.json wrote a promotion request for a model the
+        # gate never passed; the gate writes a JSON boolean
+        for passed in ("false", "no", 1, [False]):
+            gate = {**GATE, "passed": passed, "failed": ["accuracy"]}
+            with self.subTest(passed=passed), tempfile.TemporaryDirectory() as d:
+                with self.assertRaisesRegex(PromotionError, "gate.json is not what a training run writes"):
+                    promotion_request(run_dir(d, gate_json=json.dumps(gate)))
+
+
+    def test_malformed_gate_checks_are_refused_by_name_not_a_traceback(self):
+        # the CLI turns only PromotionError into a message: checks that were null or not objects, a regression
+        # without a number, or failed naming something other than text ended in a TypeError traceback
+        cases = ({"checks": None}, {"checks": ["drop in accuracy"]}, {"checks": {"name": "x"}},
+                 {"checks": [{"name": "drop in accuracy", "value": None, "kind": "regression"}]},
+                 {"checks": [{"name": 3, "value": 0.1, "kind": "regression"}]},
+                 {"checks": [{"value": 0.1}]},
+                 {"passed": False, "failed": [1]}, {"passed": False, "failed": "accuracy"})
+        for change in cases:
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as d:
+                with self.assertRaisesRegex(PromotionError, "gate.json is not what a training run writes"):
+                    promotion_request(run_dir(d, gate_json=json.dumps({**GATE, **change})))
+
+    def test_a_champion_version_written_as_a_number_is_named_as_the_card_names_it(self):
+        with tempfile.TemporaryDirectory() as d:
+            body = promotion_request(run_dir(d, gate_json=json.dumps({**GATE, "champion_version": 3})))
+        self.assertIn("Replaces: champion v3", body)
+
+
+    def test_a_model_card_from_another_version_is_refused(self):
+        # training writes release.json, gate.json and evaluation.json before model_card.md into the same directory;
+        # a run that stopped between them left the last run's card, and the request showed v4's results with v3's
+        # card for the approver to sign off
+        for card in ("# Model card: ticket-router v3\n", "# Model card: other-model v4\n", "no heading\n", ""):
+            with self.subTest(card=card), tempfile.TemporaryDirectory() as d:
+                root = run_dir(d)
+                (root / "model_card.md").write_text(card)
+                with self.assertRaisesRegex(PromotionError, "model_card.md is not the card of ticket-router v4"):
+                    promotion_request(root)
+
+
+    def test_a_release_without_a_model_name_and_version_is_refused(self):
+        # release.json only had to have the keys: a null name or version became "# Promote None vNone to
+        # production", and a run_id of null "MLflow run: `None`", for an approver to sign off
+        for change in ({"name": None}, {"name": ""}, {"name": 7}, {"version": None}, {"version": True},
+                       {"version": 4.5}, {"run_id": None}, {"run_id": ""}):
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as d:
+                with self.assertRaisesRegex(PromotionError, "release.json is not what a training run writes"):
+                    promotion_request(run_dir(d, release_json=json.dumps({**RELEASE, **change})))
+        with tempfile.TemporaryDirectory() as d:                    # an integer version, as the server reads it
+            self.assertIn("Promote ticket-router v4 ", promotion_request(run_dir(d, release_json=json.dumps(
+                {**RELEASE, "version": 4}))))
+
+
 if __name__ == "__main__":
     unittest.main()

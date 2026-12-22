@@ -20,7 +20,9 @@ def objects(text: str) -> dict[tuple[str, str], dict]:
 
 # SHA-256 of the chart's templates, values and schema, per chart version: what each version number stands for.
 CHART_CONTENT = {"0.3.1": "707f38af8f7bd7f70981a1a8c2769bba5f55307d5d21e700efe0e3278f1ab07b",
-                 "0.3.2": "caf34c0f6346811778c85c3c05b039f1a72c09df829d7b014e22ffb5a54cb16c"}
+                 "0.3.2": "caf34c0f6346811778c85c3c05b039f1a72c09df829d7b014e22ffb5a54cb16c",
+                 "0.3.3": "d74acb98b3097c56093c13cc2cb31c2143666e6ecece902c81c78597abc5a1f1",
+                 "0.3.4": "f8f75b4dfb94c2fb9a67694010274fe59ff0f2e55f8ac7fb8e9f6ea76b297a3c"}
 
 
 def chart_fingerprint() -> str:
@@ -45,6 +47,37 @@ class ChartTests(unittest.TestCase):
                                 ({**IMAGES, "replicas.min": "3"}, "replicas")):
             with self.subTest(message=message), self.assertRaisesRegex(HelmError, message):
                 template(CHART, values=values)
+
+    def test_the_chart_takes_only_image_references_the_name_grammar_allows(self):
+        # smlops render-release and verify-image refuse a ".." or "." path segment, a component starting with a
+        # separator (what a tool could read as a flag) and a host label starting with "-", but the chart's helper
+        # and schema took them, so `helm template` rendered a release smlops would have refused.
+        from secure_mlops.images import DIGEST_REF
+        digest = "@sha256:" + "c" * 64
+        for ref in ("kind-registry:5000/../ticket-router", "kind-registry:5000/./ticket-router",
+                    "kind-registry:5000/-ticket-router", "kind-registry:5000/ticket-router.", "-registry:5000/model",
+                    "kind-registry:5000/ticket--router_"):
+            self.assertIsNone(DIGEST_REF.fullmatch(ref + digest), ref)
+            with self.subTest(ref=ref), self.assertRaisesRegex(HelmError, "model"):
+                template(CHART, values={**IMAGES, "model.image": ref + digest})
+        for ref in ("kind-registry:5000/ticket-router", "kind-registry:5000/team/ticket_router-v2",
+                    "registry.example.com/a__b/c.d"):
+            self.assertIsNotNone(DIGEST_REF.fullmatch(ref + digest), ref)
+            template(CHART, values={**IMAGES, "model.image": ref + digest})
+
+    def test_the_client_label_must_be_a_label_key_kubernetes_accepts(self):
+        # clients.namespaceLabel was only checked to be non-empty: a key with a space or an empty name rendered and
+        # linted clean, and the release then failed only when Argo CD applied its NetworkPolicy; one with ": " broke
+        # the rendered YAML with a parse error naming no value.
+        for label in ("smlops io/model-clients", "smlops.io/", "/model-clients", "-model-clients",
+                      "a: b", "Smlops.io/model-clients", "x" * 64):
+            with self.subTest(label=label), self.assertRaisesRegex(HelmError, "namespaceLabel"):
+                template(CHART, values={**IMAGES, "clients.namespaceLabel": label})
+        for label in ("smlops.io/model-clients", "model-clients", "kubernetes.io/metadata.name", "x" * 63):
+            policy = objects(template(CHART, values={**IMAGES, "clients.namespaceLabel": label}))[
+                ("NetworkPolicy", "ticket-router-clients")]
+            self.assertEqual(policy["spec"]["ingress"][0]["from"][0]["namespaceSelector"]["matchLabels"],
+                             {label: "true"})
 
     def test_a_disruption_budget_only_where_a_replica_can_be_spared(self):
         # one replica (the defaults, dev, staging): a budget would block every drain instead of protecting anything

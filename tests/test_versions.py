@@ -169,7 +169,8 @@ class VersionsTests(unittest.TestCase):
         self.assertEqual(data["CERT_MANAGER_VERSION"], {
             "component": "CERT_MANAGER_VERSION", "repository": "cert-manager/cert-manager", "pinned": "v1.20.4",
             "latest": "v1.21.3", "status": "minor", "published": "2026-10-23", "adoptable_on": "2026-11-06",
-            "too_new": True, "adopt_now": False, "pinned_early": False, "ready": None, "ready_published": None})
+            "too_new": True, "adopt_now": False, "pinned_early": False, "pinned_published": None,
+            "pinned_adoptable_on": None, "ready": None, "ready_published": None})
         self.assertTrue(data["KYVERNO_VERSION"]["adopt_now"])
         self.assertFalse(data["HELM_VERSION"]["adopt_now"])                             # current: nothing to adopt
 
@@ -318,3 +319,59 @@ class NodeImageTests(unittest.TestCase):
         self.assertIn("Node image: listed, digest and all", versions.markdown(rows, node_image_ok=True))
         self.assertIn("**not among the images", versions.markdown(rows, node_image_ok=False))
         self.assertNotIn("Node image:", versions.markdown(rows))
+
+
+class PinnedEarlyJsonTests(unittest.TestCase):
+    def test_json_says_when_an_early_pin_was_published_and_becomes_adoptable(self):
+        # the Markdown says "pinned early: published 2026-10-25, adoptable from 2026-11-08", but the JSON, which
+        # leaves nothing derived implicit, said only pinned_early: true, so a tool could not tell when it clears
+        upstream = [versions.Release("v4.3.2", date(2026, 10, 26)), versions.Release("v4.3.1", date(2026, 10, 25))]
+        rows = versions.report({"HELM_VERSION": "v4.3.1"}, fetch=lambda repo: upstream[0], today=date(2026, 10, 27),
+                               fetch_all=lambda repo: upstream)
+        data = versions.as_json(rows)[0]
+        self.assertTrue(data["pinned_early"])
+        self.assertEqual((data["pinned_published"], data["pinned_adoptable_on"]), ("2026-10-25", "2026-11-08"))
+        current = versions.as_json(versions.report({"HELM_VERSION": "v4.3.2"}, fetch=lambda repo: upstream[0],
+                                                   today=date(2026, 10, 27)))[0]
+        self.assertEqual((current["pinned_published"], current["pinned_adoptable_on"]), ("2026-10-26", "2026-11-09"))
+
+
+class MissingKindPinTests(unittest.TestCase):
+    def test_a_pin_file_without_the_kind_pins_is_a_versions_error_not_a_key_error(self):
+        # node_image_listed indexed the pins directly: a versions.env without KIND_NODE_IMAGE or KIND_VERSION ended
+        # smlops versions in a KeyError traceback
+        pins = {"KIND_VERSION": "v0.33.0", "KIND_NODE_IMAGE": "kindest/node:v1.37.0@sha256:" + "a" * 64}
+        for missing in pins:
+            partial = {k: v for k, v in pins.items() if k != missing}
+            with self.subTest(missing=missing), \
+                    self.assertRaisesRegex(versions.VersionsError, f"deploy/versions.env names no {missing}"):
+                versions.node_image_listed(partial, lambda repo, tag: "")
+
+
+class MalformedGithubAnswerTests(unittest.TestCase):
+    def test_a_body_cut_short_or_of_the_wrong_shape_is_a_versions_error(self):
+        # only OSError, ValueError and KeyError were turned into a VersionsError: a body cut short (IncompleteRead,
+        # an http.client error), a listing of strings or a release list where the notes belong ended in a traceback
+        import http.client
+
+        class CutShort(FakeResponse):
+            def read(self, *args):
+                raise http.client.IncompleteRead(b'[{"tag_name": "v1.2', 400)
+
+        with mock.patch.object(versions.urllib.request, "urlopen", lambda request, timeout=None: CutShort(None)):
+            for lookup in (versions.github_latest, versions.github_stable):
+                with self.subTest(lookup=lookup.__name__), self.assertRaisesRegex(versions.VersionsError, "o/r: "):
+                    lookup("o/r")
+            with self.assertRaisesRegex(versions.VersionsError, "o/r v1.2.3: could not read the release notes"):
+                versions.github_release_body("o/r", "v1.2.3")
+        for listing in (["v1.2.3"], [{"tag_name": "v1.2.3", "published_at": 20261020}]):
+            urlopen, _ = serving({"/releases?per_page=50": listing})
+            with self.subTest(listing=listing), mock.patch.object(versions.urllib.request, "urlopen", urlopen):
+                with self.assertRaisesRegex(versions.VersionsError, "o/r: could not read the latest release"):
+                    versions.github_latest("o/r")
+                with self.assertRaisesRegex(versions.VersionsError, "o/r: could not read the releases"):
+                    versions.github_stable("o/r")
+        urlopen, _ = serving({"/releases/tags/v1.2.3": [{"body": "notes"}]})
+        with mock.patch.object(versions.urllib.request, "urlopen", urlopen):
+            with self.assertRaisesRegex(versions.VersionsError, "could not read the release notes"):
+                versions.github_release_body("o/r", "v1.2.3")

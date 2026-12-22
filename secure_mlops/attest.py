@@ -48,6 +48,16 @@ def _json(path: Path) -> object:
         raise ProvenanceError(f"{path} is not valid JSON ({exc})") from None
 
 
+def _release_ok(release: object) -> bool:
+    """release.json as the server reads it (serve/bundle.py): name and run_id are non-empty text, the version is text
+    or an integer, never a boolean or a float, so the provenance names the version the image will serve."""
+    if not isinstance(release, dict):
+        return False
+    name, version, run_id = release.get("name"), release.get("version"), release.get("run_id")
+    return (isinstance(name, str) and name != "" and isinstance(run_id, str) and run_id != ""
+            and not isinstance(version, bool) and isinstance(version, (str, int)) and str(version) != "")
+
+
 def _builder(env: dict) -> tuple[str, str | None]:
     """(builder id, invocation id): the GitHub workflow run when in Actions, else a local build."""
     if env.get("GITHUB_ACTIONS") == "true" and env.get("GITHUB_REPOSITORY") and env.get("GITHUB_RUN_ID"):
@@ -71,8 +81,7 @@ def predicate(kind: str, commit: str, bundle: str | Path | None = None, env: dic
             raise ProvenanceError("the model image's provenance needs its bundle")
         bundle = Path(bundle)
         release, bom = _json(bundle / "release.json"), _json(bundle / "mlbom.cdx.json")
-        if not isinstance(release, dict) or any(release.get(k) in (None, "") or isinstance(release[k], (dict, list))
-                                                for k in ("name", "version", "run_id")):
+        if not _release_ok(release):
             raise ProvenanceError(f"{bundle}/release.json is not what smlops package writes: it needs a name, "
                                   "version and run_id")
         components = bom.get("components", []) if isinstance(bom, dict) else None

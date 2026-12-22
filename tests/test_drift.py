@@ -131,3 +131,41 @@ class DriftTests(unittest.TestCase):
             Path(d, "d.yaml").write_text("psi_alert: 1.5\nlive_new_word_ratio_alert: 2\nmax_accuracy_drop: 1\n")
             self.assertEqual(load_policy(Path(d, "d.yaml")),
                              DriftPolicy(psi_alert=1.5, live_new_word_ratio_alert=2, max_accuracy_drop=1))
+
+    def test_a_missing_column_is_named_with_the_side_it_is_missing_from(self):
+        # a batch exported without its tier column stopped smlops drift with "smlops: 'tier'", and a reference without
+        # text with a pandas message about an Index
+        clean = batch(0.0)
+        for reference, current, side, column in ((SPLITS.train, clean.drop(columns=["tier"]), "batch", "tier"),
+                                                 (SPLITS.train.drop(columns=["text"]), clean, "reference", "text"),
+                                                 (SPLITS.train, clean.drop(columns=["channel", "text"]), "batch",
+                                                  "channel, text")):
+            with self.subTest(side=side, column=column):
+                with self.assertRaisesRegex(ValueError, f"the {side} has no {column} column"):
+                    check(MODEL, reference, current, DriftPolicy(), REF_ACC)
+
+    def test_a_channel_or_tier_the_contract_does_not_know_is_refused_not_an_alert(self):
+        # "Chat" for chat, or "pro " exported with a space, scored a PSI of 16 and an alert that starts retraining:
+        # a broken export, as a label that is no team is, not traffic that changed
+        clean = batch(0.0)
+        for column, change in (("channel", lambda s: s.str.title()), ("tier", lambda s: s.replace("pro", "premium"))):
+            bad = clean.assign(**{column: change(clean[column])})
+            with self.subTest(column=column), self.assertRaisesRegex(ValueError, f"batch {column} value"):
+                check(MODEL, SPLITS.train, bad, DriftPolicy(), REF_ACC)
+        padded = clean.assign(tier=clean["tier"] + " ")                   # surrounding spaces, as for labels, are not
+        levels = {c["name"]: c["level"] for c in check(MODEL, SPLITS.train, padded, DriftPolicy(), REF_ACC)["checks"]}
+        self.assertEqual(levels["psi[tier]"], "ok")
+
+    def test_a_warning_level_above_its_alert_level_is_refused(self):
+        # psi_warn 0.3 under the default psi_alert 0.25 left no warn band at all: a PSI of 0.2 read as ok, and the
+        # check went straight from ok to alert without a word about the swapped pair
+        with tempfile.TemporaryDirectory() as d:
+            for body, pair in (("psi_warn: 0.3\n", "psi_warn"), ("new_word_rate_warn: 0.05\n", "new_word_rate_warn"),
+                               ("live_new_word_ratio_warn: 1.5\nlive_new_word_ratio_alert: 1.2\n",
+                                "live_new_word_ratio_warn")):
+                with self.subTest(body=body):
+                    Path(d, "d.yaml").write_text(body)
+                    with self.assertRaisesRegex(ValueError, f"{pair} .* is above"):
+                        load_policy(Path(d, "d.yaml"))
+            Path(d, "d.yaml").write_text("psi_warn: 0.25\npsi_alert: 0.25\n")        # equal: no warn band, by choice
+            self.assertEqual(load_policy(Path(d, "d.yaml")).psi_warn, 0.25)

@@ -218,5 +218,27 @@ class ObjectivesRepeatTests(unittest.TestCase):
                 load_objectives(p)
 
 
+class ObjectivesFileTests(unittest.TestCase):
+    def test_an_objectives_file_that_is_not_utf8_is_a_load_error(self):
+        # read_text raised UnicodeDecodeError, which smlops load does not catch: a traceback instead of a message
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "s.yaml").write_bytes(b"p95_ms: 250\n# \xff\xfe\n")
+            with self.assertRaisesRegex(LoadError, r"s.yaml: not UTF-8 text \(byte 14\)"):
+                load_objectives(Path(d, "s.yaml"))
+
+    def test_an_objectives_file_that_is_a_scalar_or_a_list_is_refused_not_read_as_the_defaults(self):
+        # `250` was refused as not a mapping, but `0`, `false`, `''` and `[]` count as empty and were read as no
+        # objectives set: every run was then judged against the defaults
+        for text in ("0\n", "false\n", "''\n", "[]\n"):
+            with self.subTest(text=text), tempfile.TemporaryDirectory() as d:
+                Path(d, "s.yaml").write_text(text)
+                with self.assertRaisesRegex(LoadError, "s.yaml: expected a mapping of serving objectives"):
+                    load_objectives(Path(d, "s.yaml"))
+        with tempfile.TemporaryDirectory() as d:
+            for text in ("", "# nothing set\n", "{}\n"):         # no objectives set: the defaults, as before
+                Path(d, "s.yaml").write_text(text)
+                self.assertEqual(load_objectives(Path(d, "s.yaml")), ServingObjectives())
+
+
 if __name__ == "__main__":
     unittest.main()

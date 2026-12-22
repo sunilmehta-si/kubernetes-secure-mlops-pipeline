@@ -45,7 +45,11 @@ class ServedModel:
 def _release(path: Path) -> tuple[str, str, str]:
     """(name, version, run id) from release.json; BundleError, never a traceback, when it is not that."""
     try:
-        release = json.loads(path.read_bytes().decode("utf-8"))
+        data = path.read_bytes()
+    except OSError as exc:                      # a directory, or unreadable: exists() does not tell
+        raise BundleError(f"{path} cannot be read: {exc.strerror or exc}") from None
+    try:
+        release = json.loads(data.decode("utf-8"))
     except ValueError as exc:                   # not UTF-8, or not JSON
         raise BundleError(f"{path} is not valid JSON: {exc}") from None
     if not isinstance(release, dict):
@@ -75,10 +79,17 @@ def load_verified(root: str | Path, public_key: str | Path) -> ServedModel:
         model = safe_load(str(root / MODEL))
     except UnsafeModelError as exc:        # signed, but in a format that can run code: refused like a bad signature
         raise BundleError(f"refusing to serve: {exc}") from exc
+    except Exception as exc:               # signed, yet skops, zipfile or MLflow cannot load it: whatever they raise
+        raise BundleError(f"refusing to serve: the signed model in {root} cannot be loaded "
+                          f"({type(exc).__name__}: {exc})") from exc
     try:
         profile = read_profile(root / MODEL)
     except (ValueError, AttributeError, TypeError) as exc:   # signed, but not what training writes
         raise BundleError(f"refusing to serve: the model's training profile is malformed ({exc})") from None
     if profile is not None and not isinstance(profile, dict):
         raise BundleError(f"refusing to serve: the model's training profile is not a mapping: {profile!r:.80}")
+    teams = (profile or {}).get("teams")
+    if teams and not sum(teams.values()) > 0:     # live PSI against a mix of no tickets fails every /metrics scrape
+        raise BundleError("refusing to serve: the model's training profile gives every team a share of 0; its "
+                          "team shares must describe the training tickets")
     return ServedModel(name, version, run_id, digest, model, profile)

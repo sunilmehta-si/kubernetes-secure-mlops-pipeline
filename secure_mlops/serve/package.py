@@ -15,7 +15,7 @@ import mlflow
 from mlflow import MlflowClient
 
 from .. import registry
-from ..safeload import load as safe_load
+from ..safeload import UnsafeModelError, load as safe_load
 from ..signing import SignatureError, verify
 from .bundle import MLBOM, MODEL, RELEASE, SIGNATURE
 
@@ -72,7 +72,13 @@ def _export(out: Path, model_name: str, version: registry.Version, mv, signature
     shutil.move(str(sig), out / SIGNATURE)
     shutil.rmtree(out / ".sig")
     verify(out / MODEL, out / SIGNATURE, public_key)       # the exact bytes the image will hold
-    safe_load(str(out / MODEL))                             # and only the safe format, as serving will insist
+    try:
+        safe_load(str(out / MODEL))                         # and only the safe format, as serving will insist
+    except UnsafeModelError:
+        raise
+    except Exception as exc:     # signed, yet skops, zipfile or MLflow cannot open it: it would never serve either
+        raise PackageError(f"{model_name} v{version.version} verified but cannot be loaded "
+                           f"({type(exc).__name__}: {exc}); refusing to package it") from exc
     if "mlbom" in mv.tags:
         bom = Path(mlflow.artifacts.download_artifacts(artifact_uri=mv.tags["mlbom"], dst_path=str(out / ".bom")))
         shutil.move(str(bom), out / MLBOM)

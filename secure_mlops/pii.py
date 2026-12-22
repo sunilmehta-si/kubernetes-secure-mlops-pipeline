@@ -5,8 +5,8 @@ addresses, phone numbers, payment card numbers and IBANs. Card numbers must pass
 mod-97 check, so order numbers and ticket references are not mistaken for them. Findings are always masked: a
 report about personal data must not become a copy of it.
 
-Names are found where tickets usually carry them: a self-introduction ("my name is Priya Shah", "this is Tom"),
-a greeting ("Dear Ms Okafor") and a sign-off ("Regards, Jan de Vries"). A name mentioned in passing ("ask Priya")
+Names are found where tickets usually carry them: a self-introduction ("my name is Priya Shah", "my name's Tom",
+"this is Tom", or a form's "Name: Priya Shah" line), a greeting ("Dear Ms Okafor") and a sign-off ("Regards, Jan de Vries"). A name mentioned in passing ("ask Priya")
 and street addresses still need a statistical tool such as Presidio and are not covered.
 """
 from __future__ import annotations
@@ -15,30 +15,40 @@ import re
 from collections import Counter
 from dataclasses import dataclass
 
-EMAIL = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
-# +country code and 7-14 more digits, the trunk 0 in brackets allowed after it (+44 (0)20 ...), or 10-11 digits
+# Letters and digits of any script, as addresses may hold them (josé@example.com, an internationalised domain)
+EMAIL = re.compile(r"\b[\w.%+-]+@[\w-]+(?:\.[\w-]+)*\.[^\W\d_]{2,}\b")
+# +country code (or 00 and the country code, as Europe and India dial abroad: 0044 20 ...) and 7-14 more digits, the
+# trunk 0 in brackets allowed after it (+44 (0)20 ...), or 10-11 digits
 # written as a phone number (with spaces, dots or dashes): 3-3-4 ((415)555-0134, 415.555.0134), or a national
 # number after its trunk 0 (020 7946 0958, 07700 900123), whose digit count is checked in scan
-PHONE = re.compile(r"(?<![\w#])(?:\+\d{1,3}[\s.-]?(?:\(0\)[\s.-]?)?\d(?:[\s.-]?\d){6,13}"
+PHONE = re.compile(r"(?<![\w#])(?:(?:\+\d{1,3}|00[1-9]\d{0,2}(?=[\s.-]))[\s.-]?(?:\(0\)[\s.-]?)?\d(?:[\s.-]?\d){6,13}"
                    r"|(?:\(\d{3}\)[\s.-]?|\(?\d{3}\)?[\s.-])\d{3}[\s.-]\d{4}"
                    r"|(?P<national>0\d{1,5}(?:[\s.-]\d{2,6}){1,3}))(?!\w)")
 # A run of digit groups split by single spaces or dashes; the card number is found inside it (see _card_in)
 CARD = re.compile(r"(?<!\d)\d+(?:[ -]\d+)*(?!\d)")
 # Written in capitals or not; the mod-97 check, made on the capitalised value, keeps out words that look like one
 IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b", re.IGNORECASE)
+# Letters of the Latin alphabets, accented ones included: Élodie, Łukasz, Øyvind and Zoë are names too
+_UP = "A-Z" + "".join(c for c in map(chr, range(0xC0, 0x250)) if c.isupper())
+_LO = "a-z" + "".join(c for c in map(chr, range(0xC0, 0x250)) if c.islower())
 # A capitalised word, allowing O'Brien and D'Angelo (also with ’, as phones type the apostrophe) and Jean-Luc, and
 # particles inside a name (van, de, da, al, bin)
-_WORD = r"(?:[A-Z][a-z]*['’][A-Z][a-z]+|[A-Z][a-z]+(?:['’-][A-Z]?[a-z]+)?)"
-_NAME = _WORD + r"(?:\s+(?:(?:van|von|de|da|del|di|al|bin|der|den)\s+)?" + _WORD + r"){0,2}"
+_WORD = f"(?:[{_UP}][{_LO}]*['’][{_UP}][{_LO}]+|[{_UP}][{_LO}]+(?:['’-][{_UP}]?[{_LO}]+)?)"
+# (on one line: the line after a sign-off or a form's name field is not more of the name)
+_NAME = _WORD + r"(?:[ \t]+(?:(?:van|von|de|da|del|di|al|bin|der|den)[ \t]+)?" + _WORD + r"){0,2}"
 NAME_CUES = re.compile(
-    r"(?:\b(?:[Mm]y name is|[Tt]his is|[Ii] am|[Ii]['’]m)\s+(?P<intro>" + _NAME + r")"
-    r"|\b(?:[Dd]ear|[Hh]i|[Hh]ello)\s+(?:(?:Mr|Mrs|Ms|Dr)\.?\s+)?(?P<greeting>" + _NAME + r")"
+    r"(?:\b(?:[Mm]y name(?:\s+is|['’]s)\s*:?|[Tt]his is|[Ii] am|[Ii]['’]m)\s+(?P<intro>" + _NAME + r")"
+    r"|(?m:^)[ \t]*(?:(?:[Ff]ull|[Cc]ustomer)\s+)?[Nn]ame[ \t]*:[ \t]*(?P<field>" + _NAME + r")"
+    r"|\b(?:[Dd]ear|[Hh]i|[Hh]ello)(?:\s*,\s*|\s+)(?:(?:Mr|Mrs|Ms|Dr)\.?\s+)?(?P<greeting>" + _NAME + r")"
     r"|\b(?:[Rr]egards|[Tt]hanks|[Tt]hank you|[Cc]heers|[Ss]incerely|[Bb]est)\s*,\s*(?P<signoff>" + _NAME + r"))")
-# Words that follow those cues without being a person: "this is Urgent", "Thanks, Support Team", "Hi All"
+# Words that follow those cues without being a person: "this is Urgent", "Thanks, Support Team", "Hi All", and the
+# first word of a sentence after "Hi," ("Hi, Can you help")
 NOT_A_NAME = {"all", "team", "support", "there", "everyone", "again", "urgent", "still", "not", "unable", "the",
               "a", "an", "sorry", "happy", "billing", "shipping", "security", "account", "technical", "customer",
               "service", "sir", "madam", "you", "your", "it", "my", "our", "we", "please", "regarding", "about",
-              "writing", "contacting", "following", "very", "so", "really", "just", "now"}
+              "writing", "contacting", "following", "very", "so", "really", "just", "now", "can", "could", "would",
+              "will", "is", "are", "do", "does", "did", "when", "how", "what", "why", "where", "good", "thanks",
+              "thank", "hope", "hoping"}
 
 
 @dataclass(frozen=True)
@@ -106,7 +116,7 @@ def scan(text: str) -> list[Finding]:
     found += [Finding("IBAN", _mask(v.upper())) for _, _, v in ibans]
     taken += [(start, end) for start, end, _ in ibans]
     for m in NAME_CUES.finditer(text):
-        name = next(g for g in (m["intro"], m["greeting"], m["signoff"]) if g)
+        name = next(g for g in (m["intro"], m["field"], m["greeting"], m["signoff"]) if g)
         if name.split()[0].lower() not in NOT_A_NAME:
             found.append(Finding("name", _mask(name, 1)))
     cards = {f.masked for f in found if f.kind == "payment card"}

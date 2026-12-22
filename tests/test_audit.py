@@ -45,5 +45,14 @@ class AuditSummaryTests(unittest.TestCase):
         self.assertEqual(s["skipped"], 6)
 
 
+class MissingCorrectTests(unittest.TestCase):
+    def test_feedback_without_a_correct_count_is_skipped_not_counted_as_all_wrong(self):
+        # the server writes `correct` on every feedback line; one without it was read as 0 correct, so a cut or
+        # hand-made line lowered the client's confirmed accuracy instead of being skipped
+        s = summarize([event("feedback", "a", 4, correct=4), event("feedback", "a", 4)])
+        self.assertEqual(s["clients"]["a"], {"requests": 0, "tickets": 0, "confirmed": 4, "correct": 4, "accuracy": 1.0})
+        self.assertEqual(s["skipped"], 1)
+
+
 if __name__ == "__main__":
     unittest.main()

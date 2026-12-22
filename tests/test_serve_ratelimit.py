@@ -40,6 +40,14 @@ class LimiterTests(unittest.TestCase):
             with self.subTest(per_minute=per_minute, burst=burst), self.assertRaises(ValueError):
                 TicketLimiter(per_minute=per_minute, burst=burst)
 
+    def test_a_burst_below_one_ticket_is_refused(self):
+        # every request carries at least one ticket, and one larger than the burst is refused for good: a burst of
+        # 0.5 made a limiter that answered 413 to every request; smlops serve refuses it, the limiter did not
+        for burst in (0.5, 0.999):
+            with self.subTest(burst=burst), self.assertRaises(ValueError):
+                TicketLimiter(per_minute=60, burst=burst)
+        self.assertEqual(TicketLimiter(per_minute=60, burst=1).take("a", 1), (True, 0))
+
     def test_endpoint_answers_429_with_retry_after_and_counts_it(self):
         with tempfile.TemporaryDirectory() as d:
             _, public = make_bundle(Path(d, "b"), Path(d, "keys"))

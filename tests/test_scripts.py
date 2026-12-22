@@ -160,7 +160,7 @@ class PublishTests(unittest.TestCase):
         # uncommitted changes to what the image copies, the attestation said the image came from a commit it did not.
         import re
         text = (ROOT / "scripts/publish-model.sh").read_text()
-        guarded = re.search(r"git status --porcelain -- ([^)]*)\)", text).group(1).split()
+        guarded = re.search(r"git status --porcelain(?: --ignored)? -- ([^)]*)\)", text).group(1).split()
         dockerfile = (ROOT / "Dockerfile").read_text()
         copied = [w.rstrip("/") for line in dockerfile.splitlines()
                   if line.startswith("COPY ") and "--from=" not in line for w in line.split()[1:-1]]
@@ -178,6 +178,25 @@ class PublishTests(unittest.TestCase):
                 self.assertEqual(run.returncode, expected, run.stderr)
                 if expected == 1:
                     self.assertIn("refusing to publish", run.stderr)
+                    self.assertFalse(Path(d, "calls").exists(), "something was built or trained anyway")
+
+    def test_files_git_ignores_but_the_image_copies_also_stop_a_publish(self):
+        # git status hides ignored files, but the build copies them: a Finder .DS_Store or a stray *.pem under
+        # configs/ went into the server image while its provenance named a commit without them. What the build
+        # leaves out itself (.dockerignore: __pycache__, egg-info) may stay.
+        for ignored, expected in (("!! configs/.DS_Store", 1), ("!! configs/models/key.pem", 1),
+                                  ("!! secure_mlops/serve/x.pyc", 1),
+                                  ("!! secure_mlops/__pycache__/\n!! secure_mlops/serve/__pycache__/", 3)):
+            with self.subTest(ignored=ignored), tempfile.TemporaryDirectory() as d:
+                stub(d, "git", '[ "$1" = status ] && { case " $* " in *" --ignored "*) printf "%b" "' + ignored
+                     + '";; esac; exit 0; }; echo 1234567')
+                stub(d, "smlops", 'echo "$@" >> "$(dirname "$0")/calls"; exit 3')    # the first step after the check
+                env = {**os.environ, "PATH": f"{d}:{os.environ['PATH']}"}
+                run = subprocess.run(["bash", str(ROOT / "scripts/publish-model.sh"), str(Path(d, "work"))],
+                                     env=env, capture_output=True, text=True)
+                self.assertEqual(run.returncode, expected, run.stderr)
+                if expected == 1:
+                    self.assertIn(ignored.split()[-1], run.stderr)
                     self.assertFalse(Path(d, "calls").exists(), "something was built or trained anyway")
 
 
@@ -281,6 +300,36 @@ class AdmissionDrillTests(unittest.TestCase):
             run = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True)
             self.assertNotEqual(run.returncode, 0)
 
+    def test_verify_image_passes_only_when_it_refuses_for_the_drilled_reason(self):
+        # Step 1c counted any failure of smlops verify-image as a pass: smlops missing from PATH (127), cosign
+        # missing, or a registry that could not answer all read "refused the unsigned image", proving nothing.
+        text = (ROOT / "scripts/drill-admission.sh").read_text()
+        step = text[text.index("# 1c."):text.index("# 2. signed image")]
+        refusals = {"unsigned": "smlops: NOT VERIFIED: error during command execution: no signatures found",
+                    "signed": "smlops: NOT VERIFIED: error during command execution: no matching attestations"}
+        cases = [  # (what smlops prints, its exit code, verdict for the unsigned image, for the signed-only one)
+            ("", 127, "FAIL", "FAIL"),
+            ("smlops: NOT VERIFIED: cosign is needed to verify images; cosign was not found", 1, "FAIL", "FAIL"),
+            ("smlops: NOT VERIFIED: GET http://kind-registry:5000/v2/: connection refused", 1, "FAIL", "FAIL"),
+            ("smlops: model image verified: signed, provenance for ticket-router v1, ML-BOM attested", 0,
+             "FAIL", "FAIL"),
+            ("smlops: NOT VERIFIED: kind-registry:5000/x@sha256:" + "1" * 64 + " has no SLSA provenance "
+             "attestation signed with this key", 1, "FAIL", "PASS"),
+        ]
+        for message, code, unsigned, signed in cases + [(refusals["unsigned"], 1, "PASS", "FAIL"),
+                                                       (refusals["signed"], 1, "FAIL", "PASS")]:
+            with self.subTest(message=message), tempfile.TemporaryDirectory() as d:
+                if code != 127:
+                    stub(d, "smlops", f"echo '{message}' >&2; exit {code}")
+                env = {**os.environ, "PATH": f"{d}:/usr/bin:/bin"}
+                run = subprocess.run(["bash", "-c", "set -euo pipefail\nfailed=0\nwork=/w\nunsigned=u@sha256:1\n"
+                                      f"signed_only=s@sha256:2\n{step}echo \"failed=$failed\"\n"],
+                                     env=env, capture_output=True, text=True)
+                self.assertEqual(run.returncode, 0, run.stderr)
+                lines = run.stdout.splitlines()
+                self.assertTrue(lines[0].startswith(unsigned), lines)
+                self.assertTrue(lines[1].startswith(signed), lines)
+
 
 def kubectl_deletes(args: list[str]) -> set[tuple[str, str]]:
     """What `kubectl delete ARGS` removes, read the way kubectl reads it: TYPE NAME... or TYPE/NAME..., never mixed."""
@@ -306,6 +355,25 @@ class LoadDrillTests(unittest.TestCase):
             self.assertEqual(run.returncode, 0, run.stderr)
             args = Path(d, "args").read_text().split("\n")[:-1]
         self.assertEqual(kubectl_deletes(args), {("pod", "load-1"), ("secret", "smlops-load-key")})
+
+    def test_the_wait_for_the_load_run_grows_with_the_requests_it_sends(self):
+        # The run is paced at 4 requests a second, yet the drill waited a fixed three minutes for it: with
+        # LOAD_REQUESTS above about 700 a run that met every objective was reported as not finishing.
+        text = (ROOT / "scripts/drill-load.sh").read_text()
+        wait = text[text.index('pod="load-'):text.index('kubectl -n support logs "$pod"')]
+        for requests, polls_needed in (("300", 20), ("1000", 55), ("2000", 105)):
+            with self.subTest(requests=requests), tempfile.TemporaryDirectory() as d:
+                # the pod runs for requests/4 seconds; each poll is 5 s apart: Running until then, then Succeeded
+                stub(d, "kubectl", 'n=$(cat "$(dirname "$0")/n" 2>/dev/null || echo 0); n=$((n + 1)); '
+                                   'echo $n > "$(dirname "$0")/n"\n'
+                                   'case "$*" in *exitCode*) echo 0;; *) [ $n -ge ' + str(polls_needed)
+                                   + ' ] && echo Succeeded || echo Running;; esac')
+                stub(d, "sleep", "exit 0")
+                env = {**os.environ, "PATH": f"{d}:{os.environ['PATH']}"}
+                run = subprocess.run(["bash", "-c", f"set -euo pipefail\nrequests={requests}\nSERVER_IMAGE=s url=u\n{wait}"
+                                      'echo "rc=$rc"\n'], env=env, capture_output=True, text=True)
+                self.assertEqual(run.returncode, 0, run.stderr)
+                self.assertIn("rc=0", run.stdout)
 
     def test_the_servers_p95_is_judged_unrounded(self):
         # The Prometheus p95 was rounded to 0.1 ms before it was compared, so 250.04 ms passed a 250 ms objective.

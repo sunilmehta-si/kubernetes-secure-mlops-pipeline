@@ -26,7 +26,7 @@ def summarize(lines) -> dict:
         try:
             event = json.loads(line[line.index("{"):])                 # tolerate a timestamp or logger prefix
             kind, client, tickets = event["event"], str(event["client"]), event["tickets"]
-            correct = event.get("correct", 0) if kind == "feedback" else 0
+            correct = event["correct"] if kind == "feedback" else 0      # the server writes it on every feedback
         except (ValueError, KeyError, TypeError):
             skipped += 1
             continue

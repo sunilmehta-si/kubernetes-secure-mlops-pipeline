@@ -38,6 +38,9 @@ class _Logged:
 class PredictionLog:
     def __init__(self, capacity: int = 10_000, max_age_seconds: float = 7 * 24 * 3600,
                  clock: Callable[[], float] = time.monotonic):
+        # not `<= 0`: NaN passes it, and a NaN age makes every id look expired, so any client could take one over
+        if capacity < 1 or not max_age_seconds > 0:
+            raise ValueError("capacity must be at least 1 and max_age_seconds a number above 0")
         self.capacity, self.max_age, self.clock = capacity, max_age_seconds, clock
         self._entries: OrderedDict[str, _Logged] = OrderedDict()
         self._lock = threading.Lock()
@@ -102,7 +105,8 @@ class LiveAccuracy:
         out = {"labelled": len(pairs), "accuracy": None, "accuracy_drop": None}
         if len(pairs) < self.min_labels:
             return out
-        out["accuracy"] = round(sum(p == c for p, c in pairs) / len(pairs), 4)
-        if self.baseline is not None:
-            out["accuracy_drop"] = round(self.baseline - out["accuracy"], 4)
+        accuracy = sum(p == c for p, c in pairs) / len(pairs)
+        out["accuracy"] = round(accuracy, 4)
+        if self.baseline is not None:      # from the exact accuracy, as smlops drift takes it, not the rounded one
+            out["accuracy_drop"] = round(self.baseline - accuracy, 4)
         return out

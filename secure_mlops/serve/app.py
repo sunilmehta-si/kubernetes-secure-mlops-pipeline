@@ -27,6 +27,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse
 from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, Counter as Metric, Gauge, Histogram, generate_latest
 from prometheus_client.core import GaugeMetricFamily
 from pydantic import BaseModel, ConfigDict, Field
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .auth import authenticate
 from .bundle import ServedModel
@@ -211,8 +212,12 @@ def create_app(served: ServedModel, api_keys: dict[str, str], limiter: TicketLim
             feedback_requests.labels("invalid").inc()
         return _AsciiJSON({"detail": jsonable_encoder(exc.errors())}, status_code=422)
 
-    @app.exception_handler(HTTPException)
-    async def refused(request: Request, exc: HTTPException) -> JSONResponse:
+    @app.exception_handler(StarletteHTTPException)       # FastAPI's own HTTPException is a subclass of it
+    async def refused(request: Request, exc: StarletteHTTPException) -> JSONResponse:
+        # FastAPI answers 400, with Starlette's HTTPException, for a body it cannot parse at all (not UTF-8, a number
+        # too long for Python); the route's own refusals are counted where they are raised
+        if exc.status_code == 400 and request.method == "POST" and request.url.path.endswith(":feedback"):
+            feedback_requests.labels("invalid").inc()
         return _AsciiJSON({"detail": exc.detail}, status_code=exc.status_code, headers=exc.headers)
 
     def identity() -> dict:

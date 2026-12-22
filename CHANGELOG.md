@@ -3,6 +3,9 @@
 ## [Unreleased]
 
 ### Security
+- The dependency scan lets GHSA-rr9w-vmjp-9cg9 (pillow, no fixed release yet) through until 2027-01-21. Pillow is only
+  in the lock through mlflow's matplotlib and nothing here imports it. A test refuses any ignore without a reason or
+  with more than 30 days to run.
 - `smlops verify --public-key ""` (an unset variable, say) printed "verified" without checking anything, as the
   registry reads an empty key as "no key"; it is refused.
 - A signed model loads its weights only from inside its own signed directory: `pickled_model` set to `../x.skops` or
@@ -17,6 +20,18 @@
 - `publish-model.sh` refuses to sign provenance naming HEAD for an image built from a working tree that differs from it.
 - An environment's own images are accepted on a re-render only when its committed manifests run them, not because
   its kustomization annotations name them.
+- `verify-image` accepts only the ML-BOM of the model and version the image's provenance names; any model's BOM
+  passed. An empty expected model or version is refused rather than skipping the check, and `drift`, `train` and
+  `verify-image` refuse an empty key path instead of running unverified or unsigned.
+- `safeload` refuses a signed MLmodel whose model file is one the signature leaves out (`registered_model_meta`), and
+  the ML-BOM leaves that bookkeeping file out as the signature does.
+- A NaN max age in the serving prediction log made every id expired, so one client could take over another's
+  prediction id; it is refused, as is a log with no room.
+- `smlops keys` never overwrites an existing public key, the one verifiers trust.
+- A promotion request is written only when gate.json says `passed: true` (the string "false" read as a pass), for a
+  release.json whose name, version and run are text, and with the model card of that same version.
+- The chart, and a CI release source in GitOps, take image references only in the name grammar; the client namespace
+  label must be a real label key. `publish-model.sh` refuses ignored files the image build would copy.
 
 ### Changed
 - The pipeline image runs on python:3.13-slim and without the base image's pip, whose own copies of msgpack,
@@ -27,6 +42,13 @@
 - Duplicates and the train/test overlap compare tickets as the vectorizer reads them (case, accents, spacing and
   punctuation ignored), and retraining drops recent test tickets the same way.
 - The relay's one-hour cooldown is documented as covering every alert: one retrain run answers them all.
+- The serving chart is 0.3.4. The relay's GitHub token mounts at `/etc/relay-github`, beside its key file: mounted
+  inside the read-only key volume, the patched relay could not start.
+- CI's drills run `api-keys add`, `rollback` and `retire`, as the README says; retiring a model twice is refused, so
+  the first record is kept. The admission drill passes only on the refusal it drills, not on any failure.
+- `smlops versions --json` gives an early pin's publish and adoptable dates. CODEOWNERS names the signing, image-check,
+  pin and serving-namespace files. SECURITY.md says which upstream images still come by tag, and docs/monitoring.md
+  gives the new-word ratios the generator gives today.
 
 ### Fixed
 - `publish` moves the champion alias last, once the version's ML-BOM is recorded.
@@ -41,6 +63,18 @@
 - A registry that cannot answer is reported as such, not as a model with no champion, and over a dozen commands and
   loaders refuse bad input (ports, key files, output paths, non-UTF-8 files, unloadable models, malformed profiles)
   with a message instead of a traceback.
+- The PII check finds a name after "Hi,", names starting with an accented letter, "my name's" and a form's Name: line,
+  numbers dialled abroad with 00, email addresses with accented letters and emails used as ticket ids; reports never
+  quote a bad value.
+- Retraining checks each split it combines against the contract, by file; training refuses splits that share a ticket;
+  drift names a missing column and refuses unknown channels and tiers and a warn level above its alert level; an
+  empty `SMLOPS_RISK_DIR` reads the register.
+- Live accuracy drop is taken from the exact accuracy; feedback with a body that cannot be parsed is counted invalid;
+  a profile whose team shares are all zero, a burst below one and an unloadable signed model are refused up front.
+- Configs and serving objectives written as 0, false or [] are refused, not read as defaults; `smlops load` refuses a
+  run too small to judge before it sends anything and an API key with a line break; the audit summary skips a
+  feedback line without a count; `verify`, `promotion-request`, `verify-image` and `versions` report unreadable input,
+  bad attestations and cut-short GitHub answers with a message instead of a traceback.
 
 ## [0.10.0] - 2026-12-20
 

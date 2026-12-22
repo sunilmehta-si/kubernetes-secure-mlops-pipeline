@@ -38,6 +38,17 @@ class SecurityPolicyTests(unittest.TestCase):
         self.assertIn("docs/governance-and-security.md#4-threat-model", text)
         self.assertIn("## 4. Threat model", DOC_GOV)
 
+    def test_the_policy_says_which_upstream_images_are_pulled_by_tag(self):
+        # SECURITY.md said nothing from upstream reaches the cluster unchecked, but only the release manifests are
+        # checked by SHA-256: the images they name, and the zot registry image cluster-up.sh runs, are pulled by tag.
+        text = " ".join((ROOT / "SECURITY.md").read_text().split())
+        cluster_up = (ROOT / "scripts/cluster-up.sh").read_text()
+        zot = re.search(r"ghcr\.io/project-zot/zot:\S+", cluster_up)
+        self.assertIsNotNone(zot)
+        if "@sha256:" not in zot[0]:
+            self.assertNotIn("Nothing from upstream reaches the cluster unchecked", text)
+            self.assertRegex(text, r"zot registry image .{0,80}pulled by tag")
+
 
 class DrillOutputDocTests(unittest.TestCase):
     def test_the_documented_runs_show_every_check_the_cluster_scripts_make(self):
@@ -48,6 +59,20 @@ class DrillOutputDocTests(unittest.TestCase):
             for line in re.findall(r'echo "(PASS: [^"$]+)', text):
                 with self.subTest(script=script, check=line[:50]):
                     self.assertIn(line.split(" ${")[0].split(" $(")[0].rstrip(" .,"), documented)
+
+    def test_the_local_cluster_steps_name_every_tool_their_scripts_run(self):
+        # install-monitoring.sh runs envsubst (gettext), which macOS does not ship, but the local-cluster steps
+        # listed only Docker, kind, kubectl, jq, cosign, oras and Helm: the install stopped halfway on a Mac.
+        doc = (ROOT / "docs/serving.md").read_text()
+        local = doc.split("## On a local cluster", 1)[1]
+        needs = local.split("Needs ", 1)[1].split(". ", 1)[0].lower()
+        steps = re.findall(r"^scripts/(\S+\.sh)", local.split("```bash", 1)[1].split("```", 1)[0], re.M)
+        self.assertIn("drill-gitops.sh", steps)
+        for tool in ("docker", "kind", "kubectl", "jq", "cosign", "oras", "envsubst"):
+            used = [s for s in steps if re.search(rf"(^|[\s|(]){tool} ", (ROOT / "scripts" / s).read_text(), re.M)]
+            with self.subTest(tool=tool):
+                self.assertTrue(used, f"no local step runs {tool}")
+                self.assertIn(tool, needs, f"{', '.join(used)} run {tool}")
 
     def test_the_documented_admission_drill_counts_its_rejections(self):
         import re

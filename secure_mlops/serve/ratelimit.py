@@ -24,6 +24,8 @@ class TicketLimiter:
         # not `<= 0` alone: NaN passes it, and NaN or inf switches the limit off
         if not all(math.isfinite(v) and v > 0 for v in (self.per_minute, self.burst)):
             raise ValueError("per_minute and burst must be finite numbers above 0")
+        if self.burst < 1:      # a request carries at least one ticket, and one over the burst is refused for good
+            raise ValueError("burst must be at least 1 ticket, or every request is refused")
 
     def take(self, client: str, tickets: int) -> tuple[bool, int]:
         """(allowed, seconds to wait before retrying). A request larger than the burst can never succeed."""

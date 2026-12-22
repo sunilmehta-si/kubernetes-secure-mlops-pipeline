@@ -49,6 +49,14 @@ class PredictionLogTests(unittest.TestCase):
             log.confirm("b", "c1", ["billing"])                               # too old
 
 
+    def test_a_log_that_could_not_keep_its_promises_is_refused(self):
+        # a NaN max age made every logged id look expired to record(), so any client could replace another's
+        # prediction; a capacity of 0 dropped each prediction as it was logged, so all feedback answered 404
+        for kwargs in ({"capacity": 0}, {"capacity": -1}, {"max_age_seconds": float("nan")},
+                       {"max_age_seconds": 0}, {"max_age_seconds": -60}):
+            with self.subTest(**kwargs), self.assertRaises(ValueError):
+                PredictionLog(**kwargs)
+
 class LiveAccuracyTests(unittest.TestCase):
     def test_reports_accuracy_and_its_drop_once_the_window_has_enough_labels(self):
         live = LiveAccuracy(baseline=0.94, window=200, min_labels=100)
@@ -72,6 +80,16 @@ class LiveAccuracyTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             LiveAccuracy(0.9, window=10, min_labels=20)
 
+
+    def test_the_drop_is_taken_from_the_exact_accuracy_not_the_rounded_one(self):
+        # 192 of 211 right is 0.909953, rounded to 0.91 before the drop was taken: against a held-out 0.940003 the
+        # drop read 0.03, under the alert, when it is 0.03005 and smlops drift, which subtracts first, alerts on it
+        live = LiveAccuracy(baseline=0.940003, window=500, min_labels=100)
+        live.observe([("billing", "billing")] * 192 + [("billing", "account")] * 19)
+        snapshot = live.snapshot()
+        self.assertEqual(snapshot["accuracy"], 0.91)
+        self.assertEqual(snapshot["accuracy_drop"], round(0.940003 - 192 / 211, 4))
+        self.assertGreater(snapshot["accuracy_drop"], 0.03)
 
 if __name__ == "__main__":
     unittest.main()

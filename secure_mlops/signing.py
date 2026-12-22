@@ -31,12 +31,14 @@ class SignatureError(RuntimeError):
 
 
 def generate_keys(directory: str | Path) -> tuple[Path, Path]:
-    """A P-256 key pair; the private key is written readable by its owner only."""
+    """A P-256 key pair; the private key is written readable by its owner only. Neither key is ever overwritten:
+    the public key is what verifiers trust."""
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
     private, public = directory / PRIVATE, directory / PUBLIC
-    if private.exists():
-        raise SignatureError(f"{private} already exists; refusing to overwrite a signing key")
+    for path in (private, public):
+        if path.exists() or path.is_symlink():
+            raise SignatureError(f"{path} already exists; refusing to overwrite a signing key")
     key = ec.generate_private_key(ec.SECP256R1())
     fd = os.open(private, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "wb") as f:

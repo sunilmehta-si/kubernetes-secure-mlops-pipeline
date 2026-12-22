@@ -163,6 +163,17 @@ class StepsTests(unittest.TestCase):
             self.run_once()
         self.assertIsNone(registry.by_alias("router", registry.CHALLENGER))      # nothing was registered
 
+    def test_a_ticket_in_two_splits_stops_before_training(self):
+        # each split met the contract on its own, so a training ticket exported again into test was trained on and
+        # then scored as unseen, inflating every number the gate judges; data combine already refuses this
+        from secure_mlops.steps import validate_splits
+        data = self.root / "data"
+        seen = (data / "train.csv").read_text().splitlines()[1]
+        with open(data / "test.csv", "a") as f:
+            f.write(seen + "\n")
+        with self.assertRaisesRegex(StepError, f"ticket {seen.split(',')[0]} is in both train and test"):
+            validate_splits(data)
+
     def test_a_pickled_champion_stops_the_run_with_a_reason(self):
         # A champion stored as a pickle is refused unopened (safeload); the run must stop with a step error, which
         # `smlops train` reports with exit 2, not with a traceback whose exit 1 reads as a gate failure.

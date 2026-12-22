@@ -78,6 +78,18 @@ class RegistryTests(unittest.TestCase):
         self.assertIsNone(registry.by_alias("router", registry.CHALLENGER))
 
 
+    def test_retiring_again_keeps_the_first_record(self):
+        # a second retire overwrote retired_at, retired_reason and retired_by, so whoever ran it last rewrote when,
+        # why and by whom the model was retired, the record kept for audit
+        v1 = registry.register(logged_model(), "router", {})
+        registry.promote(v1, {"passed": True})
+        registry.retire("router", "replaced by a vendor router", "@owner")
+        first = registry.retired("router")
+        with self.assertRaisesRegex(ValueError, "already retired .* by @owner: replaced by a vendor router"):
+            registry.retire("router", "something else", "@someone")
+        self.assertEqual(registry.retired("router"), first)
+
+
 class RegistryErrorTests(unittest.TestCase):
     """Only "no such model or alias" means none: a registry that cannot answer must say so, not read as empty."""
 

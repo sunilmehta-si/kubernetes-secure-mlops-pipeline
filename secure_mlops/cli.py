@@ -232,6 +232,11 @@ def _cmd_train(args: argparse.Namespace) -> int:
     from .config import ConfigError, load
     from .gate import load_policy
     from .steps import StepError, train_and_gate
+    for flag, value in (("--signing-key", args.signing_key), ("--public-key", args.public_key)):
+        if value is not None and not value.strip():    # read as not set: an unsigned model, an unchecked champion
+            print(f"smlops: {flag} is empty; leave it out to use its environment variable, or name the key",
+                  file=sys.stderr)
+            return 2
     try:
         config, policy = load(args.config), load_policy(args.gate)
         mlflow.set_tracking_uri(args.tracking_uri)
@@ -323,8 +328,12 @@ def _cmd_verify(args: argparse.Namespace) -> int:
         print("smlops: --public-key is empty; a model is only verified against a key", file=sys.stderr)
         return 2
     mlflow.set_tracking_uri(args.tracking_uri)
-    version = registry.Version(args.model_name, args.version) if args.version else \
-        registry.by_alias(args.model_name, args.alias)
+    try:
+        version = registry.Version(args.model_name, args.version) if args.version else \
+            registry.by_alias(args.model_name, args.alias)
+    except MlflowException as exc:                    # not "no such alias": the registry could not say
+        print(f"smlops: cannot read {args.model_name} from the registry: {exc.message}", file=sys.stderr)
+        return 2
     if version is None:
         print(f"smlops: {args.model_name} has no alias {args.alias}", file=sys.stderr)
         return 2
@@ -394,6 +403,10 @@ def _cmd_drift(args: argparse.Namespace) -> int:
     from .drift import check, load_policy, markdown
     from .safeload import UnsafeModelError
     from .signing import SignatureError
+    if args.public_key is not None and not args.public_key.strip():   # registry.load would check no signature
+        print("smlops: --public-key is empty; leave it out to use $SMLOPS_VERIFY_KEY, or name the key",
+              file=sys.stderr)
+        return 2
     mlflow.set_tracking_uri(args.tracking_uri)
     try:
         champion = registry.by_alias(args.model_name, registry.CHAMPION)
@@ -573,6 +586,14 @@ def _cmd_promotion_request(args: argparse.Namespace) -> int:
     except PromotionError as exc:
         print(f"smlops: {exc}", file=sys.stderr)
         return 1
+    except UnicodeDecodeError as exc:         # the model card, the one file not read as JSON
+        print(f"smlops: cannot read the run in {args.run_dir}: model_card.md is not UTF-8 text (byte {exc.start})",
+              file=sys.stderr)
+        return 2
+    except OSError as exc:                    # not a directory, or not readable: nothing was checked
+        print(f"smlops: cannot read the run in {args.run_dir}: {exc.strerror or exc} ({exc.filename})",
+              file=sys.stderr)
+        return 2
     if args.output:
         try:
             Path(args.output).write_text(text)
@@ -633,12 +654,18 @@ def _cmd_load(args: argparse.Namespace) -> int:
     from .load import LoadError, judge, load_objectives, markdown, run
     try:
         objectives = load_objectives(args.objectives)
+        if args.requests < objectives.min_requests:     # judge() would refuse it after every request was sent
+            raise LoadError(f"{args.requests} requests are too few to judge; the objectives need "
+                            f"{objectives.min_requests}")
         try:
             key = (Path(args.api_key_file).read_text() if args.api_key_file else sys.stdin.read()).strip()
         except UnicodeDecodeError:
             raise LoadError(f"{args.api_key_file or 'stdin'} is not a text file; give the client's API key") from None
         if not key:
             raise LoadError("no API key: give --api-key-file or pass the key on stdin")
+        if any(c.isspace() or not c.isprintable() for c in key):   # requests refuses such a header: all "no answer"
+            raise LoadError(f"{args.api_key_file or 'stdin'} is not one API key: it holds whitespace or a line break "
+                            "inside; give the client's key alone")
         report = run(args.url, key, args.requests, args.concurrency, args.tickets, rate=args.rate)
         verdict = judge(report, objectives)
     except (LoadError, OSError) as exc:

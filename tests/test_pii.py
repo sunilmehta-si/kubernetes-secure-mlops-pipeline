@@ -96,3 +96,63 @@ class PiiTests(unittest.TestCase):
                 (finding,) = scan(text)
                 self.assertEqual(finding.kind, "name")
                 self.assertEqual(len(finding.masked), len(name.replace(" ", "")))      # the whole name, not "Sean O"
+
+    def test_a_name_after_a_greeting_and_a_comma_is_found(self):
+        # "Hi, Priya" is how most chat tickets open; the comma after the greeting hid the name
+        for text, name in (("Hi, Priya the app crashes on login", "Priya"), ("Hello, Tom Brown here", "Tom Brown"),
+                           ("Dear, Ms Okafor the refund never came", "Okafor"), ("hi,Sam my parcel is late", "Sam")):
+            with self.subTest(text=text):
+                self.assertEqual([(f.kind, f.masked) for f in scan(text)],
+                                 [("name", name[0] + "*" * max(3, len(name.replace(" ", "")) - 2) + name[-1])])
+        for text in ("Hi, Team the site is down", "Hello, Can you help", "Hi, Please refund me", "Hi, I need help",
+                     "Hello, Thanks for the reply", "Hi, Good morning"):
+            with self.subTest(text=text):
+                self.assertEqual(scan(text), [])
+
+    def test_a_name_with_an_accented_letter_is_found_whole(self):
+        # the name pattern took only A to Z: Élodie and Łukasz were missed, and Zoë was cut to "Zo"
+        for text, name in (("my name is Élodie Durand", "Élodie Durand"), ("Regards, Łukasz Nowak", "Łukasz Nowak"),
+                           ("Dear Ms Núñez, the refund never came", "Núñez"), ("Hi Øyvind the app crashes", "Øyvind"),
+                           ("I'm Zoë Ångström and I was charged twice", "Zoë Ångström")):
+            with self.subTest(text=text):
+                letters = name.replace(" ", "")
+                self.assertEqual([(f.kind, f.masked) for f in scan(text)],
+                                 [("name", letters[0] + "*" * max(3, len(letters) - 2) + letters[-1])])
+
+    def test_an_international_number_dialled_with_00_is_a_phone(self):
+        # Europe and India dial abroad with 00, not +: "0044 20 7946 0958" was too long for a national number and
+        # had no + to be an international one, so it was missed
+        for text, masked in (("call me on 0044 20 7946 0958", "00**********58"),
+                             ("my number is 0091 98765 43210", "00**********10"),
+                             ("ring 001 415 555 0134 after 5", "00*********34")):
+            with self.subTest(text=text):
+                self.assertEqual([(f.kind, f.masked) for f in scan(text)], [("phone", masked)])
+        for text in ("ref 0012345678 is open", "order 00012345 shipped", "error 0044 again"):
+            with self.subTest(text=text):
+                self.assertEqual(scan(text), [])
+
+    def test_a_name_given_as_my_names_or_in_a_name_field_is_found(self):
+        # "my name's Priya Shah" and a web form's "Name: Priya Shah" line are self-introductions too, and were missed
+        for text, name in (("my name's Priya Shah and my order is late", "Priya Shah"),
+                           ("My name’s Tom, the login keeps failing", "Tom"),
+                           ("My name is: Jan de Vries", "Jan de Vries"),
+                           ("Name: Priya Shah\nOrder never arrived", "Priya Shah"),
+                           ("order late\nFull name: Tom Brown", "Tom Brown")):
+            with self.subTest(text=text):
+                letters = name.replace(" ", "")
+                self.assertEqual([(f.kind, f.masked) for f in scan(text)],
+                                 [("name", letters[0] + "*" * max(3, len(letters) - 2) + letters[-1])])
+        for text in ("Product name: Atlas router keeps dropping", "the file name: Report is wrong",
+                     "Name: Support Team"):
+            with self.subTest(text=text):
+                self.assertEqual(scan(text), [])
+
+    def test_an_email_address_with_an_accented_letter_is_found_whole(self):
+        # the pattern took only A to Z: josé@example.com and an internationalised domain were missed outright
+        for text, address in (("write to josé@example.com today", "josé@example.com"),
+                              ("mail priya@exämple.de please", "priya@exämple.de"),
+                              ("reply to zoë.ångström@post.se", "zoë.ångström@post.se")):
+            with self.subTest(text=text):
+                self.assertEqual([(f.kind, f.masked) for f in scan(text)],
+                                 [("email", address[0] + "*" * (len(address) - 2) + address[-1])])
+        self.assertEqual(scan("ping @support or me@ later"), [])

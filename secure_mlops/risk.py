@@ -92,8 +92,9 @@ def parse(data: dict, source: str = "risk entry") -> RiskEntry:
 
 
 def register_dir() -> Path:
-    """configs/models in a checkout; the pipeline image sets SMLOPS_RISK_DIR to its copy of the register."""
-    return Path(os.environ.get("SMLOPS_RISK_DIR", "configs/models"))
+    """configs/models in a checkout; the pipeline image sets SMLOPS_RISK_DIR to its copy of the register. Empty is
+    unset, as for the other SMLOPS_ settings: Path("") is the working directory, not a reviewed register."""
+    return Path(os.environ.get("SMLOPS_RISK_DIR", "").strip() or "configs/models")
 
 
 def load(model_name: str, directory: str | Path | None = None) -> RiskEntry:

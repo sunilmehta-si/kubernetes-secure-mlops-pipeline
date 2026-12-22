@@ -30,10 +30,11 @@ signature verification.
 | `smlops_feedback_requests_total{outcome}` | Feedback counted, or refused and why, or failed in the server (`error`) |
 
 **Why a ratio and not a rate.** The vectorizer ignores rare words, so even held-out tickets from the training
-distribution score about 6% unknown words. A fixed threshold calibrated on raw words (the batch check's 1.5%) would
-alert on every clean minute. Measured on the generator, the ratio to the model's own baseline is 1.04 for held-out
-tickets, 1.12 at 30% shifted traffic, 1.21 at 50% and 1.51 fully shifted, so warnings start at 1.15 and alerts at
-1.30 ([`configs/drift.yaml`](../configs/drift.yaml)). The baseline is stored in the signed profile.
+distribution score about 7% unknown words. A fixed threshold calibrated on raw words (the batch check's 1.5%) would
+alert on every clean minute. Measured on the generator, the ratio to the model's own baseline is 0.94 for fresh
+tickets like the training data, 1.06 at 30% shifted traffic, 1.14 at 50% and 1.36 fully shifted, so warnings start
+at 1.15, just past half-shifted traffic, and alerts at 1.30 ([`configs/drift.yaml`](../configs/drift.yaml)). The
+baseline is stored in the signed profile.
 
 ## Feedback: is it still right?
 

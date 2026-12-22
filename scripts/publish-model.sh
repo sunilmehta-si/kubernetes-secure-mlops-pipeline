@@ -14,8 +14,11 @@ work="${1:?usage: publish-model.sh WORK_DIR}"
 mkdir -p "$work"
 keys="$work/keys"
 # The provenance signed below names HEAD as the source of both images, and the server image is built from the working
-# tree: an uncommitted change to anything the image copies would make that signed statement untrue.
-dirty="$(git status --porcelain -- Dockerfile pyproject.toml uv.lock README.md LICENSE secure_mlops configs)"
+# tree: an uncommitted change to anything the image copies would make that signed statement untrue. Files git ignores
+# count too (--ignored), since the build copies them all the same (a .DS_Store or a stray key under configs/); only
+# what .dockerignore leaves out of the build may stay.
+status="$(git status --porcelain --ignored -- Dockerfile pyproject.toml uv.lock README.md LICENSE secure_mlops configs)"
+dirty="$(grep -vE '(^|/)__pycache__/|\.egg-info/' <<<"$status" || true)"
 if [ -n "$dirty" ]; then
   echo "refusing to publish: provenance would name commit $(git rev-parse --short HEAD), but these differ from it:" >&2
   echo "$dirty" >&2; exit 1

@@ -1,4 +1,6 @@
+import datetime
 import re
+import tomllib
 import unittest
 from pathlib import Path
 
@@ -49,6 +51,27 @@ class WorkflowTests(unittest.TestCase):
         steps = "\n".join(step.get("run", "") for step in ci["jobs"]["dependencies"]["steps"])
         self.assertIn("OSV_SCANNER_SHA256_LINUX_AMD64}  $RUNNER_TEMP/osv-scanner\" | sha256sum -c", steps)
         self.assertIn("scan --lockfile uv.lock", steps)
+
+    def test_every_ignored_advisory_has_a_reason_and_expires_within_30_days(self):
+        # osv-scanner reads osv-scanner.toml beside uv.lock. An entry with no date would hide the advisory for good,
+        # including after a fixed release ships.
+        config = tomllib.loads((ROOT / "osv-scanner.toml").read_text())
+        self.assertLessEqual(set(config), {"IgnoredVulns"}, "only single advisories may be ignored, never a package")
+        limit = datetime.datetime.now(datetime.timezone.utc).date() + datetime.timedelta(days=30)
+        for entry in config.get("IgnoredVulns", []):
+            with self.subTest(advisory=entry.get("id")):
+                self.assertRegex(entry["id"], r"^(GHSA|CVE|PYSEC)-")
+                self.assertGreater(len(entry["reason"]), 40)
+                self.assertIs(type(entry["ignoreUntil"]), datetime.date)
+                self.assertLessEqual(entry["ignoreUntil"], limit)
+
+    def test_nothing_here_imports_pillow(self):
+        # the reason given for ignoring GHSA-rr9w-vmjp-9cg9 in osv-scanner.toml
+        sources = [p for d in ("secure_mlops", "scripts", "tests") for p in (ROOT / d).rglob("*.py")]
+        self.assertGreater(len(sources), 20)
+        for path in sources:
+            with self.subTest(file=str(path.relative_to(ROOT))):
+                self.assertNotRegex(path.read_text(), r"(?m)^\s*(import|from)\s+PIL\b")
 
     def test_every_download_checksum_comes_from_versions_env(self):
         # A literal checksum next to a ${VERSION} download goes stale the moment the version is bumped in
@@ -140,6 +163,20 @@ exit 0
             self.assertFalse("`cluster` workflow on the pull request" in contributing, "cluster.yml has no PR runs")
             self.assertIn("workflow_dispatch", flow[True])
             self.assertIn("gh workflow run cluster --ref", contributing)
+
+    def test_every_command_the_readme_says_ci_drills_is_in_the_drills_job(self):
+        # "Every command below runs in CI on every push (the drills job)", the README says; the job never ran
+        # smlops api-keys add, rollback or retire, so those three could break with the section still claiming CI.
+        readme = (ROOT / "README.md").read_text()
+        block = readme.split("the `drills` job", 1)[1].split("```bash\n", 1)[1].split("```", 1)[0]
+        promised = re.findall(r"^smlops ([a-z-]+(?: add)?)", block, re.M)
+        self.assertGreaterEqual(len(promised), 8)
+        flow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+        script = "\n".join(s.get("run", "") for s in flow["jobs"]["drills"]["steps"])
+        run = set(re.findall(r"\bsmlops ([a-z-]+(?: add)?)", script))
+        for command in promised:
+            with self.subTest(command=command):
+                self.assertIn(command, run)
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,7 @@
+# Advisories the dependency scan (ci.yml, job dependencies) lets through, each for at most 30 days.
+# osv-scanner stops honouring an entry once its ignoreUntil date passes, and the scan fails again.
+
+[[IgnoredVulns]]
+id = "GHSA-rr9w-vmjp-9cg9"
+ignoreUntil = 2027-01-21
+reason = "pillow has no fixed release as of 2026-12-22 (13.0.0, the newest, is affected). The crash needs an ImageMath divide on an untrusted image; pillow is only here through mlflow's matplotlib, and this repository never imports it."

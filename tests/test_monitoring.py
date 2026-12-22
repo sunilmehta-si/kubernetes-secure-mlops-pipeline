@@ -94,6 +94,21 @@ class RelayDeploymentTests(unittest.TestCase):
         self.assertTrue(mount["readOnly"])
         self.assertEqual(patch["volumes"][0]["secret"]["secretName"], "alert-relay-github")
 
+    def test_the_patched_relay_mounts_nothing_inside_a_read_only_secret_volume(self):
+        # The production patch mounted the GitHub token at /etc/relay/github, inside the read-only Secret volume at
+        # /etc/relay. Secret volumes are read-only, so the runtime cannot create the inner mount point there and the
+        # patched relay would not start; CI never applies the patch, so nothing caught it.
+        ci = self.relay("deploy/monitoring/alerting.yaml")["spec"]["template"]["spec"]
+        patch = self.relay("deploy/monitoring/relay-github-patch.yaml")["spec"]["template"]["spec"]
+        mounts = {m["name"]: m["mountPath"] for c in (ci, patch) for m in c["containers"][0]["volumeMounts"]}
+        sources = {v["name"]: v for c in (ci, patch) for v in c["volumes"]}
+        for inner, inner_path in mounts.items():
+            for outer, outer_path in mounts.items():
+                if inner != outer and ("secret" in sources[outer] or "configMap" in sources[outer]):
+                    with self.subTest(inner=inner, outer=outer):
+                        self.assertFalse(inner_path.startswith(outer_path.rstrip("/") + "/"),
+                                         f"{inner} at {inner_path} is inside the read-only {outer} at {outer_path}")
+
 
 class MonitoringDocTests(unittest.TestCase):
     DOC = (ROOT / "docs/monitoring.md").read_text()
@@ -106,6 +121,39 @@ class MonitoringDocTests(unittest.TestCase):
     def test_every_relative_link_resolves(self):
         for target in re.findall(r"\]\((\.\./[^)#]+)\)", self.DOC):
             self.assertTrue((ROOT / "docs" / target).resolve().exists(), target)
+
+    def test_the_new_word_ratios_are_the_ones_the_generator_gives(self):
+        # The page said 1.04 for clean tickets, 1.12 at 30% shifted, 1.21 at 50% and 1.51 fully shifted, figures from
+        # an older generator: measured now they are 0.94, 1.06, 1.14 and 1.36, so half-shifted traffic no longer
+        # reached the 1.15 warning the page said it did.
+        import pandas as pd
+
+        from secure_mlops.config import TrainConfig
+        from secure_mlops.data import DataSpec, generate
+        from secure_mlops.dataset import split
+        from secure_mlops.serve.live_drift import model_vocabulary, new_word_rate
+        from secure_mlops.train import train
+        splits = split(pd.DataFrame(generate(DataSpec())), seed=DataSpec().seed)    # as `smlops data generate`
+        vocabulary = model_vocabulary(train(splits.train, TrainConfig()))
+        baseline = new_word_rate(splits.test["text"], vocabulary)                  # as the signed profile has it
+
+        def ratio(drift):
+            texts = [t["text"] for seed in (101, 102, 103) for t in generate(DataSpec(n=3000, seed=seed, drift=drift))]
+            return new_word_rate(texts, vocabulary) / baseline
+        text = " ".join(self.DOC.split())
+        share = re.search(r"score about (\d+)% unknown words", text)
+        self.assertIsNotNone(share)
+        self.assertEqual(int(share[1]), round(baseline * 100))
+        said = re.search(r"baseline is ([\d.]+) for fresh tickets like the training data, ([\d.]+) at 30% shifted "
+                         r"traffic, ([\d.]+) at 50% and ([\d.]+) fully shifted", text)
+        self.assertIsNotNone(said, "the measured ratios are not stated")
+        for drift, value in zip((0.0, 0.3, 0.5, 1.0), said.groups()):
+            with self.subTest(drift=drift):
+                self.assertAlmostEqual(float(value), ratio(drift), delta=0.02)
+        policy = load_policy(ROOT / "configs/drift.yaml")
+        warn = re.search(r"so warnings start at ([\d.]+)", text)
+        self.assertEqual(float(warn[1]), policy.live_new_word_ratio_warn)
+        self.assertEqual(ratio(0.5) >= policy.live_new_word_ratio_warn, "half-shifted traffic warns" in text)
 
 
 if __name__ == "__main__":

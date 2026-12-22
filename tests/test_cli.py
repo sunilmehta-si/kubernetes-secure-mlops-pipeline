@@ -930,3 +930,149 @@ class UnreadableRegistryCliTests(unittest.TestCase):
             self.assertIn("cannot read ticket-router from the registry", err.getvalue())
             self.assertNotIn("no champion", err.getvalue())
             self.assertNotIn("no previous champion", err.getvalue())
+
+
+class VerifyUnreadableRegistryCliTests(unittest.TestCase):
+    def test_a_registry_that_cannot_answer_for_the_alias_is_an_error_not_a_traceback(self):
+        # verify read the alias outside any handler: a registry that is down or a mistyped --tracking-uri ended in an
+        # MlflowException traceback, where rollback and drift report the registry error
+        from contextlib import redirect_stderr
+        from unittest import mock
+
+        from mlflow.exceptions import MlflowException
+        from mlflow.protos import databricks_pb2 as codes
+
+        from secure_mlops import registry
+        client = mock.Mock()
+        client.get_model_version_by_alias.side_effect = MlflowException(
+            "Model Registry features are not supported by the store", error_code=codes.FEATURE_DISABLED)
+        with redirect_stderr(io.StringIO()) as err, mock.patch.object(registry, "MlflowClient", return_value=client), \
+                mock.patch("mlflow.set_tracking_uri"), mock.patch.object(registry, "load") as load:
+            self.assertEqual(main(["verify", "--public-key", "k.pub", "--tracking-uri", "bogus://x"]), 2)
+            load.assert_not_called()
+        self.assertIn("smlops: cannot read ticket-router from the registry: Model Registry features are not "
+                      "supported", err.getvalue())
+        self.assertNotIn("has no alias", err.getvalue())
+
+
+class PromotionRequestUnreadableCliTests(unittest.TestCase):
+    def test_a_run_dir_that_cannot_be_read_is_an_error_not_a_traceback(self):
+        # only a missing file was reported: a --run-dir that is a file (NotADirectoryError) or a model card that is
+        # not UTF-8 (UnicodeDecodeError) ended promotion-request in a traceback
+        import json
+        import tempfile
+        from contextlib import redirect_stderr
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as d, redirect_stderr(io.StringIO()) as err:
+            not_a_dir = Path(d, "gate.md")
+            not_a_dir.write_text("# gate\n")
+            self.assertEqual(main(["promotion-request", "--run-dir", str(not_a_dir)]), 2)
+            run = Path(d, "run")
+            run.mkdir()
+            Path(run, "release.json").write_text(json.dumps({"name": "ticket-router", "version": "3", "run_id": "r"}))
+            Path(run, "gate.json").write_text(json.dumps({"passed": True, "failed": [], "checks": []}))
+            Path(run, "evaluation.json").write_text(json.dumps({"accuracy": 0.95, "macro_f1": 0.94,
+                                                                "calibration_error": 0.02}))
+            Path(run, "model_card.md").write_bytes(b"# Model card: ticket-router v3\n\xff\xfe\n")
+            out = io.StringIO()
+            with redirect_stdout(out):
+                self.assertEqual(main(["promotion-request", "--run-dir", str(run)]), 2)
+            self.assertEqual(out.getvalue(), "")
+            Path(run, "model_card.md").write_text("# Model card: ticket-router v3\n")
+            with redirect_stdout(out):
+                self.assertEqual(main(["promotion-request", "--run-dir", str(run)]), 0)
+        self.assertIn(f"smlops: cannot read the run in {not_a_dir}:", err.getvalue())
+        self.assertIn(f"smlops: cannot read the run in {run}: model_card.md is not UTF-8 text", err.getvalue())
+        self.assertIn("# Promote ticket-router v3 to production", out.getvalue())
+
+
+class LoadTooFewRequestsCliTests(unittest.TestCase):
+    def test_fewer_requests_than_the_objectives_need_are_refused_before_any_is_sent(self):
+        # --requests 50 against min_requests 200 sent all 50 to the endpoint, spending the client's ticket budget,
+        # and only then refused to judge them
+        import tempfile
+        from contextlib import redirect_stderr
+        from pathlib import Path
+        from unittest import mock
+
+        from secure_mlops import load
+        sent = {"requests": 50, "latency_ms": {"p95": 1.0}, "error_rate": 0.0, "errors": 0, "status_counts": {"200": 50}}
+        with tempfile.TemporaryDirectory() as d, redirect_stderr(io.StringIO()) as err, \
+                mock.patch.object(load, "run", return_value=sent) as run:
+            key = Path(d, "key")
+            key.write_text("smk_x\n")
+            self.assertEqual(main(["load", "--url", "http://127.0.0.1:9/x", "--api-key-file", str(key),
+                                   "--requests", "50"]), 2)
+            run.assert_not_called()
+        self.assertIn("smlops: 50 requests are too few to judge; the objectives need 200", err.getvalue())
+
+
+class DriftEmptyKeyCliTests(unittest.TestCase):
+    def test_an_empty_public_key_is_refused_not_read_as_verification_off(self):
+        # registry.load reads an empty key as "no key", so drift --public-key "$UNSET" checked the batch with a
+        # champion whose signature was never looked at, as verify did before it refused an empty key
+        import os
+        from contextlib import redirect_stderr
+        from unittest import mock
+
+        from secure_mlops import registry
+        env = {k: v for k, v in os.environ.items() if k != "SMLOPS_VERIFY_KEY"}
+        with redirect_stderr(io.StringIO()) as err, mock.patch.dict(os.environ, env, clear=True), \
+                mock.patch.object(registry, "by_alias", return_value=registry.Version("ticket-router", "1")), \
+                mock.patch("mlflow.set_tracking_uri"), \
+                mock.patch.object(registry, "load", side_effect=OSError("stop here")) as load:
+            for key in ("", "  "):
+                with self.subTest(key=key):
+                    self.assertEqual(main(["drift", "--reference", "r.csv", "--current", "c.csv",
+                                           "--public-key", key]), 2)
+            load.assert_not_called()
+        self.assertIn("--public-key is empty", err.getvalue())
+
+
+class TrainEmptyKeyCliTests(unittest.TestCase):
+    def test_an_empty_signing_or_public_key_is_refused_not_read_as_not_set(self):
+        # an empty --signing-key registered an unsigned model and an empty --public-key compared against a champion
+        # whose signature was never checked: `--signing-key "$UNSET"` read as "unsigned if neither is set"
+        import os
+        from contextlib import redirect_stderr
+        from unittest import mock
+
+        from secure_mlops import steps
+        env = {k: v for k, v in os.environ.items() if k not in ("SMLOPS_SIGNING_KEY", "SMLOPS_VERIFY_KEY")}
+        with redirect_stderr(io.StringIO()) as err, mock.patch.dict(os.environ, env, clear=True), \
+                mock.patch("mlflow.set_tracking_uri"), \
+                mock.patch.object(steps, "train_and_gate", side_effect=steps.StepError("stop here")) as train:
+            for flag in ("--signing-key", "--public-key"):
+                for key in ("", " "):
+                    with self.subTest(flag=flag, key=key):
+                        self.assertEqual(main(["train", "--data", "data", flag, key]), 2)
+                        self.assertIn(f"smlops: {flag} is empty", err.getvalue())
+            train.assert_not_called()
+
+
+class LoadKeyOnTwoLinesCliTests(unittest.TestCase):
+    def test_a_key_file_with_more_than_one_line_is_refused_not_run_as_a_dead_server(self):
+        # only the ends were stripped: a key file of two lines put a newline inside the Authorization header, which
+        # requests refuses before sending, so every request counted as no answer and the server failed the objectives
+        import tempfile
+        from contextlib import redirect_stderr
+        from pathlib import Path
+        from unittest import mock
+
+        import requests
+
+        from secure_mlops import load
+        with self.assertRaises(requests.exceptions.InvalidHeader):          # what each request would have met
+            requests.Request("POST", "http://127.0.0.1:9/x", headers={"Authorization": "Bearer smk_a\nsmk_b"}).prepare()
+        with tempfile.TemporaryDirectory() as d, redirect_stderr(io.StringIO()) as err, \
+                mock.patch.object(load, "run", side_effect=load.LoadError("stop here")) as run:
+            for text in ("smk_a\nsmk_b\n", "smk_a\r\n# the support tool's key\n", "smk_\ta"):
+                with self.subTest(text=text):
+                    key = Path(d, "key")
+                    key.write_text(text)
+                    self.assertEqual(main(["load", "--url", "http://127.0.0.1:9/x", "--api-key-file", str(key)]), 2)
+            run.assert_not_called()
+            Path(d, "key").write_text("  smk_a  \n")                          # surrounding whitespace is still fine
+            main(["load", "--url", "http://127.0.0.1:9/x", "--api-key-file", str(Path(d, "key"))])
+            self.assertEqual(run.call_args.args[1], "smk_a")
+        self.assertIn("is not one API key: it holds whitespace or a line break inside", err.getvalue())

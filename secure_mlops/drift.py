@@ -19,12 +19,13 @@ from pathlib import Path
 import pandas as pd
 from . import yamlfile
 
-from .data import LABELS
+from .data import CHANNELS, LABELS, TIERS
 from .train import features
 
 WORD = re.compile(r"[a-z]+")
 LEVELS = ("ok", "warn", "alert")
 SHARES = ("new_word_rate_warn", "new_word_rate_alert", "max_accuracy_drop")
+COLUMNS = ("channel", "tier", "text")       # what a batch and its reference must have; label is optional
 
 
 @dataclass(frozen=True)
@@ -55,7 +56,14 @@ def load_policy(path: str | Path) -> DriftPolicy:
         # a rate or an accuracy drop never exceeds 1, so a limit above it (3 meaning three points) silences its check
         if key in SHARES and value > 1:
             raise ValueError(f"{path}: {key} must be a share between 0 and 1, not {value!r}")
-    return DriftPolicy(**data)
+    policy = DriftPolicy(**data)
+    # a check is warn above its warn level and alert above its alert level: a warn level above the alert one (the two
+    # swapped) leaves no warn band, and values between them read as ok
+    for check_name in ("psi", "new_word_rate", "live_new_word_ratio"):
+        warn, alert = getattr(policy, f"{check_name}_warn"), getattr(policy, f"{check_name}_alert")
+        if warn > alert:
+            raise ValueError(f"{path}: {check_name}_warn ({warn}) is above {check_name}_alert ({alert})")
+    return policy
 
 
 def psi(reference: Counter, current: Counter, floor: float = 1e-4) -> float:
@@ -81,13 +89,29 @@ def _level(value: float, warn: float, alert: float) -> str:
 
 def check(model, reference: pd.DataFrame, current: pd.DataFrame, policy: DriftPolicy,
           reference_accuracy: float | None = None) -> dict:
+    # every check reads these; a missing one would stop the check with a bare KeyError naming only the column
+    for side, frame in (("reference", reference), ("batch", current)):
+        missing = [c for c in COLUMNS if c not in frame.columns]
+        if missing:
+            raise ValueError(f"the {side} has no {', '.join(missing)} column{'s' if len(missing) > 1 else ''}")
     if len(reference) == 0:
         raise ValueError("the reference has no tickets to compare the batch with")
     if len(current) < policy.min_batch:
         raise ValueError(f"batch has {len(current)} tickets; at least {policy.min_batch} are needed to judge drift")
     checks = []
-    for column in ("channel", "tier"):
-        value = psi(Counter(reference[column]), Counter(current[column]))
+    for column, allowed in (("channel", CHANNELS), ("tier", TIERS)):
+        # A value the data contract does not allow ("Chat", "premium") is a broken export, as a label that is no team
+        # is: counted as a new category it scores a PSI of 16 and starts retraining. Spaces around it, as around a
+        # label, do not make it another value.
+        values = {side: frame[column].fillna("").astype(str).str.strip() for side, frame in
+                  (("reference", reference), ("batch", current))}
+        for side, series in values.items():
+            unknown = series[~series.isin(allowed)]
+            if len(unknown):
+                names = ", ".join(repr(v) for v in sorted(set(unknown))[:5])
+                raise ValueError(f"{side} {column} value(s) {names} on {len(unknown)} ticket(s) are not among "
+                                 f"{', '.join(allowed)}")
+        value = psi(Counter(values["reference"]), Counter(values["batch"]))
         checks.append({"name": f"psi[{column}]", "value": round(value, 4),
                        "level": _level(value, policy.psi_warn, policy.psi_alert)})
     pred_ref, pred_cur = Counter(model.predict(features(reference))), Counter(model.predict(features(current)))

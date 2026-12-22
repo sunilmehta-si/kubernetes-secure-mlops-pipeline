@@ -327,6 +327,15 @@ class CiArgoCdTests(unittest.TestCase):
             with self.subTest(source=source, revision=revision), self.assertRaises(ReleaseError):
                 ci_argocd(source, revision)
 
+    def test_a_source_outside_the_image_name_grammar_is_refused(self):
+        # release images were held to the image name grammar, but the CI source took any of a-z0-9._- per path
+        # segment: "..", "." and a leading dash, no repository the registry can serve, reached the Argo CD project
+        for path in ("../release", "./release", "smlops/../release", "-release", "smlops/release.", "smlops/re--.lease"):
+            with self.subTest(path=path), self.assertRaisesRegex(ReleaseError, "the CI source must be"):
+                ci_argocd(f"oci://kind-registry:5000/{path}", "v1")
+        self.assertEqual(ci_argocd("oci://kind-registry:5000/smlops/re_lease-1", "v1")[1]["spec"]["source"]["repoURL"],
+                         "oci://kind-registry:5000/smlops/re_lease-1")
+
 
 class ReleasePathDocsTests(unittest.TestCase):
     def test_the_docs_name_the_directory_releases_are_rendered_to(self):

@@ -115,11 +115,15 @@ def retired(name: str) -> dict | None:
 
 
 def retire(name: str, reason: str, by: str) -> list[str]:
-    """Retire a registered model: remove its release aliases and record why. Returns the aliases removed."""
+    """Retire a registered model: remove its release aliases and record why. Returns the aliases removed. A model is
+    retired once: retiring it again is refused, so the record of when, why and by whom stays as it was written."""
     if not reason.strip() or not by.strip():
         raise ValueError("retiring a model needs a reason and who decided it")
     client = MlflowClient()
     client.get_registered_model(name)                 # raises if there is no such model
+    earlier = retired(name)
+    if earlier:                                       # the first record is the audit record: never rewritten
+        raise ValueError(f"{name} was already retired at {earlier['at']} by {earlier['by']}: {earlier['reason']}")
     removed = []
     for alias in (CHAMPION, CHALLENGER, PREVIOUS):
         if by_alias(name, alias) is not None:

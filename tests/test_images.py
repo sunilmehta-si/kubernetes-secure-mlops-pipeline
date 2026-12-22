@@ -28,6 +28,10 @@ def provenance(kind, build_type=BUILD_TYPE, model="ticket-router", version="4"):
             "runDetails": {"builder": {"id": "local"}}}
 
 
+def ml_bom(name="ticket-router", version="4"):
+    return {"metadata": {"component": {"type": "machine-learning-model", "name": name, "version": version}}}
+
+
 class FakeCosign:
     """A cosign on PATH that answers from canned attestations and records what it was asked."""
 
@@ -61,7 +65,7 @@ class VerifyImageTests(unittest.TestCase):
 
     def test_a_properly_published_model_image_passes_and_the_log_is_ignored(self):
         cosign = self.cosign({"slsaprovenance1": [envelope(PREDICATE_TYPE, provenance("model"))],
-                              "cyclonedx": [envelope(BOM_TYPE, {"metadata": {"component": {"type": "machine-learning-model"}}})]})
+                              "cyclonedx": [envelope(BOM_TYPE, ml_bom())]})
         result = verify_image(MODEL, self.key, "model", model="ticket-router", version="4", plain_http=True, cosign=cosign)
         self.assertEqual((result["signature"], result["provenance"], result["ml_bom"], result["version"]),
                          (True, True, True, "4"))
@@ -78,7 +82,7 @@ class VerifyImageTests(unittest.TestCase):
         self.assertEqual(next(Path(self.dir.name).glob("*/calls.log")).read_text().count("verify-attestation"), 1)
 
     def test_everything_that_admission_would_reject_is_refused_here(self):
-        good_bom = envelope(BOM_TYPE, {"metadata": {"component": {"type": "machine-learning-model"}}})
+        good_bom = envelope(BOM_TYPE, ml_bom())
         cases = [
             ("no signature", self.cosign({}, fail_verify=True), "verify failed"),
             ("no provenance", self.cosign({"slsaprovenance1": []}), "no SLSA provenance"),
@@ -125,6 +129,59 @@ class VerifyImageTests(unittest.TestCase):
         for ref in ("kind-registry:5000/smlops-server", "ghcr.io/owner/smlops_server", "r.example/a/b.c/d__e--f"):
             with self.subTest(ref=ref):
                 self.assertTrue(verify_image(ref + digest, self.key, "server", cosign=cosign)["signature"])
+
+
+    def test_attestation_output_that_is_not_an_in_toto_statement_is_an_image_error(self):
+        # the CLI turns only ImageError into "NOT VERIFIED"; a line cosign printed that was not a DSSE envelope, a
+        # payload that was not base64 JSON, or a predicate of the wrong shape ended in a JSON, key or attribute
+        # traceback
+        def raw(statement):
+            return json.dumps({"payload": base64.b64encode(json.dumps(statement).encode()).decode()})
+        bad_build = provenance("server")
+        bad_build["buildDefinition"] = ["not", "a", "mapping"]
+        bad_params = provenance("server")
+        bad_params["buildDefinition"]["externalParameters"] = "server"
+        bad_dep = provenance("server")
+        bad_dep["buildDefinition"]["resolvedDependencies"] = ["git+x", "smlops:x"]
+        for name, line in (("not JSON", "{oops"), ("no payload", "{}"), ("payload not base64 JSON", '{"payload": "!!"}'),
+                           ("statement a list", raw([1])), ("predicate a list", envelope(PREDICATE_TYPE, [1])),
+                           ("buildDefinition a list", envelope(PREDICATE_TYPE, bad_build)),
+                           ("externalParameters text", envelope(PREDICATE_TYPE, bad_params)),
+                           ("dependencies not objects", envelope(PREDICATE_TYPE, bad_dep))):
+            cosign = self.cosign({"slsaprovenance1": [line]})
+            with self.subTest(case=name), self.assertRaises(ImageError):
+                verify_image(SERVER, self.key, "server", cosign=cosign)
+        bom = envelope(BOM_TYPE, {"metadata": ["x"]})
+        cosign = self.cosign({"slsaprovenance1": [envelope(PREDICATE_TYPE, provenance("model"))], "cyclonedx": [bom]})
+        with self.assertRaisesRegex(ImageError, "no ML-BOM attestation"):
+            verify_image(MODEL, self.key, "model", cosign=cosign)
+
+
+    def test_the_ml_bom_must_describe_the_model_the_provenance_names(self):
+        # any ML-BOM of type machine-learning-model was accepted: an image whose provenance is ticket-router v4 passed
+        # with the BOM of v3, or of another model, attested next to it
+        prov = envelope(PREDICATE_TYPE, provenance("model"))
+        for name, version in (("ticket-router", "3"), ("other-model", "4"), (None, None)):
+            bom = ml_bom(name, version)
+            if name is None:
+                del bom["metadata"]["component"]["name"], bom["metadata"]["component"]["version"]
+            cosign = self.cosign({"slsaprovenance1": [prov], "cyclonedx": [envelope(BOM_TYPE, bom)]})
+            with self.subTest(name=name, version=version), self.assertRaisesRegex(ImageError, "ticket-router v4"):
+                verify_image(MODEL, self.key, "model", model="ticket-router", version="4", cosign=cosign)
+        cosign = self.cosign({"slsaprovenance1": [prov], "cyclonedx": [envelope(BOM_TYPE, ml_bom("ticket-router", "3")),
+                                                                       envelope(BOM_TYPE, ml_bom())]})
+        self.assertTrue(verify_image(MODEL, self.key, "model", cosign=cosign)["ml_bom"])     # one for v4 is enough
+
+
+    def test_an_empty_expected_model_or_version_is_refused_not_skipped(self):
+        # deploy-model.sh passes --model-version "$(jq -r .version bundle/release.json)": when that read fails the
+        # version is "", and an empty --model-name or --model-version silently turned its check off
+        cosign = self.cosign({"slsaprovenance1": [envelope(PREDICATE_TYPE, provenance("model", version="3"))],
+                              "cyclonedx": [envelope(BOM_TYPE, ml_bom(version="3"))]})
+        for model, version in (("ticket-router", ""), ("", "4"), ("ticket-router", "  "), (" ", None)):
+            with self.subTest(model=model, version=version), self.assertRaisesRegex(ImageError, "empty"):
+                verify_image(MODEL, self.key, "model", model=model, version=version, cosign=cosign)
+        self.assertFalse(Path(cosign).with_name("calls.log").exists())             # refused before cosign runs
 
 
 if __name__ == "__main__":

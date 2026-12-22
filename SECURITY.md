@@ -71,10 +71,18 @@ into the job summary; it reports rather than fails, because a bump changes the c
 what proves one. The week this was added, the feed showed uv's bundled CA store trusting a compromised root
 (GHSA-hq85-5cpj-mr62) and certifi carrying the same root; both were fixed here the same day.
 
-Nothing from upstream reaches the cluster unchecked. Every release manifest the platform installer applies
+An advisory with no fixed release can be let through in `osv-scanner.toml`, one advisory at a time, with a reason and
+an end date at most 30 days away; after that date the scan fails again. One entry is there now: GHSA-rr9w-vmjp-9cg9
+in pillow, until 2027-01-21.
+
+Every release manifest the platform installer applies
 (cert-manager, KServe's CRDs and controller, Kyverno) and Argo CD's install are downloaded first and applied only if
 their SHA-256 matches the one pinned beside the version, and so is every tool the workflows download themselves (kind
-and cosign come from their setup actions, pinned by commit); a bump changes both lines.
+and cosign come from their setup actions, pinned by commit); a bump changes both lines. The container images those
+manifests name, and the zot registry image `scripts/cluster-up.sh` runs, are still pulled by tag, so an image
+retagged upstream would not be noticed; pinning them by digest is the next step. The images this repository runs
+itself are pinned by digest: the base image, Prometheus, Alertmanager, curl for the drills, and the model and server
+images it publishes.
 
 ## How this project is secured
 

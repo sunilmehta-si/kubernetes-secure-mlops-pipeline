@@ -118,3 +118,14 @@ class SigningTests(unittest.TestCase):
             verify(self.model, sig, self.public)
         with self.assertRaisesRegex(SignatureError, "registered_model_meta"):
             sign(self.model, self.root / "again.sig.json", self.private)
+
+    def test_an_existing_public_key_is_never_overwritten_either(self):
+        # only the private key was checked: in a directory holding just the pipeline's public key, the one a
+        # verifier trusts, keys generate replaced it with a fresh key's, and verification then trusted that one
+        keys = self.root / "verifier"
+        keys.mkdir()
+        (keys / "signing-key.pub.pem").write_bytes(self.public.read_bytes())
+        with self.assertRaisesRegex(SignatureError, "refusing to overwrite"):
+            generate_keys(keys)
+        self.assertEqual((keys / "signing-key.pub.pem").read_bytes(), self.public.read_bytes())
+        self.assertFalse((keys / "signing-key.pem").exists())

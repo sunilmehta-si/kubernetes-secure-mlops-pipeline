@@ -64,6 +64,23 @@ class CombineTests(unittest.TestCase):
         self.assertNotIn(" ".join(held_out.casefold().split()), seen)
         self.assertGreaterEqual(manifest["combined"]["removed_for_overlap_with_test"]["train"], 1)
 
+    def test_each_split_combine_reads_must_keep_the_contract_rows_named_by_file(self):
+        # combine checked only what it wrote: a column the export added was dropped without a word, a missing text
+        # column ended in a bare KeyError, and a bad label in the recent data was blamed on the combined split
+        import shutil
+        cases = (("extra column", "train", lambda f: f.assign(agent_note="x"), "agent_note"),
+                 ("no text column", "test", lambda f: f.drop(columns=["text"]), "text"),
+                 ("bad label", "validation", lambda f: f.assign(label=f["label"].str.title()), "label"))
+        for case, name, change, named in cases:
+            with self.subTest(case=case):
+                recent = Path(self.dir.name, f"recent-{case}")
+                shutil.copytree(self.recent, recent)
+                change(read(recent, name)).to_csv(recent / f"{name}.csv", index=False, lineterminator="\n")
+                out = Path(self.dir.name, f"out-{case}")
+                with self.assertRaisesRegex(StepError, rf"{name}\.csv: .*{named}"):
+                    combine(self.base, recent, out)
+                self.assertFalse(out.exists())                  # nothing is written from data that breaks the contract
+
 
 class AlertTests(unittest.TestCase):
     def alert(self, name, status="firing", **labels):
