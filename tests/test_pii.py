@@ -96,3 +96,15 @@ class PiiTests(unittest.TestCase):
                 (finding,) = scan(text)
                 self.assertEqual(finding.kind, "name")
                 self.assertEqual(len(finding.masked), len(name.replace(" ", "")))      # the whole name, not "Sean O"
+
+    def test_a_name_after_a_greeting_and_a_comma_is_found(self):
+        # "Hi, Priya" is how most chat tickets open; the comma after the greeting hid the name
+        for text, name in (("Hi, Priya the app crashes on login", "Priya"), ("Hello, Tom Brown here", "Tom Brown"),
+                           ("Dear, Ms Okafor the refund never came", "Okafor"), ("hi,Sam my parcel is late", "Sam")):
+            with self.subTest(text=text):
+                self.assertEqual([(f.kind, f.masked) for f in scan(text)],
+                                 [("name", name[0] + "*" * max(3, len(name.replace(" ", "")) - 2) + name[-1])])
+        for text in ("Hi, Team the site is down", "Hello, Can you help", "Hi, Please refund me", "Hi, I need help",
+                     "Hello, Thanks for the reply", "Hi, Good morning"):
+            with self.subTest(text=text):
+                self.assertEqual(scan(text), [])
