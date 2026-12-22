@@ -334,3 +334,15 @@ class PinnedEarlyJsonTests(unittest.TestCase):
         current = versions.as_json(versions.report({"HELM_VERSION": "v4.3.2"}, fetch=lambda repo: upstream[0],
                                                    today=date(2026, 10, 27)))[0]
         self.assertEqual((current["pinned_published"], current["pinned_adoptable_on"]), ("2026-10-26", "2026-11-09"))
+
+
+class MissingKindPinTests(unittest.TestCase):
+    def test_a_pin_file_without_the_kind_pins_is_a_versions_error_not_a_key_error(self):
+        # node_image_listed indexed the pins directly: a versions.env without KIND_NODE_IMAGE or KIND_VERSION ended
+        # smlops versions in a KeyError traceback
+        pins = {"KIND_VERSION": "v0.33.0", "KIND_NODE_IMAGE": "kindest/node:v1.37.0@sha256:" + "a" * 64}
+        for missing in pins:
+            partial = {k: v for k, v in pins.items() if k != missing}
+            with self.subTest(missing=missing), \
+                    self.assertRaisesRegex(versions.VersionsError, f"deploy/versions.env names no {missing}"):
+                versions.node_image_listed(partial, lambda repo, tag: "")

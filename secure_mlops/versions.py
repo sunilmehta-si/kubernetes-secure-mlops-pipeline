@@ -219,6 +219,9 @@ def node_image_listed(pins: dict[str, str], fetch_body: Callable[[str, str], str
     kind builds node images per release and says to use them by digest; an image from another release can start
     and fail in ways that look like the platform under test. The notes list every image as
     `kindest/node:<k8s>@sha256:<digest>`, so the check is that exact string."""
+    for name in ("KIND_VERSION", "KIND_NODE_IMAGE"):
+        if not pins.get(name):
+            raise VersionsError(f"deploy/versions.env names no {name}, so the node image cannot be checked")
     image = pins["KIND_NODE_IMAGE"]
     # A tag alone is a substring of the listed `tag@sha256:...`, so it would pass while pinning nothing.
     if not re.fullmatch(r"kindest/node:v\d+\.\d+\.\d+@sha256:[0-9a-f]{64}", image):
