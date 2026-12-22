@@ -5,8 +5,8 @@ addresses, phone numbers, payment card numbers and IBANs. Card numbers must pass
 mod-97 check, so order numbers and ticket references are not mistaken for them. Findings are always masked: a
 report about personal data must not become a copy of it.
 
-Names are found where tickets usually carry them: a self-introduction ("my name is Priya Shah", "this is Tom"),
-a greeting ("Dear Ms Okafor") and a sign-off ("Regards, Jan de Vries"). A name mentioned in passing ("ask Priya")
+Names are found where tickets usually carry them: a self-introduction ("my name is Priya Shah", "my name's Tom",
+"this is Tom", or a form's "Name: Priya Shah" line), a greeting ("Dear Ms Okafor") and a sign-off ("Regards, Jan de Vries"). A name mentioned in passing ("ask Priya")
 and street addresses still need a statistical tool such as Presidio and are not covered.
 """
 from __future__ import annotations
@@ -33,9 +33,11 @@ _LO = "a-z" + "".join(c for c in map(chr, range(0xC0, 0x250)) if c.islower())
 # A capitalised word, allowing O'Brien and D'Angelo (also with ’, as phones type the apostrophe) and Jean-Luc, and
 # particles inside a name (van, de, da, al, bin)
 _WORD = f"(?:[{_UP}][{_LO}]*['’][{_UP}][{_LO}]+|[{_UP}][{_LO}]+(?:['’-][{_UP}]?[{_LO}]+)?)"
-_NAME = _WORD + r"(?:\s+(?:(?:van|von|de|da|del|di|al|bin|der|den)\s+)?" + _WORD + r"){0,2}"
+# (on one line: the line after a sign-off or a form's name field is not more of the name)
+_NAME = _WORD + r"(?:[ \t]+(?:(?:van|von|de|da|del|di|al|bin|der|den)[ \t]+)?" + _WORD + r"){0,2}"
 NAME_CUES = re.compile(
-    r"(?:\b(?:[Mm]y name is|[Tt]his is|[Ii] am|[Ii]['’]m)\s+(?P<intro>" + _NAME + r")"
+    r"(?:\b(?:[Mm]y name(?:\s+is|['’]s)\s*:?|[Tt]his is|[Ii] am|[Ii]['’]m)\s+(?P<intro>" + _NAME + r")"
+    r"|(?m:^)[ \t]*(?:(?:[Ff]ull|[Cc]ustomer)\s+)?[Nn]ame[ \t]*:[ \t]*(?P<field>" + _NAME + r")"
     r"|\b(?:[Dd]ear|[Hh]i|[Hh]ello)(?:\s*,\s*|\s+)(?:(?:Mr|Mrs|Ms|Dr)\.?\s+)?(?P<greeting>" + _NAME + r")"
     r"|\b(?:[Rr]egards|[Tt]hanks|[Tt]hank you|[Cc]heers|[Ss]incerely|[Bb]est)\s*,\s*(?P<signoff>" + _NAME + r"))")
 # Words that follow those cues without being a person: "this is Urgent", "Thanks, Support Team", "Hi All", and the
@@ -113,7 +115,7 @@ def scan(text: str) -> list[Finding]:
     found += [Finding("IBAN", _mask(v.upper())) for _, _, v in ibans]
     taken += [(start, end) for start, end, _ in ibans]
     for m in NAME_CUES.finditer(text):
-        name = next(g for g in (m["intro"], m["greeting"], m["signoff"]) if g)
+        name = next(g for g in (m["intro"], m["field"], m["greeting"], m["signoff"]) if g)
         if name.split()[0].lower() not in NOT_A_NAME:
             found.append(Finding("name", _mask(name, 1)))
     cards = {f.masked for f in found if f.kind == "payment card"}

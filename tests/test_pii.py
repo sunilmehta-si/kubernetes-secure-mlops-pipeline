@@ -130,3 +130,19 @@ class PiiTests(unittest.TestCase):
         for text in ("ref 0012345678 is open", "order 00012345 shipped", "error 0044 again"):
             with self.subTest(text=text):
                 self.assertEqual(scan(text), [])
+
+    def test_a_name_given_as_my_names_or_in_a_name_field_is_found(self):
+        # "my name's Priya Shah" and a web form's "Name: Priya Shah" line are self-introductions too, and were missed
+        for text, name in (("my name's Priya Shah and my order is late", "Priya Shah"),
+                           ("My name’s Tom, the login keeps failing", "Tom"),
+                           ("My name is: Jan de Vries", "Jan de Vries"),
+                           ("Name: Priya Shah\nOrder never arrived", "Priya Shah"),
+                           ("order late\nFull name: Tom Brown", "Tom Brown")):
+            with self.subTest(text=text):
+                letters = name.replace(" ", "")
+                self.assertEqual([(f.kind, f.masked) for f in scan(text)],
+                                 [("name", letters[0] + "*" * max(3, len(letters) - 2) + letters[-1])])
+        for text in ("Product name: Atlas router keeps dropping", "the file name: Report is wrong",
+                     "Name: Support Team"):
+            with self.subTest(text=text):
+                self.assertEqual(scan(text), [])
