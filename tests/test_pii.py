@@ -118,3 +118,15 @@ class PiiTests(unittest.TestCase):
                 letters = name.replace(" ", "")
                 self.assertEqual([(f.kind, f.masked) for f in scan(text)],
                                  [("name", letters[0] + "*" * max(3, len(letters) - 2) + letters[-1])])
+
+    def test_an_international_number_dialled_with_00_is_a_phone(self):
+        # Europe and India dial abroad with 00, not +: "0044 20 7946 0958" was too long for a national number and
+        # had no + to be an international one, so it was missed
+        for text, masked in (("call me on 0044 20 7946 0958", "00**********58"),
+                             ("my number is 0091 98765 43210", "00**********10"),
+                             ("ring 001 415 555 0134 after 5", "00*********34")):
+            with self.subTest(text=text):
+                self.assertEqual([(f.kind, f.masked) for f in scan(text)], [("phone", masked)])
+        for text in ("ref 0012345678 is open", "order 00012345 shipped", "error 0044 again"):
+            with self.subTest(text=text):
+                self.assertEqual(scan(text), [])
