@@ -74,4 +74,8 @@ def write(splits: Splits, directory: str | Path) -> dict[str, str]:
 
 
 def read(directory: str | Path, name: str) -> pd.DataFrame:
-    return pd.read_csv(Path(directory) / f"{name}.csv", dtype=str, keep_default_na=False)
+    path = Path(directory) / f"{name}.csv"
+    try:
+        return pd.read_csv(path, dtype=str, keep_default_na=False)
+    except ValueError as exc:            # pandas' ParserError and EmptyDataError, and text that is not UTF-8
+        raise ValueError(f"cannot read {path} as a tickets CSV: {exc}") from None

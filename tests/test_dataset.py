@@ -67,3 +67,15 @@ class SplitTests(unittest.TestCase):
                              {**row, "ticket_id": "T3", "text": "my café router keeps dropping a wifi"},
                              {**row, "ticket_id": "T4", "text": "my café router keeps dropping the wifi"}])
         self.assertEqual(text_overlap(Splits(train, train.iloc[:0], test)), 2 / 3)
+
+    def test_a_split_that_cannot_be_read_is_named(self):
+        # an empty or non-UTF-8 split ended as "No columns to parse from file", with no word of which of the splits
+        # (combine reads five) was at fault
+        with tempfile.TemporaryDirectory() as d:
+            from pathlib import Path
+            Path(d, "train.csv").write_text("")
+            Path(d, "test.csv").write_bytes("ticket_id,text\nT1,caf\xe9\n".encode("latin-1"))
+            for name, reason in (("train", "No columns to parse"), ("test", "utf-8")):
+                with self.subTest(split=name):
+                    with self.assertRaisesRegex(ValueError, rf"{name}\.csv.*{reason}"):
+                        read(d, name)
