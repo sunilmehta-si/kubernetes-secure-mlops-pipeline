@@ -577,6 +577,14 @@ def _cmd_promotion_request(args: argparse.Namespace) -> int:
     except PromotionError as exc:
         print(f"smlops: {exc}", file=sys.stderr)
         return 1
+    except UnicodeDecodeError as exc:         # the model card, the one file not read as JSON
+        print(f"smlops: cannot read the run in {args.run_dir}: model_card.md is not UTF-8 text (byte {exc.start})",
+              file=sys.stderr)
+        return 2
+    except OSError as exc:                    # not a directory, or not readable: nothing was checked
+        print(f"smlops: cannot read the run in {args.run_dir}: {exc.strerror or exc} ({exc.filename})",
+              file=sys.stderr)
+        return 2
     if args.output:
         try:
             Path(args.output).write_text(text)

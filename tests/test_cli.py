@@ -953,3 +953,34 @@ class VerifyUnreadableRegistryCliTests(unittest.TestCase):
         self.assertIn("smlops: cannot read ticket-router from the registry: Model Registry features are not "
                       "supported", err.getvalue())
         self.assertNotIn("has no alias", err.getvalue())
+
+
+class PromotionRequestUnreadableCliTests(unittest.TestCase):
+    def test_a_run_dir_that_cannot_be_read_is_an_error_not_a_traceback(self):
+        # only a missing file was reported: a --run-dir that is a file (NotADirectoryError) or a model card that is
+        # not UTF-8 (UnicodeDecodeError) ended promotion-request in a traceback
+        import json
+        import tempfile
+        from contextlib import redirect_stderr
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as d, redirect_stderr(io.StringIO()) as err:
+            not_a_dir = Path(d, "gate.md")
+            not_a_dir.write_text("# gate\n")
+            self.assertEqual(main(["promotion-request", "--run-dir", str(not_a_dir)]), 2)
+            run = Path(d, "run")
+            run.mkdir()
+            Path(run, "release.json").write_text(json.dumps({"name": "ticket-router", "version": "3", "run_id": "r"}))
+            Path(run, "gate.json").write_text(json.dumps({"passed": True, "failed": [], "checks": []}))
+            Path(run, "evaluation.json").write_text(json.dumps({"accuracy": 0.95, "macro_f1": 0.94,
+                                                                "calibration_error": 0.02}))
+            Path(run, "model_card.md").write_bytes(b"# Model card: ticket-router v3\n\xff\xfe\n")
+            out = io.StringIO()
+            with redirect_stdout(out):
+                self.assertEqual(main(["promotion-request", "--run-dir", str(run)]), 2)
+            self.assertEqual(out.getvalue(), "")
+            Path(run, "model_card.md").write_text("# Model card: ticket-router v3\n")
+            with redirect_stdout(out):
+                self.assertEqual(main(["promotion-request", "--run-dir", str(run)]), 0)
+        self.assertIn(f"smlops: cannot read the run in {not_a_dir}:", err.getvalue())
+        self.assertIn(f"smlops: cannot read the run in {run}: model_card.md is not UTF-8 text", err.getvalue())
+        self.assertIn("# Promote ticket-router v3 to production", out.getvalue())
