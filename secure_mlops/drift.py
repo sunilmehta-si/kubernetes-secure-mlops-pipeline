@@ -19,7 +19,7 @@ from pathlib import Path
 import pandas as pd
 from . import yamlfile
 
-from .data import LABELS
+from .data import CHANNELS, LABELS, TIERS
 from .train import features
 
 WORD = re.compile(r"[a-z]+")
@@ -92,8 +92,19 @@ def check(model, reference: pd.DataFrame, current: pd.DataFrame, policy: DriftPo
     if len(current) < policy.min_batch:
         raise ValueError(f"batch has {len(current)} tickets; at least {policy.min_batch} are needed to judge drift")
     checks = []
-    for column in ("channel", "tier"):
-        value = psi(Counter(reference[column]), Counter(current[column]))
+    for column, allowed in (("channel", CHANNELS), ("tier", TIERS)):
+        # A value the data contract does not allow ("Chat", "premium") is a broken export, as a label that is no team
+        # is: counted as a new category it scores a PSI of 16 and starts retraining. Spaces around it, as around a
+        # label, do not make it another value.
+        values = {side: frame[column].fillna("").astype(str).str.strip() for side, frame in
+                  (("reference", reference), ("batch", current))}
+        for side, series in values.items():
+            unknown = series[~series.isin(allowed)]
+            if len(unknown):
+                names = ", ".join(repr(v) for v in sorted(set(unknown))[:5])
+                raise ValueError(f"{side} {column} value(s) {names} on {len(unknown)} ticket(s) are not among "
+                                 f"{', '.join(allowed)}")
+        value = psi(Counter(values["reference"]), Counter(values["batch"]))
         checks.append({"name": f"psi[{column}]", "value": round(value, 4),
                        "level": _level(value, policy.psi_warn, policy.psi_alert)})
     pred_ref, pred_cur = Counter(model.predict(features(reference))), Counter(model.predict(features(current)))

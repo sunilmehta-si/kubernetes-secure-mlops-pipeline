@@ -143,3 +143,15 @@ class DriftTests(unittest.TestCase):
             with self.subTest(side=side, column=column):
                 with self.assertRaisesRegex(ValueError, f"the {side} has no {column} column"):
                     check(MODEL, reference, current, DriftPolicy(), REF_ACC)
+
+    def test_a_channel_or_tier_the_contract_does_not_know_is_refused_not_an_alert(self):
+        # "Chat" for chat, or "pro " exported with a space, scored a PSI of 16 and an alert that starts retraining:
+        # a broken export, as a label that is no team is, not traffic that changed
+        clean = batch(0.0)
+        for column, change in (("channel", lambda s: s.str.title()), ("tier", lambda s: s.replace("pro", "premium"))):
+            bad = clean.assign(**{column: change(clean[column])})
+            with self.subTest(column=column), self.assertRaisesRegex(ValueError, f"batch {column} value"):
+                check(MODEL, SPLITS.train, bad, DriftPolicy(), REF_ACC)
+        padded = clean.assign(tier=clean["tier"] + " ")                   # surrounding spaces, as for labels, are not
+        levels = {c["name"]: c["level"] for c in check(MODEL, SPLITS.train, padded, DriftPolicy(), REF_ACC)["checks"]}
+        self.assertEqual(levels["psi[tier]"], "ok")
