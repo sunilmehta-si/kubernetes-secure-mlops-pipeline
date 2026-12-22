@@ -56,7 +56,14 @@ def load_policy(path: str | Path) -> DriftPolicy:
         # a rate or an accuracy drop never exceeds 1, so a limit above it (3 meaning three points) silences its check
         if key in SHARES and value > 1:
             raise ValueError(f"{path}: {key} must be a share between 0 and 1, not {value!r}")
-    return DriftPolicy(**data)
+    policy = DriftPolicy(**data)
+    # a check is warn above its warn level and alert above its alert level: a warn level above the alert one (the two
+    # swapped) leaves no warn band, and values between them read as ok
+    for check_name in ("psi", "new_word_rate", "live_new_word_ratio"):
+        warn, alert = getattr(policy, f"{check_name}_warn"), getattr(policy, f"{check_name}_alert")
+        if warn > alert:
+            raise ValueError(f"{path}: {check_name}_warn ({warn}) is above {check_name}_alert ({alert})")
+    return policy
 
 
 def psi(reference: Counter, current: Counter, floor: float = 1e-4) -> float:

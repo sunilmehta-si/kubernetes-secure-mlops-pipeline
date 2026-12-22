@@ -155,3 +155,17 @@ class DriftTests(unittest.TestCase):
         padded = clean.assign(tier=clean["tier"] + " ")                   # surrounding spaces, as for labels, are not
         levels = {c["name"]: c["level"] for c in check(MODEL, SPLITS.train, padded, DriftPolicy(), REF_ACC)["checks"]}
         self.assertEqual(levels["psi[tier]"], "ok")
+
+    def test_a_warning_level_above_its_alert_level_is_refused(self):
+        # psi_warn 0.3 under the default psi_alert 0.25 left no warn band at all: a PSI of 0.2 read as ok, and the
+        # check went straight from ok to alert without a word about the swapped pair
+        with tempfile.TemporaryDirectory() as d:
+            for body, pair in (("psi_warn: 0.3\n", "psi_warn"), ("new_word_rate_warn: 0.05\n", "new_word_rate_warn"),
+                               ("live_new_word_ratio_warn: 1.5\nlive_new_word_ratio_alert: 1.2\n",
+                                "live_new_word_ratio_warn")):
+                with self.subTest(body=body):
+                    Path(d, "d.yaml").write_text(body)
+                    with self.assertRaisesRegex(ValueError, f"{pair} .* is above"):
+                        load_policy(Path(d, "d.yaml"))
+            Path(d, "d.yaml").write_text("psi_warn: 0.25\npsi_alert: 0.25\n")        # equal: no warn band, by choice
+            self.assertEqual(load_policy(Path(d, "d.yaml")).psi_warn, 0.25)
