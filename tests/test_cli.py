@@ -1005,3 +1005,25 @@ class LoadTooFewRequestsCliTests(unittest.TestCase):
                                    "--requests", "50"]), 2)
             run.assert_not_called()
         self.assertIn("smlops: 50 requests are too few to judge; the objectives need 200", err.getvalue())
+
+
+class DriftEmptyKeyCliTests(unittest.TestCase):
+    def test_an_empty_public_key_is_refused_not_read_as_verification_off(self):
+        # registry.load reads an empty key as "no key", so drift --public-key "$UNSET" checked the batch with a
+        # champion whose signature was never looked at, as verify did before it refused an empty key
+        import os
+        from contextlib import redirect_stderr
+        from unittest import mock
+
+        from secure_mlops import registry
+        env = {k: v for k, v in os.environ.items() if k != "SMLOPS_VERIFY_KEY"}
+        with redirect_stderr(io.StringIO()) as err, mock.patch.dict(os.environ, env, clear=True), \
+                mock.patch.object(registry, "by_alias", return_value=registry.Version("ticket-router", "1")), \
+                mock.patch("mlflow.set_tracking_uri"), \
+                mock.patch.object(registry, "load", side_effect=OSError("stop here")) as load:
+            for key in ("", "  "):
+                with self.subTest(key=key):
+                    self.assertEqual(main(["drift", "--reference", "r.csv", "--current", "c.csv",
+                                           "--public-key", key]), 2)
+            load.assert_not_called()
+        self.assertIn("--public-key is empty", err.getvalue())

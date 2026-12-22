@@ -398,6 +398,10 @@ def _cmd_drift(args: argparse.Namespace) -> int:
     from .drift import check, load_policy, markdown
     from .safeload import UnsafeModelError
     from .signing import SignatureError
+    if args.public_key is not None and not args.public_key.strip():   # registry.load would check no signature
+        print("smlops: --public-key is empty; leave it out to use $SMLOPS_VERIFY_KEY, or name the key",
+              file=sys.stderr)
+        return 2
     mlflow.set_tracking_uri(args.tracking_uri)
     try:
         champion = registry.by_alias(args.model_name, registry.CHAMPION)
