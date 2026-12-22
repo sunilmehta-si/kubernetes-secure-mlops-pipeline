@@ -281,6 +281,36 @@ class AdmissionDrillTests(unittest.TestCase):
             run = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True)
             self.assertNotEqual(run.returncode, 0)
 
+    def test_verify_image_passes_only_when_it_refuses_for_the_drilled_reason(self):
+        # Step 1c counted any failure of smlops verify-image as a pass: smlops missing from PATH (127), cosign
+        # missing, or a registry that could not answer all read "refused the unsigned image", proving nothing.
+        text = (ROOT / "scripts/drill-admission.sh").read_text()
+        step = text[text.index("# 1c."):text.index("# 2. signed image")]
+        refusals = {"unsigned": "smlops: NOT VERIFIED: error during command execution: no signatures found",
+                    "signed": "smlops: NOT VERIFIED: error during command execution: no matching attestations"}
+        cases = [  # (what smlops prints, its exit code, verdict for the unsigned image, for the signed-only one)
+            ("", 127, "FAIL", "FAIL"),
+            ("smlops: NOT VERIFIED: cosign is needed to verify images; cosign was not found", 1, "FAIL", "FAIL"),
+            ("smlops: NOT VERIFIED: GET http://kind-registry:5000/v2/: connection refused", 1, "FAIL", "FAIL"),
+            ("smlops: model image verified: signed, provenance for ticket-router v1, ML-BOM attested", 0,
+             "FAIL", "FAIL"),
+            ("smlops: NOT VERIFIED: kind-registry:5000/x@sha256:" + "1" * 64 + " has no SLSA provenance "
+             "attestation signed with this key", 1, "FAIL", "PASS"),
+        ]
+        for message, code, unsigned, signed in cases + [(refusals["unsigned"], 1, "PASS", "FAIL"),
+                                                       (refusals["signed"], 1, "FAIL", "PASS")]:
+            with self.subTest(message=message), tempfile.TemporaryDirectory() as d:
+                if code != 127:
+                    stub(d, "smlops", f"echo '{message}' >&2; exit {code}")
+                env = {**os.environ, "PATH": f"{d}:/usr/bin:/bin"}
+                run = subprocess.run(["bash", "-c", "set -euo pipefail\nfailed=0\nwork=/w\nunsigned=u@sha256:1\n"
+                                      f"signed_only=s@sha256:2\n{step}echo \"failed=$failed\"\n"],
+                                     env=env, capture_output=True, text=True)
+                self.assertEqual(run.returncode, 0, run.stderr)
+                lines = run.stdout.splitlines()
+                self.assertTrue(lines[0].startswith(unsigned), lines)
+                self.assertTrue(lines[1].startswith(signed), lines)
+
 
 def kubectl_deletes(args: list[str]) -> set[tuple[str, str]]:
     """What `kubectl delete ARGS` removes, read the way kubectl reads it: TYPE NAME... or TYPE/NAME..., never mixed."""

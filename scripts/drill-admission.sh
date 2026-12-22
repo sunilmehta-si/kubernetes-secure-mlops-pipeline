@@ -95,13 +95,17 @@ else
   echo "FAIL: the debug container was rejected, but not by verify-model-signatures: $out"; failed=1
 fi
 
-# 1c. the pre-release check must agree with admission on both images
-for pair in "unsigned:$unsigned" "signed without provenance:$signed_only"; do
-  what="${pair%%:*}"; image="${pair#*:}"
-  if smlops verify-image --model-image "$image" --cosign-key "$work/keys/cosign.pub" --plain-http >/dev/null 2>&1; then
+# 1c. the pre-release check must agree with admission on both images, and refuse each for the reason drilled: a
+# refusal for anything else (smlops or cosign missing, a registry that cannot answer) proves nothing.
+for case in "unsigned|$unsigned|signature" "signed without provenance|$signed_only|attestation|provenance"; do
+  IFS='|' read -r what image reason <<<"$case"
+  if out="$(smlops verify-image --model-image "$image" --cosign-key "$work/keys/cosign.pub" --plain-http 2>&1)"; then
     echo "FAIL: smlops verify-image accepted an $what image"; failed=1
-  else
+  elif grep -q "NOT VERIFIED" <<<"$out" && grep -qiE "$reason" <<<"$out"; then
     echo "PASS: smlops verify-image refused the $what image before any release was rendered"
+  else
+    echo "FAIL: smlops verify-image failed on the $what image, but not for its missing ${reason//|/ or }: $out"
+    failed=1
   fi
 done
 
