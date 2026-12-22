@@ -38,6 +38,17 @@ class SecurityPolicyTests(unittest.TestCase):
         self.assertIn("docs/governance-and-security.md#4-threat-model", text)
         self.assertIn("## 4. Threat model", DOC_GOV)
 
+    def test_the_policy_says_which_upstream_images_are_pulled_by_tag(self):
+        # SECURITY.md said nothing from upstream reaches the cluster unchecked, but only the release manifests are
+        # checked by SHA-256: the images they name, and the zot registry image cluster-up.sh runs, are pulled by tag.
+        text = " ".join((ROOT / "SECURITY.md").read_text().split())
+        cluster_up = (ROOT / "scripts/cluster-up.sh").read_text()
+        zot = re.search(r"ghcr\.io/project-zot/zot:\S+", cluster_up)
+        self.assertIsNotNone(zot)
+        if "@sha256:" not in zot[0]:
+            self.assertNotIn("Nothing from upstream reaches the cluster unchecked", text)
+            self.assertRegex(text, r"zot registry image .{0,80}pulled by tag")
+
 
 class DrillOutputDocTests(unittest.TestCase):
     def test_the_documented_runs_show_every_check_the_cluster_scripts_make(self):
