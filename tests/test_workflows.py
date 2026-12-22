@@ -141,5 +141,19 @@ exit 0
             self.assertIn("workflow_dispatch", flow[True])
             self.assertIn("gh workflow run cluster --ref", contributing)
 
+    def test_every_command_the_readme_says_ci_drills_is_in_the_drills_job(self):
+        # "Every command below runs in CI on every push (the drills job)", the README says; the job never ran
+        # smlops api-keys add, rollback or retire, so those three could break with the section still claiming CI.
+        readme = (ROOT / "README.md").read_text()
+        block = readme.split("the `drills` job", 1)[1].split("```bash\n", 1)[1].split("```", 1)[0]
+        promised = re.findall(r"^smlops ([a-z-]+(?: add)?)", block, re.M)
+        self.assertGreaterEqual(len(promised), 8)
+        flow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+        script = "\n".join(s.get("run", "") for s in flow["jobs"]["drills"]["steps"])
+        run = set(re.findall(r"\bsmlops ([a-z-]+(?: add)?)", script))
+        for command in promised:
+            with self.subTest(command=command):
+                self.assertIn(command, run)
+
 if __name__ == "__main__":
     unittest.main()
