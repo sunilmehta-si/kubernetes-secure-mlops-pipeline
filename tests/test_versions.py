@@ -169,7 +169,8 @@ class VersionsTests(unittest.TestCase):
         self.assertEqual(data["CERT_MANAGER_VERSION"], {
             "component": "CERT_MANAGER_VERSION", "repository": "cert-manager/cert-manager", "pinned": "v1.20.4",
             "latest": "v1.21.3", "status": "minor", "published": "2026-10-23", "adoptable_on": "2026-11-06",
-            "too_new": True, "adopt_now": False, "pinned_early": False, "ready": None, "ready_published": None})
+            "too_new": True, "adopt_now": False, "pinned_early": False, "pinned_published": None,
+            "pinned_adoptable_on": None, "ready": None, "ready_published": None})
         self.assertTrue(data["KYVERNO_VERSION"]["adopt_now"])
         self.assertFalse(data["HELM_VERSION"]["adopt_now"])                             # current: nothing to adopt
 
@@ -318,3 +319,18 @@ class NodeImageTests(unittest.TestCase):
         self.assertIn("Node image: listed, digest and all", versions.markdown(rows, node_image_ok=True))
         self.assertIn("**not among the images", versions.markdown(rows, node_image_ok=False))
         self.assertNotIn("Node image:", versions.markdown(rows))
+
+
+class PinnedEarlyJsonTests(unittest.TestCase):
+    def test_json_says_when_an_early_pin_was_published_and_becomes_adoptable(self):
+        # the Markdown says "pinned early: published 2026-10-25, adoptable from 2026-11-08", but the JSON, which
+        # leaves nothing derived implicit, said only pinned_early: true, so a tool could not tell when it clears
+        upstream = [versions.Release("v4.3.2", date(2026, 10, 26)), versions.Release("v4.3.1", date(2026, 10, 25))]
+        rows = versions.report({"HELM_VERSION": "v4.3.1"}, fetch=lambda repo: upstream[0], today=date(2026, 10, 27),
+                               fetch_all=lambda repo: upstream)
+        data = versions.as_json(rows)[0]
+        self.assertTrue(data["pinned_early"])
+        self.assertEqual((data["pinned_published"], data["pinned_adoptable_on"]), ("2026-10-25", "2026-11-08"))
+        current = versions.as_json(versions.report({"HELM_VERSION": "v4.3.2"}, fetch=lambda repo: upstream[0],
+                                                   today=date(2026, 10, 27)))[0]
+        self.assertEqual((current["pinned_published"], current["pinned_adoptable_on"]), ("2026-10-26", "2026-11-09"))

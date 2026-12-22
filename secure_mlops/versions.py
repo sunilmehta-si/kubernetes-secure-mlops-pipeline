@@ -309,6 +309,8 @@ def as_json(rows: list[Row], node_image_ok: bool | None = None) -> list[dict]:
             "published": r.published.isoformat() if r.published else None,
             "adoptable_on": r.adoptable_on.isoformat() if r.adoptable_on else None,
             "too_new": r.too_new, "adopt_now": r.adopt_now, "pinned_early": r.pinned_early,
+            "pinned_published": r.pinned_on.isoformat() if r.pinned_on else None,
+            "pinned_adoptable_on": r.pinned_adoptable_on.isoformat() if r.pinned_adoptable_on else None,
             "ready": r.ready.tag if r.ready else None,
             "ready_published": r.ready.published.isoformat() if r.ready and r.ready.published else None} for r in rows]
     if node_image_ok is not None:
