@@ -56,6 +56,12 @@ def _flags(public_key: str | Path, plain_http: bool) -> list[str]:
     return flags
 
 
+def _dict(value) -> dict:
+    """A field of an attested predicate that should be an object; anything else reads as empty, so it fails the
+    check that needs it instead of crashing on it."""
+    return value if isinstance(value, dict) else {}
+
+
 def _predicates(output: str, predicate_type: str) -> list[dict]:
     """The predicates of the given type in cosign's verify-attestation output (one DSSE envelope per line)."""
     found = []
@@ -63,10 +69,16 @@ def _predicates(output: str, predicate_type: str) -> list[dict]:
         line = line.strip()
         if not line.startswith("{"):
             continue
-        envelope = json.loads(line)
-        statement = json.loads(base64.b64decode(envelope["payload"]))
+        try:
+            envelope = json.loads(line)
+            statement = json.loads(base64.b64decode(envelope["payload"]))
+        except (ValueError, KeyError, TypeError) as exc:      # binascii.Error and JSONDecodeError are ValueErrors
+            raise ImageError(f"cosign printed an attestation that is not a DSSE envelope of an in-toto statement "
+                             f"({type(exc).__name__}: {str(exc)[:80]})") from None
+        if not isinstance(statement, dict):
+            raise ImageError("cosign printed an attestation whose payload is not an in-toto statement")
         if statement.get("predicateType") == predicate_type:
-            found.append(statement.get("predicate") or {})
+            found.append(_dict(statement.get("predicate")))
     return found
 
 
@@ -84,25 +96,28 @@ def verify_image(ref: str, public_key: str | Path, kind: str, model: str | None 
                              PREDICATE_TYPE)
     if not provenance:
         raise ImageError(f"{ref} has no SLSA provenance attestation signed with this key")
-    ours = [p for p in provenance if p.get("buildDefinition", {}).get("buildType") == BUILD_TYPE]
+    ours = [_dict(p.get("buildDefinition")) for p in provenance]
+    ours = [b for b in ours if b.get("buildType") == BUILD_TYPE]
     if not ours:
         raise ImageError(f"{ref}: provenance was not produced by this repository's publish step")
-    if len(ours[0]["buildDefinition"].get("resolvedDependencies") or []) < 2:      # as the admission policy requires
+    dependencies = ours[0].get("resolvedDependencies")
+    dependencies = [d for d in dependencies if isinstance(d, dict)] if isinstance(dependencies, list) else []
+    if len(dependencies) < 2:                                                       # as the admission policy requires
         raise ImageError(f"{ref}: provenance names fewer than two resolved dependencies (the source and what the "
                          "image was built from)")
-    params = ours[0]["buildDefinition"].get("externalParameters", {})
+    params = _dict(ours[0].get("externalParameters"))
     if params.get("kind") != kind:
         raise ImageError(f"{ref}: provenance says this is a {params.get('kind')!r} image, expected {kind}")
     checked = {"ref": ref, "kind": kind, "signature": True, "provenance": True,
-               "source": next((d.get("digest", {}).get("gitCommit") for d in
-                               ours[0]["buildDefinition"].get("resolvedDependencies", [])
-                               if d.get("digest", {}).get("gitCommit")), None)}
+               "source": next((_dict(d.get("digest")).get("gitCommit") for d in dependencies
+                               if _dict(d.get("digest")).get("gitCommit")), None)}
     if kind == "model":
         if (model and params.get("model") != model) or (version and str(params.get("version")) != str(version)):
             raise ImageError(f"{ref}: provenance is for {params.get('model')} v{params.get('version')}, "
                              f"expected {model} v{version}")
         boms = _predicates(_cosign(["verify-attestation", "--type", "cyclonedx", *flags, ref], cosign), BOM_TYPE)
-        if not any(b.get("metadata", {}).get("component", {}).get("type") == "machine-learning-model" for b in boms):
+        if not any(_dict(_dict(b.get("metadata")).get("component")).get("type") == "machine-learning-model"
+                   for b in boms):
             raise ImageError(f"{ref} has no ML-BOM attestation describing a machine-learning model")
         checked.update({"ml_bom": True, "model": params.get("model"), "version": str(params.get("version"))})
     return checked

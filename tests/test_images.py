@@ -127,5 +127,31 @@ class VerifyImageTests(unittest.TestCase):
                 self.assertTrue(verify_image(ref + digest, self.key, "server", cosign=cosign)["signature"])
 
 
+    def test_attestation_output_that_is_not_an_in_toto_statement_is_an_image_error(self):
+        # the CLI turns only ImageError into "NOT VERIFIED"; a line cosign printed that was not a DSSE envelope, a
+        # payload that was not base64 JSON, or a predicate of the wrong shape ended in a JSON, key or attribute
+        # traceback
+        def raw(statement):
+            return json.dumps({"payload": base64.b64encode(json.dumps(statement).encode()).decode()})
+        bad_build = provenance("server")
+        bad_build["buildDefinition"] = ["not", "a", "mapping"]
+        bad_params = provenance("server")
+        bad_params["buildDefinition"]["externalParameters"] = "server"
+        bad_dep = provenance("server")
+        bad_dep["buildDefinition"]["resolvedDependencies"] = ["git+x", "smlops:x"]
+        for name, line in (("not JSON", "{oops"), ("no payload", "{}"), ("payload not base64 JSON", '{"payload": "!!"}'),
+                           ("statement a list", raw([1])), ("predicate a list", envelope(PREDICATE_TYPE, [1])),
+                           ("buildDefinition a list", envelope(PREDICATE_TYPE, bad_build)),
+                           ("externalParameters text", envelope(PREDICATE_TYPE, bad_params)),
+                           ("dependencies not objects", envelope(PREDICATE_TYPE, bad_dep))):
+            cosign = self.cosign({"slsaprovenance1": [line]})
+            with self.subTest(case=name), self.assertRaises(ImageError):
+                verify_image(SERVER, self.key, "server", cosign=cosign)
+        bom = envelope(BOM_TYPE, {"metadata": ["x"]})
+        cosign = self.cosign({"slsaprovenance1": [envelope(PREDICATE_TYPE, provenance("model"))], "cyclonedx": [bom]})
+        with self.assertRaisesRegex(ImageError, "no ML-BOM attestation"):
+            verify_image(MODEL, self.key, "model", cosign=cosign)
+
+
 if __name__ == "__main__":
     unittest.main()
