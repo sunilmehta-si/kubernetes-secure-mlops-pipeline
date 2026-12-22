@@ -22,11 +22,22 @@ import pandas as pd
 
 from .dataset import Splits, _same_to_the_model, read, write
 from .steps import StepError, validate_splits
+from .validate import row_problems
+
+
+def _read(directory: str | Path, name: str):
+    """A split to combine, refused by its file if a row breaks the data contract: the combined splits are checked
+    again, but a column dropped on the way would go unseen, and a fault would be blamed on the combined data."""
+    frame = read(directory, name)
+    problems = row_problems(frame)
+    if problems:
+        raise StepError(f"{Path(directory) / f'{name}.csv'}: " + "; ".join(problems))
+    return frame
 
 
 def combine(base_dir: str | Path, recent_dir: str | Path, out_dir: str | Path) -> dict:
-    base = {name: read(base_dir, name) for name in ("train", "validation")}
-    recent = {name: read(recent_dir, name) for name in ("train", "validation", "test")}
+    base = {name: _read(base_dir, name) for name in ("train", "validation")}
+    recent = {name: _read(recent_dir, name) for name in ("train", "validation", "test")}
     held_out = set(_same_to_the_model(recent["test"]["text"]))      # case and spacing do not hide a test ticket
     sides = {}
     for name in ("train", "validation"):

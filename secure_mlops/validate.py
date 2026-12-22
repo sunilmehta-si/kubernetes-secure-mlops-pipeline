@@ -47,8 +47,10 @@ class Report:
         return not self.problems
 
 
-def validate(frame: pd.DataFrame) -> Report:
-    report = Report(rows=len(frame))
+def row_problems(frame: pd.DataFrame) -> list[str]:
+    """The schema's checks alone: the columns, and what each row must hold. A part of a dataset, such as the recent
+    tickets a retrain adds, must meet these even when it is too small for the dataset checks."""
+    problems = []
     try:
         SCHEMA.validate(frame, lazy=True)
     except pa.errors.SchemaErrors as exc:
@@ -57,7 +59,12 @@ def validate(frame: pd.DataFrame) -> Report:
             values = group["failure_case"].astype(str).unique()[:3]
             # A ticket's text may hold personal data, and a report must not become a copy of it: give its length
             examples = ", ".join(f"{len(v)} characters" if column == "text" else repr(v) for v in values)
-            report.problems.append(f"{column or 'table'}: {check} failed for {len(group)} row(s), e.g. {examples}")
+            problems.append(f"{column or 'table'}: {check} failed for {len(group)} row(s), e.g. {examples}")
+    return problems
+
+
+def validate(frame: pd.DataFrame) -> Report:
+    report = Report(rows=len(frame), problems=row_problems(frame))
     # Dataset checks run even when some rows failed, on every column that is there and holds text, so a broken export
     # is fixed in one pass: a bad channel in one row must not hide personal data in another.
     if _text_column(frame, "label"):
