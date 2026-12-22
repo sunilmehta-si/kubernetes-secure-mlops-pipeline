@@ -35,5 +35,15 @@ class PromotionRequestTests(unittest.TestCase):
                 with self.assertRaisesRegex(PromotionError, f"{name} is not"):
                     promotion_request(run_dir(d, **{name.replace(".", "_"): text}))
 
+    def test_only_a_gate_that_says_passed_true_gets_a_request(self):
+        # passed was read for truth, so "false", "no" or 1 in gate.json wrote a promotion request for a model the
+        # gate never passed; the gate writes a JSON boolean
+        for passed in ("false", "no", 1, [False]):
+            gate = {**GATE, "passed": passed, "failed": ["accuracy"]}
+            with self.subTest(passed=passed), tempfile.TemporaryDirectory() as d:
+                with self.assertRaisesRegex(PromotionError, "gate.json is not what a training run writes"):
+                    promotion_request(run_dir(d, gate_json=json.dumps(gate)))
+
+
 if __name__ == "__main__":
     unittest.main()

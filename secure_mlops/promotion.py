@@ -40,6 +40,9 @@ def promotion_request(run_dir: str | Path) -> str:
     run = Path(run_dir)
     release = _read(run, "release.json", ("name", "version", "run_id"))
     decision = _read(run, "gate.json", ("passed", "failed", "checks"))
+    if not isinstance(decision["passed"], bool):      # "false" or 1 would read as a pass
+        raise PromotionError(f"{run / 'gate.json'} is not what a training run writes: passed must be true or false, "
+                             f"got {decision['passed']!r:.40}")
     metrics = ("accuracy", "macro_f1", "calibration_error")
     evaluation = _read(run, "evaluation.json", metrics, numbers=metrics)
     try:
