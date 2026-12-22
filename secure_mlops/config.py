@@ -56,7 +56,9 @@ class TrainConfig:
 
 
 def parse(text: str, source: str = "config") -> TrainConfig:
-    data = yamlfile.parse(text, source, ConfigError) or {}
+    data = yamlfile.parse(text, source, ConfigError)
+    if data is None:                       # an empty file: the defaults; 0, false or [] are refused below
+        data = {}
     if not isinstance(data, dict):
         raise ConfigError(f"{source}: expected a mapping of training parameters")
     known = {f.name for f in fields(TrainConfig)}

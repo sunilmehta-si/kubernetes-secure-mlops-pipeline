@@ -69,3 +69,14 @@ class SeedRangeTests(unittest.TestCase):
         frame = pd.DataFrame({"text": ["refund my card", "the app crashes", "charge on my card", "crash at login"],
                               "label": ["billing", "tech", "billing", "tech"]})
         build(TrainConfig(seed=2**32 - 1)).fit(features(frame), frame["label"])
+
+
+class NotAMappingTests(unittest.TestCase):
+    def test_a_config_written_as_0_false_or_an_empty_list_is_refused_not_trained_with_defaults(self):
+        # `- 1` was refused as not a mapping, but 0, false, '' and [] count as empty and trained the default model
+        # under a config file the reviewer never saw a parameter in
+        for text in ("0\n", "false\n", "''\n", "[]\n"):
+            with self.subTest(text=text), self.assertRaisesRegex(ConfigError, "t.yaml: expected a mapping"):
+                parse(text, "t.yaml")
+        for text in ("", "# defaults\n", "{}\n"):              # nothing set: the defaults, as before
+            self.assertEqual(parse(text, "t.yaml"), TrainConfig())
