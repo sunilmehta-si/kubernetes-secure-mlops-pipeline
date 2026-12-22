@@ -93,7 +93,8 @@ image and the one signed without provenance.
 
 ## On a local cluster
 
-Needs Docker, kind, kubectl, jq, cosign, oras and Helm. Versions are pinned in [`deploy/versions.env`](../deploy/versions.env).
+Needs Docker, kind, kubectl, jq, cosign, oras, Helm and envsubst (from gettext, which macOS does not ship: `brew install
+gettext`), with `smlops` on the PATH (`uv sync`). Versions are pinned in [`deploy/versions.env`](../deploy/versions.env).
 
 ```bash
 echo "127.0.0.1 kind-registry" | sudo tee -a /etc/hosts   # push to the registry under the name the cluster uses

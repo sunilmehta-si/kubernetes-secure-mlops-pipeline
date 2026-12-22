@@ -60,6 +60,20 @@ class DrillOutputDocTests(unittest.TestCase):
                 with self.subTest(script=script, check=line[:50]):
                     self.assertIn(line.split(" ${")[0].split(" $(")[0].rstrip(" .,"), documented)
 
+    def test_the_local_cluster_steps_name_every_tool_their_scripts_run(self):
+        # install-monitoring.sh runs envsubst (gettext), which macOS does not ship, but the local-cluster steps
+        # listed only Docker, kind, kubectl, jq, cosign, oras and Helm: the install stopped halfway on a Mac.
+        doc = (ROOT / "docs/serving.md").read_text()
+        local = doc.split("## On a local cluster", 1)[1]
+        needs = local.split("Needs ", 1)[1].split(". ", 1)[0].lower()
+        steps = re.findall(r"^scripts/(\S+\.sh)", local.split("```bash", 1)[1].split("```", 1)[0], re.M)
+        self.assertIn("drill-gitops.sh", steps)
+        for tool in ("docker", "kind", "kubectl", "jq", "cosign", "oras", "envsubst"):
+            used = [s for s in steps if re.search(rf"(^|[\s|(]){tool} ", (ROOT / "scripts" / s).read_text(), re.M)]
+            with self.subTest(tool=tool):
+                self.assertTrue(used, f"no local step runs {tool}")
+                self.assertIn(tool, needs, f"{', '.join(used)} run {tool}")
+
     def test_the_documented_admission_drill_counts_its_rejections(self):
         import re
         drill = (ROOT / "scripts/drill-admission.sh").read_text()
