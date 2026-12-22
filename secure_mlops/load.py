@@ -43,7 +43,9 @@ def load_objectives(path: str | Path) -> ServingObjectives:
         text = Path(path).read_bytes().decode("utf-8")
     except UnicodeDecodeError as exc:       # a ValueError, which smlops load would print as a traceback
         raise LoadError(f"{path}: not UTF-8 text (byte {exc.start}); expected YAML serving objectives") from None
-    data = yamlfile.parse(text, str(path), LoadError) or {}
+    data = yamlfile.parse(text, str(path), LoadError)
+    if data is None:                        # an empty file: the defaults; 0, false or [] are refused below
+        data = {}
     if not isinstance(data, dict):
         raise LoadError(f"{path}: expected a mapping of serving objectives")
     unknown = sorted(str(k) for k in set(data) - {f.name for f in fields(ServingObjectives)})
