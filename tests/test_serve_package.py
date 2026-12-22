@@ -82,5 +82,17 @@ class PackageTests(unittest.TestCase):
         self.assertFalse(out.exists() and any(out.iterdir()))
 
 
+    def test_a_verified_champion_that_cannot_be_loaded_is_a_package_error(self):
+        # the signature verified, then skops or MLflow failed to open the model (a skops file that is not a zip, an
+        # MLmodel naming a directory): BadZipFile and the like escaped smlops package as a traceback
+        import zipfile
+        out = self.root / "unloadable"
+        for error in (zipfile.BadZipFile("File is not a zip file"), IsADirectoryError(21, "Is a directory")):
+            with self.subTest(error=type(error).__name__), \
+                    mock.patch("secure_mlops.serve.package.safe_load", side_effect=error), \
+                    self.assertRaisesRegex(PackageError, "cannot be loaded"):
+                package("ticket-router", self.public, out)
+            self.assertFalse(out.exists() and any(out.iterdir()))
+
 if __name__ == "__main__":
     unittest.main()
