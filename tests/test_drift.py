@@ -131,3 +131,15 @@ class DriftTests(unittest.TestCase):
             Path(d, "d.yaml").write_text("psi_alert: 1.5\nlive_new_word_ratio_alert: 2\nmax_accuracy_drop: 1\n")
             self.assertEqual(load_policy(Path(d, "d.yaml")),
                              DriftPolicy(psi_alert=1.5, live_new_word_ratio_alert=2, max_accuracy_drop=1))
+
+    def test_a_missing_column_is_named_with_the_side_it_is_missing_from(self):
+        # a batch exported without its tier column stopped smlops drift with "smlops: 'tier'", and a reference without
+        # text with a pandas message about an Index
+        clean = batch(0.0)
+        for reference, current, side, column in ((SPLITS.train, clean.drop(columns=["tier"]), "batch", "tier"),
+                                                 (SPLITS.train.drop(columns=["text"]), clean, "reference", "text"),
+                                                 (SPLITS.train, clean.drop(columns=["channel", "text"]), "batch",
+                                                  "channel, text")):
+            with self.subTest(side=side, column=column):
+                with self.assertRaisesRegex(ValueError, f"the {side} has no {column} column"):
+                    check(MODEL, reference, current, DriftPolicy(), REF_ACC)

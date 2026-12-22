@@ -25,6 +25,7 @@ from .train import features
 WORD = re.compile(r"[a-z]+")
 LEVELS = ("ok", "warn", "alert")
 SHARES = ("new_word_rate_warn", "new_word_rate_alert", "max_accuracy_drop")
+COLUMNS = ("channel", "tier", "text")       # what a batch and its reference must have; label is optional
 
 
 @dataclass(frozen=True)
@@ -81,6 +82,11 @@ def _level(value: float, warn: float, alert: float) -> str:
 
 def check(model, reference: pd.DataFrame, current: pd.DataFrame, policy: DriftPolicy,
           reference_accuracy: float | None = None) -> dict:
+    # every check reads these; a missing one would stop the check with a bare KeyError naming only the column
+    for side, frame in (("reference", reference), ("batch", current)):
+        missing = [c for c in COLUMNS if c not in frame.columns]
+        if missing:
+            raise ValueError(f"the {side} has no {', '.join(missing)} column{'s' if len(missing) > 1 else ''}")
     if len(reference) == 0:
         raise ValueError("the reference has no tickets to compare the batch with")
     if len(current) < policy.min_batch:
