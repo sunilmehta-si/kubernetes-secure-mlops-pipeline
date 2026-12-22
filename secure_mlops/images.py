@@ -7,7 +7,8 @@ cosign, so a release that would be rejected on the cluster never reaches a pull 
 - it carries a SLSA v1 provenance attestation from this repository's publish step, naming at least two resolved
   dependencies (the source commit and what the image was built from) and, for a model image, the expected model and
   version;
-- a model image also carries its CycloneDX ML-BOM attestation, describing a machine-learning model.
+- a model image also carries its CycloneDX ML-BOM attestation, describing a machine-learning model: the model and
+  version its provenance names.
 
 The key was made for the pipeline and never uploaded to a transparency log, so the log is ignored on purpose.
 """
@@ -116,8 +117,14 @@ def verify_image(ref: str, public_key: str | Path, kind: str, model: str | None 
             raise ImageError(f"{ref}: provenance is for {params.get('model')} v{params.get('version')}, "
                              f"expected {model} v{version}")
         boms = _predicates(_cosign(["verify-attestation", "--type", "cyclonedx", *flags, ref], cosign), BOM_TYPE)
-        if not any(_dict(_dict(b.get("metadata")).get("component")).get("type") == "machine-learning-model"
-                   for b in boms):
+        models = [c for c in (_dict(_dict(b.get("metadata")).get("component")) for b in boms)
+                  if c.get("type") == "machine-learning-model"]
+        if not models:
             raise ImageError(f"{ref} has no ML-BOM attestation describing a machine-learning model")
+        # the image's own ML-BOM: of the model and version its provenance names, not another release's
+        if not any(c.get("name") == params.get("model") and str(c.get("version")) == str(params.get("version"))
+                   for c in models):
+            raise ImageError(f"{ref}: no ML-BOM attestation is for {params.get('model')} v{params.get('version')}, "
+                             "the model its provenance names")
         checked.update({"ml_bom": True, "model": params.get("model"), "version": str(params.get("version"))})
     return checked

@@ -28,6 +28,10 @@ def provenance(kind, build_type=BUILD_TYPE, model="ticket-router", version="4"):
             "runDetails": {"builder": {"id": "local"}}}
 
 
+def ml_bom(name="ticket-router", version="4"):
+    return {"metadata": {"component": {"type": "machine-learning-model", "name": name, "version": version}}}
+
+
 class FakeCosign:
     """A cosign on PATH that answers from canned attestations and records what it was asked."""
 
@@ -61,7 +65,7 @@ class VerifyImageTests(unittest.TestCase):
 
     def test_a_properly_published_model_image_passes_and_the_log_is_ignored(self):
         cosign = self.cosign({"slsaprovenance1": [envelope(PREDICATE_TYPE, provenance("model"))],
-                              "cyclonedx": [envelope(BOM_TYPE, {"metadata": {"component": {"type": "machine-learning-model"}}})]})
+                              "cyclonedx": [envelope(BOM_TYPE, ml_bom())]})
         result = verify_image(MODEL, self.key, "model", model="ticket-router", version="4", plain_http=True, cosign=cosign)
         self.assertEqual((result["signature"], result["provenance"], result["ml_bom"], result["version"]),
                          (True, True, True, "4"))
@@ -78,7 +82,7 @@ class VerifyImageTests(unittest.TestCase):
         self.assertEqual(next(Path(self.dir.name).glob("*/calls.log")).read_text().count("verify-attestation"), 1)
 
     def test_everything_that_admission_would_reject_is_refused_here(self):
-        good_bom = envelope(BOM_TYPE, {"metadata": {"component": {"type": "machine-learning-model"}}})
+        good_bom = envelope(BOM_TYPE, ml_bom())
         cases = [
             ("no signature", self.cosign({}, fail_verify=True), "verify failed"),
             ("no provenance", self.cosign({"slsaprovenance1": []}), "no SLSA provenance"),
@@ -151,6 +155,22 @@ class VerifyImageTests(unittest.TestCase):
         cosign = self.cosign({"slsaprovenance1": [envelope(PREDICATE_TYPE, provenance("model"))], "cyclonedx": [bom]})
         with self.assertRaisesRegex(ImageError, "no ML-BOM attestation"):
             verify_image(MODEL, self.key, "model", cosign=cosign)
+
+
+    def test_the_ml_bom_must_describe_the_model_the_provenance_names(self):
+        # any ML-BOM of type machine-learning-model was accepted: an image whose provenance is ticket-router v4 passed
+        # with the BOM of v3, or of another model, attested next to it
+        prov = envelope(PREDICATE_TYPE, provenance("model"))
+        for name, version in (("ticket-router", "3"), ("other-model", "4"), (None, None)):
+            bom = ml_bom(name, version)
+            if name is None:
+                del bom["metadata"]["component"]["name"], bom["metadata"]["component"]["version"]
+            cosign = self.cosign({"slsaprovenance1": [prov], "cyclonedx": [envelope(BOM_TYPE, bom)]})
+            with self.subTest(name=name, version=version), self.assertRaisesRegex(ImageError, "ticket-router v4"):
+                verify_image(MODEL, self.key, "model", model="ticket-router", version="4", cosign=cosign)
+        cosign = self.cosign({"slsaprovenance1": [prov], "cyclonedx": [envelope(BOM_TYPE, ml_bom("ticket-router", "3")),
+                                                                       envelope(BOM_TYPE, ml_bom())]})
+        self.assertTrue(verify_image(MODEL, self.key, "model", cosign=cosign)["ml_bom"])     # one for v4 is enough
 
 
 if __name__ == "__main__":
