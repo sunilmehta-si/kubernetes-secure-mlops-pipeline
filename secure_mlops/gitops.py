@@ -35,7 +35,8 @@ DIGEST = re.compile(rf"^(?P<registry>{_HOST}(:[0-9]+)?)(/{_COMPONENT})+@sha256:[
 APPSET = ROOT / "deploy" / "gitops" / "argocd" / "applicationset.yaml"
 PROJECTS = ROOT / "deploy" / "gitops" / "argocd" / "projects.yaml"
 FIELD = re.compile(r"\{\{ \.(\w+) \}\}")
-OCI_SOURCE = re.compile(r"^oci://(?P<registry>[a-z0-9.-]+(:[0-9]+)?)(/[a-z0-9._-]+)+$")
+# the CI release is a repository in the cluster registry, held to the same name grammar as the images
+OCI_SOURCE = re.compile(rf"^oci://(?P<registry>{_HOST}(:[0-9]+)?)(/{_COMPONENT})+$")
 TAG = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$")
 # The model images Kyverno holds to the ML-BOM attestation are the cluster registry's ticket-router repository
 # (deploy/policy/verify-signatures.yaml), where publish-model.sh pushes them: a release naming a model image anywhere
