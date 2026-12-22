@@ -218,5 +218,14 @@ class ObjectivesRepeatTests(unittest.TestCase):
                 load_objectives(p)
 
 
+class ObjectivesFileTests(unittest.TestCase):
+    def test_an_objectives_file_that_is_not_utf8_is_a_load_error(self):
+        # read_text raised UnicodeDecodeError, which smlops load does not catch: a traceback instead of a message
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "s.yaml").write_bytes(b"p95_ms: 250\n# \xff\xfe\n")
+            with self.assertRaisesRegex(LoadError, r"s.yaml: not UTF-8 text \(byte 14\)"):
+                load_objectives(Path(d, "s.yaml"))
+
+
 if __name__ == "__main__":
     unittest.main()
