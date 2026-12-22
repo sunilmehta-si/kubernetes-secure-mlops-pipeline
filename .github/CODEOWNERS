@@ -10,12 +10,19 @@
 /secure_mlops/validate.py          @sunilmehta-si
 /secure_mlops/registry.py          @sunilmehta-si
 /secure_mlops/safeload.py          @sunilmehta-si
+/secure_mlops/signing.py           @sunilmehta-si
+/secure_mlops/promotion.py         @sunilmehta-si
+/secure_mlops/images.py            @sunilmehta-si
+/secure_mlops/attest.py            @sunilmehta-si
+/secure_mlops/serve/bundle.py      @sunilmehta-si
 
 # what runs in production and what may run there: releases, admission policies, endpoint access, alerts, and
 # what starts retraining or retires a model
 /charts/                          @sunilmehta-si
 /deploy/gitops/                    @sunilmehta-si
 /deploy/policy/                    @sunilmehta-si
+/deploy/serving/                   @sunilmehta-si
+/deploy/versions.env               @sunilmehta-si
 /deploy/monitoring/alerts.yaml     @sunilmehta-si
 /secure_mlops/gitops.py            @sunilmehta-si
 /secure_mlops/serve/auth.py        @sunilmehta-si
