@@ -1027,3 +1027,24 @@ class DriftEmptyKeyCliTests(unittest.TestCase):
                                            "--public-key", key]), 2)
             load.assert_not_called()
         self.assertIn("--public-key is empty", err.getvalue())
+
+
+class TrainEmptyKeyCliTests(unittest.TestCase):
+    def test_an_empty_signing_or_public_key_is_refused_not_read_as_not_set(self):
+        # an empty --signing-key registered an unsigned model and an empty --public-key compared against a champion
+        # whose signature was never checked: `--signing-key "$UNSET"` read as "unsigned if neither is set"
+        import os
+        from contextlib import redirect_stderr
+        from unittest import mock
+
+        from secure_mlops import steps
+        env = {k: v for k, v in os.environ.items() if k not in ("SMLOPS_SIGNING_KEY", "SMLOPS_VERIFY_KEY")}
+        with redirect_stderr(io.StringIO()) as err, mock.patch.dict(os.environ, env, clear=True), \
+                mock.patch("mlflow.set_tracking_uri"), \
+                mock.patch.object(steps, "train_and_gate", side_effect=steps.StepError("stop here")) as train:
+            for flag in ("--signing-key", "--public-key"):
+                for key in ("", " "):
+                    with self.subTest(flag=flag, key=key):
+                        self.assertEqual(main(["train", "--data", "data", flag, key]), 2)
+                        self.assertIn(f"smlops: {flag} is empty", err.getvalue())
+            train.assert_not_called()

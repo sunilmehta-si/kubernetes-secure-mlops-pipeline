@@ -232,6 +232,11 @@ def _cmd_train(args: argparse.Namespace) -> int:
     from .config import ConfigError, load
     from .gate import load_policy
     from .steps import StepError, train_and_gate
+    for flag, value in (("--signing-key", args.signing_key), ("--public-key", args.public_key)):
+        if value is not None and not value.strip():    # read as not set: an unsigned model, an unchecked champion
+            print(f"smlops: {flag} is empty; leave it out to use its environment variable, or name the key",
+                  file=sys.stderr)
+            return 2
     try:
         config, policy = load(args.config), load_policy(args.gate)
         mlflow.set_tracking_uri(args.tracking_uri)
