@@ -430,3 +430,12 @@ class FeedbackTests(unittest.TestCase):
         self.assertEqual(self.send({"request_id": "fb-1", "teams": ["shipping", "billing"]}, name="other").status_code,
                          404)
         self.assertIn('smlops_feedback_requests_total{outcome="unknown-model"} 1.0', self.client.get("/metrics").text)
+
+    def test_feedback_whose_body_cannot_be_parsed_is_counted_as_invalid(self):
+        # a body that is not UTF-8 (a support tool sending Latin-1) or holds a number Python will not parse is
+        # answered 400 by FastAPI, which reached no counter: refused feedback looked like no feedback at all
+        for body in (b'{"request_id": "fb-1", "teams": ["caf\xe9"]}', b'{"request_id": "fb-1", "teams": [' + b"9" * 5000 + b"]}"):
+            r = self.client.post("/v1/models/ticket-router:feedback", content=body,
+                                 headers={"content-type": "application/json"})
+            self.assertEqual(r.status_code, 400)
+        self.assertIn('smlops_feedback_requests_total{outcome="invalid"} 2.0', self.client.get("/metrics").text)
