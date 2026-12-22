@@ -29,3 +29,16 @@ class MlBomTests(unittest.TestCase):
         self.assertTrue(libs["scikit-learn"]["purl"].startswith("pkg:pypi/scikit-learn@"))
         model_deps = next(d for d in doc["dependencies"] if d["ref"] == model["bom-ref"])["dependsOn"]
         self.assertIn("data:train", model_deps)
+
+    def test_registry_bookkeeping_is_not_listed_as_a_model_file(self):
+        # MLflow writes registered_model_meta into every download from a models:/ URI, with the registered name and
+        # version filled in or null: training hashed it into the BOM as a model file, a hash no packaged copy ever
+        # matches, though the signature leaves exactly that file out. Any other file, nested ones included, stays.
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "model.skops").write_bytes(b"weights")
+            Path(d, "registered_model_meta").write_text("model_name: null\nmodel_version: null\n")
+            Path(d, "sub").mkdir()
+            Path(d, "sub", "registered_model_meta").write_text("not bookkeeping\n")
+            Path(d, "registered_model_meta.py").write_text("print('model code')\n")
+            self.assertEqual(sorted(file_hashes(d)), ["model.skops", "registered_model_meta.py", "sub/registered_model_meta"])
+

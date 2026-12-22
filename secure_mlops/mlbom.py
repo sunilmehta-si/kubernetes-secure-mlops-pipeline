@@ -19,15 +19,20 @@ from cyclonedx.schema import SchemaVersion
 from cyclonedx.validation.json import JsonStrictValidator
 from packageurl import PackageURL
 
+from .signing import REGISTRY_BOOKKEEPING
+
 
 class MlBomError(ValueError):
     pass
 
 
 def file_hashes(model_dir: str | Path) -> dict[str, str]:
+    """Every file of the model, as the signature covers it: the registry's bookkeeping file at the top of the
+    directory is not the model's own (signing.REGISTRY_BOOKKEEPING), and its content depends on how it was fetched."""
     root = Path(model_dir)
     return {str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest()
-            for p in sorted(root.rglob("*")) if p.is_file()}
+            for p in sorted(root.rglob("*"))
+            if p.is_file() and str(p.relative_to(root)) not in REGISTRY_BOOKKEEPING}
 
 
 def _sha(value: str) -> HashType:
