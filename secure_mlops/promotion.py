@@ -36,6 +36,23 @@ def _read(run: Path, name: str, keys: tuple[str, ...], numbers: tuple[str, ...] 
     return data
 
 
+def _number(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _check_gate(path: Path, decision: dict) -> None:
+    """The fields of gate.json the request is built from, as gate.decide writes them: failed is a list of check
+    names, checks a list of objects, each with a name and a kind, and a regression check with its number."""
+    failed, checks, champion = decision["failed"], decision["checks"], decision.get("champion_version")
+    if not isinstance(failed, list) or not all(isinstance(name, str) for name in failed) or \
+            not isinstance(checks, list) or \
+            not all(isinstance(c, dict) and isinstance(c.get("name"), str) and isinstance(c.get("kind"), str)
+                    and (c["kind"] != "regression" or _number(c.get("value"))) for c in checks) or \
+            not (champion is None or isinstance(champion, str) or (_number(champion) and isinstance(champion, int))):
+        raise PromotionError(f"{path} is not what a training run writes: failed must list check names, and checks "
+                             "must be objects with a name, a kind and, for a regression, a number")
+
+
 def promotion_request(run_dir: str | Path) -> str:
     run = Path(run_dir)
     release = _read(run, "release.json", ("name", "version", "run_id"))
@@ -43,6 +60,7 @@ def promotion_request(run_dir: str | Path) -> str:
     if not isinstance(decision["passed"], bool):      # "false" or 1 would read as a pass
         raise PromotionError(f"{run / 'gate.json'} is not what a training run writes: passed must be true or false, "
                              f"got {decision['passed']!r:.40}")
+    _check_gate(run / "gate.json", decision)
     metrics = ("accuracy", "macro_f1", "calibration_error")
     evaluation = _read(run, "evaluation.json", metrics, numbers=metrics)
     try:
@@ -57,7 +75,7 @@ def promotion_request(run_dir: str | Path) -> str:
     drops = {c["name"]: c["value"] for c in decision["checks"] if c["kind"] == "regression"}
     lines = [f"# Promote {name} v{version} to production", "",
              f"- MLflow run: `{release['run_id']}`",
-             f"- Replaces: {'champion v' + champion if champion else 'nothing (first model)'}",
+             f"- Replaces: {f'champion v{champion}' if champion not in (None, '') else 'nothing (first model)'}",
              f"- Test accuracy {evaluation['accuracy']:.4f}, macro F1 {evaluation['macro_f1']:.4f}, "
              f"calibration error {evaluation['calibration_error']:.4f}"]
     if drops:

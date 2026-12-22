@@ -45,5 +45,24 @@ class PromotionRequestTests(unittest.TestCase):
                     promotion_request(run_dir(d, gate_json=json.dumps(gate)))
 
 
+    def test_malformed_gate_checks_are_refused_by_name_not_a_traceback(self):
+        # the CLI turns only PromotionError into a message: checks that were null or not objects, a regression
+        # without a number, or failed naming something other than text ended in a TypeError traceback
+        cases = ({"checks": None}, {"checks": ["drop in accuracy"]}, {"checks": {"name": "x"}},
+                 {"checks": [{"name": "drop in accuracy", "value": None, "kind": "regression"}]},
+                 {"checks": [{"name": 3, "value": 0.1, "kind": "regression"}]},
+                 {"checks": [{"value": 0.1}]},
+                 {"passed": False, "failed": [1]}, {"passed": False, "failed": "accuracy"})
+        for change in cases:
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as d:
+                with self.assertRaisesRegex(PromotionError, "gate.json is not what a training run writes"):
+                    promotion_request(run_dir(d, gate_json=json.dumps({**GATE, **change})))
+
+    def test_a_champion_version_written_as_a_number_is_named_as_the_card_names_it(self):
+        with tempfile.TemporaryDirectory() as d:
+            body = promotion_request(run_dir(d, gate_json=json.dumps({**GATE, "champion_version": 3})))
+        self.assertIn("Replaces: champion v3", body)
+
+
 if __name__ == "__main__":
     unittest.main()
