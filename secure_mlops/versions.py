@@ -14,6 +14,7 @@ it, so a fix that has aged is not held back by the one released after it.
 """
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import re
@@ -62,6 +63,8 @@ NOT_COMPARED = {
 }
 SEMVER = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
 MIN_RELEASE_AGE_DAYS = 14
+# What a GitHub answer that is unreachable, cut short (IncompleteRead is no OSError) or not the expected shape raises.
+UNREADABLE = (OSError, http.client.HTTPException, ValueError, KeyError, TypeError, AttributeError)
 
 
 @dataclass(frozen=True)
@@ -176,7 +179,7 @@ def github_stable(repo: str) -> list[Release]:
     """Every stable release among the newest 50, highest version first."""
     try:
         return [_release(r) for r in sorted(_stable_listing(repo), key=lambda r: _semver(r["tag_name"]), reverse=True)]
-    except (OSError, ValueError, KeyError) as exc:
+    except UNREADABLE as exc:
         raise VersionsError(f"{repo}: could not read the releases: {exc}") from exc
 
 
@@ -201,7 +204,7 @@ def github_latest(repo: str) -> Release:
         if stable:
             return _release(max(stable, key=lambda r: _semver(r["tag_name"])))
         return _release(_github_json(f"repos/{repo}/releases/latest"))
-    except (OSError, ValueError, KeyError) as exc:
+    except UNREADABLE as exc:
         raise VersionsError(f"{repo}: could not read the latest release: {exc}") from exc
 
 
@@ -209,7 +212,7 @@ def github_release_body(repo: str, tag: str) -> str:
     """The release notes of one tag through the API."""
     try:
         return str(_github_json(f"repos/{repo}/releases/tags/{tag}").get("body") or "")
-    except (OSError, ValueError) as exc:
+    except UNREADABLE as exc:
         raise VersionsError(f"{repo} {tag}: could not read the release notes: {exc}") from exc
 
 

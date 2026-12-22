@@ -346,3 +346,32 @@ class MissingKindPinTests(unittest.TestCase):
             with self.subTest(missing=missing), \
                     self.assertRaisesRegex(versions.VersionsError, f"deploy/versions.env names no {missing}"):
                 versions.node_image_listed(partial, lambda repo, tag: "")
+
+
+class MalformedGithubAnswerTests(unittest.TestCase):
+    def test_a_body_cut_short_or_of_the_wrong_shape_is_a_versions_error(self):
+        # only OSError, ValueError and KeyError were turned into a VersionsError: a body cut short (IncompleteRead,
+        # an http.client error), a listing of strings or a release list where the notes belong ended in a traceback
+        import http.client
+
+        class CutShort(FakeResponse):
+            def read(self, *args):
+                raise http.client.IncompleteRead(b'[{"tag_name": "v1.2', 400)
+
+        with mock.patch.object(versions.urllib.request, "urlopen", lambda request, timeout=None: CutShort(None)):
+            for lookup in (versions.github_latest, versions.github_stable):
+                with self.subTest(lookup=lookup.__name__), self.assertRaisesRegex(versions.VersionsError, "o/r: "):
+                    lookup("o/r")
+            with self.assertRaisesRegex(versions.VersionsError, "o/r v1.2.3: could not read the release notes"):
+                versions.github_release_body("o/r", "v1.2.3")
+        for listing in (["v1.2.3"], [{"tag_name": "v1.2.3", "published_at": 20261020}]):
+            urlopen, _ = serving({"/releases?per_page=50": listing})
+            with self.subTest(listing=listing), mock.patch.object(versions.urllib.request, "urlopen", urlopen):
+                with self.assertRaisesRegex(versions.VersionsError, "o/r: could not read the latest release"):
+                    versions.github_latest("o/r")
+                with self.assertRaisesRegex(versions.VersionsError, "o/r: could not read the releases"):
+                    versions.github_stable("o/r")
+        urlopen, _ = serving({"/releases/tags/v1.2.3": [{"body": "notes"}]})
+        with mock.patch.object(versions.urllib.request, "urlopen", urlopen):
+            with self.assertRaisesRegex(versions.VersionsError, "could not read the release notes"):
+                versions.github_release_body("o/r", "v1.2.3")
