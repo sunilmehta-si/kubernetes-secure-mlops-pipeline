@@ -102,7 +102,8 @@ class LiveAccuracy:
         out = {"labelled": len(pairs), "accuracy": None, "accuracy_drop": None}
         if len(pairs) < self.min_labels:
             return out
-        out["accuracy"] = round(sum(p == c for p, c in pairs) / len(pairs), 4)
-        if self.baseline is not None:
-            out["accuracy_drop"] = round(self.baseline - out["accuracy"], 4)
+        accuracy = sum(p == c for p, c in pairs) / len(pairs)
+        out["accuracy"] = round(accuracy, 4)
+        if self.baseline is not None:      # from the exact accuracy, as smlops drift takes it, not the rounded one
+            out["accuracy_drop"] = round(self.baseline - accuracy, 4)
         return out
