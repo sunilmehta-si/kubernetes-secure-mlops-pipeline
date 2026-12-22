@@ -173,5 +173,16 @@ class VerifyImageTests(unittest.TestCase):
         self.assertTrue(verify_image(MODEL, self.key, "model", cosign=cosign)["ml_bom"])     # one for v4 is enough
 
 
+    def test_an_empty_expected_model_or_version_is_refused_not_skipped(self):
+        # deploy-model.sh passes --model-version "$(jq -r .version bundle/release.json)": when that read fails the
+        # version is "", and an empty --model-name or --model-version silently turned its check off
+        cosign = self.cosign({"slsaprovenance1": [envelope(PREDICATE_TYPE, provenance("model", version="3"))],
+                              "cyclonedx": [envelope(BOM_TYPE, ml_bom(version="3"))]})
+        for model, version in (("ticket-router", ""), ("", "4"), ("ticket-router", "  "), (" ", None)):
+            with self.subTest(model=model, version=version), self.assertRaisesRegex(ImageError, "empty"):
+                verify_image(MODEL, self.key, "model", model=model, version=version, cosign=cosign)
+        self.assertFalse(Path(cosign).with_name("calls.log").exists())             # refused before cosign runs
+
+
 if __name__ == "__main__":
     unittest.main()

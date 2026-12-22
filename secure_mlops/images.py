@@ -91,6 +91,10 @@ def verify_image(ref: str, public_key: str | Path, kind: str, model: str | None 
         raise ImageError(f"kind must be model or server, got {kind!r}")
     if not DIGEST_REF.fullmatch(ref):
         raise ImageError(f"verify images by digest (registry/repository@sha256:...), got {ref!r}")
+    for what, expected in (("model", model), ("version", version)):
+        if expected is not None and not str(expected).strip():      # given but empty: a failed read upstream
+            raise ImageError(f"the expected model {what} is empty; leave it out to skip that check, an empty one "
+                             "checks nothing")
     flags = _flags(public_key, plain_http)
     _cosign(["verify", *flags, ref], cosign)
     provenance = _predicates(_cosign(["verify-attestation", "--type", "slsaprovenance1", *flags, ref], cosign),
