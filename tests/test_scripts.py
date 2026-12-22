@@ -160,7 +160,7 @@ class PublishTests(unittest.TestCase):
         # uncommitted changes to what the image copies, the attestation said the image came from a commit it did not.
         import re
         text = (ROOT / "scripts/publish-model.sh").read_text()
-        guarded = re.search(r"git status --porcelain -- ([^)]*)\)", text).group(1).split()
+        guarded = re.search(r"git status --porcelain(?: --ignored)? -- ([^)]*)\)", text).group(1).split()
         dockerfile = (ROOT / "Dockerfile").read_text()
         copied = [w.rstrip("/") for line in dockerfile.splitlines()
                   if line.startswith("COPY ") and "--from=" not in line for w in line.split()[1:-1]]
@@ -178,6 +178,25 @@ class PublishTests(unittest.TestCase):
                 self.assertEqual(run.returncode, expected, run.stderr)
                 if expected == 1:
                     self.assertIn("refusing to publish", run.stderr)
+                    self.assertFalse(Path(d, "calls").exists(), "something was built or trained anyway")
+
+    def test_files_git_ignores_but_the_image_copies_also_stop_a_publish(self):
+        # git status hides ignored files, but the build copies them: a Finder .DS_Store or a stray *.pem under
+        # configs/ went into the server image while its provenance named a commit without them. What the build
+        # leaves out itself (.dockerignore: __pycache__, egg-info) may stay.
+        for ignored, expected in (("!! configs/.DS_Store", 1), ("!! configs/models/key.pem", 1),
+                                  ("!! secure_mlops/serve/x.pyc", 1),
+                                  ("!! secure_mlops/__pycache__/\n!! secure_mlops/serve/__pycache__/", 3)):
+            with self.subTest(ignored=ignored), tempfile.TemporaryDirectory() as d:
+                stub(d, "git", '[ "$1" = status ] && { case " $* " in *" --ignored "*) printf "%b" "' + ignored
+                     + '";; esac; exit 0; }; echo 1234567')
+                stub(d, "smlops", 'echo "$@" >> "$(dirname "$0")/calls"; exit 3')    # the first step after the check
+                env = {**os.environ, "PATH": f"{d}:{os.environ['PATH']}"}
+                run = subprocess.run(["bash", str(ROOT / "scripts/publish-model.sh"), str(Path(d, "work"))],
+                                     env=env, capture_output=True, text=True)
+                self.assertEqual(run.returncode, expected, run.stderr)
+                if expected == 1:
+                    self.assertIn(ignored.split()[-1], run.stderr)
                     self.assertFalse(Path(d, "calls").exists(), "something was built or trained anyway")
 
 
