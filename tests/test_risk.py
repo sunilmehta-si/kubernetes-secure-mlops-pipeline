@@ -101,3 +101,16 @@ class RiskTests(unittest.TestCase):
             for bad in ("", ".", "..", "a/b", "a\\b"):
                 with self.subTest(name=bad), self.assertRaisesRegex(RiskError, "not a model name"):
                     load(bad, register)
+
+    def test_an_empty_register_setting_is_unset_not_the_working_directory(self):
+        # SMLOPS_RISK_DIR="" (a deploy value that came back empty) made the register Path(""), the working directory,
+        # so gate G0 read whatever entry sat there; every other SMLOPS_ setting treats empty as unset
+        import os
+        from unittest import mock
+
+        from secure_mlops.risk import register_dir
+        for value in ("", "  "):
+            with self.subTest(value=value), mock.patch.dict(os.environ, {"SMLOPS_RISK_DIR": value}):
+                self.assertEqual(register_dir(), Path("configs/models"))
+        with mock.patch.dict(os.environ, {"SMLOPS_RISK_DIR": "/app/configs/models"}):
+            self.assertEqual(register_dir(), Path("/app/configs/models"))
