@@ -15,7 +15,8 @@ import re
 from collections import Counter
 from dataclasses import dataclass
 
-EMAIL = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
+# Letters and digits of any script, as addresses may hold them (josé@example.com, an internationalised domain)
+EMAIL = re.compile(r"\b[\w.%+-]+@[\w-]+(?:\.[\w-]+)*\.[^\W\d_]{2,}\b")
 # +country code (or 00 and the country code, as Europe and India dial abroad: 0044 20 ...) and 7-14 more digits, the
 # trunk 0 in brackets allowed after it (+44 (0)20 ...), or 10-11 digits
 # written as a phone number (with spaces, dots or dashes): 3-3-4 ((415)555-0134, 415.555.0134), or a national

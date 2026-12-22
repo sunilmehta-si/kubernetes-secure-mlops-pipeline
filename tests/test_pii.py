@@ -146,3 +146,13 @@ class PiiTests(unittest.TestCase):
                      "Name: Support Team"):
             with self.subTest(text=text):
                 self.assertEqual(scan(text), [])
+
+    def test_an_email_address_with_an_accented_letter_is_found_whole(self):
+        # the pattern took only A to Z: josé@example.com and an internationalised domain were missed outright
+        for text, address in (("write to josé@example.com today", "josé@example.com"),
+                              ("mail priya@exämple.de please", "priya@exämple.de"),
+                              ("reply to zoë.ångström@post.se", "zoë.ångström@post.se")):
+            with self.subTest(text=text):
+                self.assertEqual([(f.kind, f.masked) for f in scan(text)],
+                                 [("email", address[0] + "*" * (len(address) - 2) + address[-1])])
+        self.assertEqual(scan("ping @support or me@ later"), [])
