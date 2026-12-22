@@ -126,3 +126,18 @@ class BundleTests(unittest.TestCase):
             (root / "release.json").mkdir()
             with self.assertRaisesRegex(BundleError, "release.json cannot be read"):
                 load_verified(root, public)
+
+    def test_a_profile_whose_team_shares_are_all_zero_is_a_bundle_error(self):
+        # each share was within 0 to 1, so it loaded; once the live window filled, PSI against a training mix with
+        # no tickets raised ValueError and every scrape of /metrics failed with a 500
+        import yaml
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d, "b")
+            private, public = make_bundle(root, Path(d, "keys"))
+            meta = yaml.safe_load((root / "model" / "MLmodel").read_text())
+            meta["metadata"] = {"smlops_reference": {"teams": {"billing": 0, "shipping": 0.0}}}
+            (root / "model" / "MLmodel").write_text(yaml.safe_dump(meta))
+            (root / "model.sig.json").unlink()
+            sign(root / "model", root / "model.sig.json", private)
+            with self.assertRaisesRegex(BundleError, "training profile.*team shares"):
+                load_verified(root, public)

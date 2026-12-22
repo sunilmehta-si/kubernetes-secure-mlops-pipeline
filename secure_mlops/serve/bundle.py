@@ -88,4 +88,8 @@ def load_verified(root: str | Path, public_key: str | Path) -> ServedModel:
         raise BundleError(f"refusing to serve: the model's training profile is malformed ({exc})") from None
     if profile is not None and not isinstance(profile, dict):
         raise BundleError(f"refusing to serve: the model's training profile is not a mapping: {profile!r:.80}")
+    teams = (profile or {}).get("teams")
+    if teams and not sum(teams.values()) > 0:     # live PSI against a mix of no tickets fails every /metrics scrape
+        raise BundleError("refusing to serve: the model's training profile gives every team a share of 0; its "
+                          "team shares must describe the training tickets")
     return ServedModel(name, version, run_id, digest, model, profile)
