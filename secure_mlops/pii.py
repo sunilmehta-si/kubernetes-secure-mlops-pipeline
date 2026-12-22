@@ -26,9 +26,12 @@ PHONE = re.compile(r"(?<![\w#])(?:\+\d{1,3}[\s.-]?(?:\(0\)[\s.-]?)?\d(?:[\s.-]?\
 CARD = re.compile(r"(?<!\d)\d+(?:[ -]\d+)*(?!\d)")
 # Written in capitals or not; the mod-97 check, made on the capitalised value, keeps out words that look like one
 IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b", re.IGNORECASE)
+# Letters of the Latin alphabets, accented ones included: Élodie, Łukasz, Øyvind and Zoë are names too
+_UP = "A-Z" + "".join(c for c in map(chr, range(0xC0, 0x250)) if c.isupper())
+_LO = "a-z" + "".join(c for c in map(chr, range(0xC0, 0x250)) if c.islower())
 # A capitalised word, allowing O'Brien and D'Angelo (also with ’, as phones type the apostrophe) and Jean-Luc, and
 # particles inside a name (van, de, da, al, bin)
-_WORD = r"(?:[A-Z][a-z]*['’][A-Z][a-z]+|[A-Z][a-z]+(?:['’-][A-Z]?[a-z]+)?)"
+_WORD = f"(?:[{_UP}][{_LO}]*['’][{_UP}][{_LO}]+|[{_UP}][{_LO}]+(?:['’-][{_UP}]?[{_LO}]+)?)"
 _NAME = _WORD + r"(?:\s+(?:(?:van|von|de|da|del|di|al|bin|der|den)\s+)?" + _WORD + r"){0,2}"
 NAME_CUES = re.compile(
     r"(?:\b(?:[Mm]y name is|[Tt]his is|[Ii] am|[Ii]['’]m)\s+(?P<intro>" + _NAME + r")"

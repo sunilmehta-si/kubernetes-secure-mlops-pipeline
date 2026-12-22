@@ -108,3 +108,13 @@ class PiiTests(unittest.TestCase):
                      "Hello, Thanks for the reply", "Hi, Good morning"):
             with self.subTest(text=text):
                 self.assertEqual(scan(text), [])
+
+    def test_a_name_with_an_accented_letter_is_found_whole(self):
+        # the name pattern took only A to Z: Élodie and Łukasz were missed, and Zoë was cut to "Zo"
+        for text, name in (("my name is Élodie Durand", "Élodie Durand"), ("Regards, Łukasz Nowak", "Łukasz Nowak"),
+                           ("Dear Ms Núñez, the refund never came", "Núñez"), ("Hi Øyvind the app crashes", "Øyvind"),
+                           ("I'm Zoë Ångström and I was charged twice", "Zoë Ångström")):
+            with self.subTest(text=text):
+                letters = name.replace(" ", "")
+                self.assertEqual([(f.kind, f.masked) for f in scan(text)],
+                                 [("name", letters[0] + "*" * max(3, len(letters) - 2) + letters[-1])])
