@@ -88,3 +88,21 @@ class PersonalDataTests(unittest.TestCase):
                   f.assign(ticket_id=f["ticket_id"] + "-bang", text=f["text"] + "!")]
         problems = validate(pd.concat([f, *copies], ignore_index=True)).problems
         self.assertTrue(any("duplicate another ticket" in p for p in problems), problems)
+
+    def test_personal_data_in_another_column_is_found_and_never_quoted(self):
+        # tickets keyed by the customer's email kept it in every training file, unchecked; and a row problem quoted
+        # the bad value as it was, so a duplicated email id or a phone number shifted into channel was copied out
+        f = frame()
+        f.loc[0, "ticket_id"] = "jane.doe@example.com"
+        f.loc[1, "ticket_id"] = "jane.doe@example.com"
+        f.loc[2, "channel"] = "call 07700 900123"
+        problems = validate(f).problems
+        self.assertTrue(any(p.startswith("ticket_id: 2 ticket(s) contain personal data (email: 2)") for p in problems),
+                        problems)
+        self.assertTrue(any(p.startswith("ticket_id: field_uniqueness") for p in problems), problems)
+        self.assertTrue(any(p.startswith("channel: isin") for p in problems), problems)
+        for p in problems:
+            self.assertNotIn("jane.doe", p)
+            self.assertNotIn("900123", p)
+        # numeric ids pass the card checksum one time in ten: only an email address in an id is personal data
+        self.assertTrue(validate(frame(seed=1234567)).ok)

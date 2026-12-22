@@ -13,7 +13,7 @@ import pandera.pandas as pa
 
 from .data import CHANNELS, LABELS, TIERS
 from .dataset import _same_to_the_model
-from .pii import summary as pii_summary
+from .pii import scan, summary as pii_summary
 
 
 def _not_blank(min_length: int) -> pa.Check:
@@ -57,8 +57,10 @@ def row_problems(frame: pd.DataFrame) -> list[str]:
         cases = exc.failure_cases.fillna("")
         for (column, check), group in cases.groupby(["column", "check"], sort=True):
             values = group["failure_case"].astype(str).unique()[:3]
-            # A ticket's text may hold personal data, and a report must not become a copy of it: give its length
-            examples = ", ".join(f"{len(v)} characters" if column == "text" else repr(v) for v in values)
+            # A ticket's text may hold personal data, and a report must not become a copy of it: give its length. So
+            # for any value that holds some, such as an email used as a ticket id or a phone shifted into channel
+            examples = ", ".join(f"{len(v)} characters" if column == "text" or _personal(column, v) else repr(v)
+                                 for v in values)
             problems.append(f"{column or 'table'}: {check} failed for {len(group)} row(s), e.g. {examples}")
     return problems
 
@@ -75,6 +77,11 @@ def validate(frame: pd.DataFrame) -> Report:
         if len(frame) and counts.max() / len(frame) > MAX_LABEL_SHARE:
             report.problems.append(f"label: '{counts.idxmax()}' is {counts.max() / len(frame):.0%} of tickets "
                                    f"(more than {MAX_LABEL_SHARE:.0%})")
+    if _text_column(frame, "ticket_id"):
+        # the id is free text, kept in every split file: an export keyed by the customer's email address
+        emails = int(frame["ticket_id"].map(lambda v: _personal("ticket_id", v)).sum())
+        if emails:
+            report.problems.append(f"ticket_id: {emails} ticket(s) contain personal data (email: {emails})")
     if _text_column(frame, "text"):
         rows, kinds, examples = pii_summary(frame["text"])
         if rows:
@@ -86,6 +93,12 @@ def validate(frame: pd.DataFrame) -> Report:
             report.problems.append(f"text: {dup:.0%} of tickets duplicate another ticket's text "
                                    f"(more than {MAX_DUPLICATE_TEXT_SHARE:.0%})")
     return report
+
+
+def _personal(column: str, value: str) -> bool:
+    """Whether a value holds personal data. In a ticket id only an email address counts: a numeric id passes the
+    card checksum one time in ten."""
+    return any(f.kind == "email" or column != "ticket_id" for f in scan(value))
 
 
 def _text_column(frame: pd.DataFrame, column: str) -> bool:
