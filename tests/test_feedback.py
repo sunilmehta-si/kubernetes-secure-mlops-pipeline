@@ -49,6 +49,14 @@ class PredictionLogTests(unittest.TestCase):
             log.confirm("b", "c1", ["billing"])                               # too old
 
 
+    def test_a_log_that_could_not_keep_its_promises_is_refused(self):
+        # a NaN max age made every logged id look expired to record(), so any client could replace another's
+        # prediction; a capacity of 0 dropped each prediction as it was logged, so all feedback answered 404
+        for kwargs in ({"capacity": 0}, {"capacity": -1}, {"max_age_seconds": float("nan")},
+                       {"max_age_seconds": 0}, {"max_age_seconds": -60}):
+            with self.subTest(**kwargs), self.assertRaises(ValueError):
+                PredictionLog(**kwargs)
+
 class LiveAccuracyTests(unittest.TestCase):
     def test_reports_accuracy_and_its_drop_once_the_window_has_enough_labels(self):
         live = LiveAccuracy(baseline=0.94, window=200, min_labels=100)

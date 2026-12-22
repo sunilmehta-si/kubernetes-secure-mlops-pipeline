@@ -38,6 +38,9 @@ class _Logged:
 class PredictionLog:
     def __init__(self, capacity: int = 10_000, max_age_seconds: float = 7 * 24 * 3600,
                  clock: Callable[[], float] = time.monotonic):
+        # not `<= 0`: NaN passes it, and a NaN age makes every id look expired, so any client could take one over
+        if capacity < 1 or not max_age_seconds > 0:
+            raise ValueError("capacity must be at least 1 and max_age_seconds a number above 0")
         self.capacity, self.max_age, self.clock = capacity, max_age_seconds, clock
         self._entries: OrderedDict[str, _Logged] = OrderedDict()
         self._lock = threading.Lock()
