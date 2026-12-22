@@ -133,3 +133,25 @@ class SafeLoadTests(unittest.TestCase):
                 (path / "MLmodel").write_text(yaml.safe_dump({**meta, "flavors": {**meta["flavors"], "sklearn": flavor}}))
                 with self.subTest(pickled_model=value), self.assertRaisesRegex(UnsafeModelError, "model file"):
                     load(str(path))
+
+    def test_a_model_file_the_signature_leaves_out_is_refused(self):
+        # registered_model_meta is left out of a model's signature (MLflow writes it into every download), so a
+        # signed MLmodel naming it as the model file let anyone swap the model after signing and still verify
+        from sklearn.dummy import DummyClassifier
+
+        from secure_mlops.signing import generate_keys, sign, verify
+        swapped = DummyClassifier(strategy="constant", constant="security").fit([[0]], ["security"])
+        with tempfile.TemporaryDirectory() as d:
+            path, other = Path(d) / "m", Path(d) / "other"
+            save_model(MODEL, path)
+            save_model(swapped, other)
+            (path / "model.skops").rename(path / "registered_model_meta")
+            meta = yaml.safe_load((path / "MLmodel").read_text())
+            meta["flavors"]["sklearn"]["pickled_model"] = "registered_model_meta"
+            (path / "MLmodel").write_text(yaml.safe_dump(meta))
+            private, public = generate_keys(Path(d) / "keys")
+            sign(path, Path(d) / "m.sig.json", private)
+            shutil.copy(other / "model.skops", path / "registered_model_meta")
+            verify(path, Path(d) / "m.sig.json", public)            # still verifies: the file is not covered
+            with self.assertRaisesRegex(UnsafeModelError, "signature"):
+                load(str(path))

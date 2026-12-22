@@ -4,7 +4,7 @@ The format is read from the model's MLmodel metadata before anything is deserial
 an old one or one planted in the registry, is refused without being opened. So is a skops model whose metadata
 widens skops' allow-list of types it may create, since that list is what keeps skops from running code, one
 that ships a code directory, which loading would put on the import path, and one whose model file lies outside its
-own directory, where the model's signature does not reach.
+own directory, or is the registry's bookkeeping file: where the model's signature does not reach.
 """
 from __future__ import annotations
 
@@ -14,6 +14,8 @@ from pathlib import Path
 import mlflow
 import mlflow.sklearn
 import yaml
+
+from .signing import REGISTRY_BOOKKEEPING
 
 SAFE_FORMAT = "skops"
 
@@ -85,5 +87,10 @@ def _load_checked(path: str, uri: str):
     root = Path(path).resolve()
     if not isinstance(file, str) or not file or not (root / file).resolve().is_relative_to(root):
         raise UnsafeModelError(f"{uri} must name its model file inside the model directory, not {file!r}; "
+                               "refusing to load it")
+    # and the registry's bookkeeping file is inside it, but left out of the signature: a model file under that name
+    # could be swapped after signing and the model would still verify
+    if (root / file).resolve().relative_to(root).parts[:1] in [(name,) for name in REGISTRY_BOOKKEEPING]:
+        raise UnsafeModelError(f"{uri} names {file!r} as its model file, which the model's signature leaves out; "
                                "refusing to load it")
     return mlflow.sklearn.load_model(path)
