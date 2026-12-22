@@ -68,6 +68,10 @@ def promotion_request(run_dir: str | Path) -> str:
     except FileNotFoundError as exc:
         raise PromotionError(f"{run} is not a finished training run: missing model_card.md") from exc
     name, version = release["name"], release["version"]
+    heading = next((line.strip() for line in card.splitlines() if line.strip()), "")
+    if heading != f"# Model card: {name} v{version}":          # how card.model_card begins
+        raise PromotionError(f"{run / 'model_card.md'} is not the card of {name} v{version} (it begins "
+                             f"{heading[:60]!r}); the run directory mixes files from different runs")
     if not decision["passed"]:
         raise PromotionError(f"{name} v{version} failed the evaluation gate ({', '.join(decision['failed'])}); "
                              "there is nothing to promote")

@@ -64,5 +64,17 @@ class PromotionRequestTests(unittest.TestCase):
         self.assertIn("Replaces: champion v3", body)
 
 
+    def test_a_model_card_from_another_version_is_refused(self):
+        # training writes release.json, gate.json and evaluation.json before model_card.md into the same directory;
+        # a run that stopped between them left the last run's card, and the request showed v4's results with v3's
+        # card for the approver to sign off
+        for card in ("# Model card: ticket-router v3\n", "# Model card: other-model v4\n", "no heading\n", ""):
+            with self.subTest(card=card), tempfile.TemporaryDirectory() as d:
+                root = run_dir(d)
+                (root / "model_card.md").write_text(card)
+                with self.assertRaisesRegex(PromotionError, "model_card.md is not the card of ticket-router v4"):
+                    promotion_request(root)
+
+
 if __name__ == "__main__":
     unittest.main()
