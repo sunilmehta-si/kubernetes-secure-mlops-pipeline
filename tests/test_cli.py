@@ -984,3 +984,24 @@ class PromotionRequestUnreadableCliTests(unittest.TestCase):
         self.assertIn(f"smlops: cannot read the run in {not_a_dir}:", err.getvalue())
         self.assertIn(f"smlops: cannot read the run in {run}: model_card.md is not UTF-8 text", err.getvalue())
         self.assertIn("# Promote ticket-router v3 to production", out.getvalue())
+
+
+class LoadTooFewRequestsCliTests(unittest.TestCase):
+    def test_fewer_requests_than_the_objectives_need_are_refused_before_any_is_sent(self):
+        # --requests 50 against min_requests 200 sent all 50 to the endpoint, spending the client's ticket budget,
+        # and only then refused to judge them
+        import tempfile
+        from contextlib import redirect_stderr
+        from pathlib import Path
+        from unittest import mock
+
+        from secure_mlops import load
+        sent = {"requests": 50, "latency_ms": {"p95": 1.0}, "error_rate": 0.0, "errors": 0, "status_counts": {"200": 50}}
+        with tempfile.TemporaryDirectory() as d, redirect_stderr(io.StringIO()) as err, \
+                mock.patch.object(load, "run", return_value=sent) as run:
+            key = Path(d, "key")
+            key.write_text("smk_x\n")
+            self.assertEqual(main(["load", "--url", "http://127.0.0.1:9/x", "--api-key-file", str(key),
+                                   "--requests", "50"]), 2)
+            run.assert_not_called()
+        self.assertIn("smlops: 50 requests are too few to judge; the objectives need 200", err.getvalue())

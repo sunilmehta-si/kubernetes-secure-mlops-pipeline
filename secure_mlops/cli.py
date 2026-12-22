@@ -645,6 +645,9 @@ def _cmd_load(args: argparse.Namespace) -> int:
     from .load import LoadError, judge, load_objectives, markdown, run
     try:
         objectives = load_objectives(args.objectives)
+        if args.requests < objectives.min_requests:     # judge() would refuse it after every request was sent
+            raise LoadError(f"{args.requests} requests are too few to judge; the objectives need "
+                            f"{objectives.min_requests}")
         try:
             key = (Path(args.api_key_file).read_text() if args.api_key_file else sys.stdin.read()).strip()
         except UnicodeDecodeError:
