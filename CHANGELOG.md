@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-22
+
+Two more review rounds, each fix with a test, and a pipeline image on Python 3.13 without pip. Empty keys and empty
+expected names are refused instead of skipping a check, a signed model loads only files its signature covers, and
+`verify-image` ties the ML-BOM to the model the image's provenance names. Monitoring gains an alert for a retrain relay
+that is down, and commands report bad input with a message instead of a traceback.
+
 ### Security
 - The dependency scan lets GHSA-rr9w-vmjp-9cg9 (pillow, no fixed release yet) through until 2027-01-21. Pillow is only
   in the lock through mlflow's matplotlib and nothing here imports it. A test refuses any ignore without a reason or
@@ -35,7 +42,9 @@
 
 ### Changed
 - The pipeline image runs on python:3.13-slim and without the base image's pip, whose own copies of msgpack,
-  setuptools and urllib3 failed the image scan (#65). kfp 2.18.3 (pipeline recompiled, #64) and pandas 3.1.2.
+  setuptools and urllib3 failed the image scan (#65). It ran on python:3.12-slim.
+- Dependencies, each taken after its 14 days: fastapi 0.165.2 (was 0.165.0), uvicorn 0.55.0 (was 0.54.0), kfp 2.18.3
+  (was 2.18.2, pipeline recompiled), pandas 3.1.2 (was 3.1.1), pyopenssl 26.5.1 (was 26.4.0).
 - New alert TicketRouterRetrainRelayDown, when Prometheus cannot scrape the relay that starts retraining; fourteen
   alerts. TicketRouterRateLimited counts feedback over a client's budget, and TicketRouterNoFeedback waits for a day
   of history before it says a day passed without feedback.
