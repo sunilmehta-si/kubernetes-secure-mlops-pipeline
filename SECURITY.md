@@ -71,6 +71,10 @@ into the job summary; it reports rather than fails, because a bump changes the c
 what proves one. The week this was added, the feed showed uv's bundled CA store trusting a compromised root
 (GHSA-hq85-5cpj-mr62) and certifi carrying the same root; both were fixed here the same day.
 
+An advisory with no fixed release can be let through in `osv-scanner.toml`, one advisory at a time, with a reason and
+an end date at most 30 days away; after that date the scan fails again. One entry is there now: GHSA-rr9w-vmjp-9cg9
+in pillow, until 2027-01-21.
+
 Every release manifest the platform installer applies
 (cert-manager, KServe's CRDs and controller, Kyverno) and Argo CD's install are downloaded first and applied only if
 their SHA-256 matches the one pinned beside the version, and so is every tool the workflows download themselves (kind

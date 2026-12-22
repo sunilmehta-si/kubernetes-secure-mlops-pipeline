@@ -3,6 +3,9 @@
 ## [Unreleased]
 
 ### Security
+- The dependency scan lets GHSA-rr9w-vmjp-9cg9 (pillow, no fixed release yet) through until 2027-01-21. Pillow is only
+  in the lock through mlflow's matplotlib and nothing here imports it. A test refuses any ignore without a reason or
+  with more than 30 days to run.
 - `smlops verify --public-key ""` (an unset variable, say) printed "verified" without checking anything, as the
   registry reads an empty key as "no key"; it is refused.
 - A signed model loads its weights only from inside its own signed directory: `pickled_model` set to `../x.skops` or

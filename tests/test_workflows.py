@@ -1,4 +1,6 @@
+import datetime
 import re
+import tomllib
 import unittest
 from pathlib import Path
 
@@ -49,6 +51,27 @@ class WorkflowTests(unittest.TestCase):
         steps = "\n".join(step.get("run", "") for step in ci["jobs"]["dependencies"]["steps"])
         self.assertIn("OSV_SCANNER_SHA256_LINUX_AMD64}  $RUNNER_TEMP/osv-scanner\" | sha256sum -c", steps)
         self.assertIn("scan --lockfile uv.lock", steps)
+
+    def test_every_ignored_advisory_has_a_reason_and_expires_within_30_days(self):
+        # osv-scanner reads osv-scanner.toml beside uv.lock. An entry with no date would hide the advisory for good,
+        # including after a fixed release ships.
+        config = tomllib.loads((ROOT / "osv-scanner.toml").read_text())
+        self.assertLessEqual(set(config), {"IgnoredVulns"}, "only single advisories may be ignored, never a package")
+        limit = datetime.datetime.now(datetime.timezone.utc).date() + datetime.timedelta(days=30)
+        for entry in config.get("IgnoredVulns", []):
+            with self.subTest(advisory=entry.get("id")):
+                self.assertRegex(entry["id"], r"^(GHSA|CVE|PYSEC)-")
+                self.assertGreater(len(entry["reason"]), 40)
+                self.assertIs(type(entry["ignoreUntil"]), datetime.date)
+                self.assertLessEqual(entry["ignoreUntil"], limit)
+
+    def test_nothing_here_imports_pillow(self):
+        # the reason given for ignoring GHSA-rr9w-vmjp-9cg9 in osv-scanner.toml
+        sources = [p for d in ("secure_mlops", "scripts", "tests") for p in (ROOT / d).rglob("*.py")]
+        self.assertGreater(len(sources), 20)
+        for path in sources:
+            with self.subTest(file=str(path.relative_to(ROOT))):
+                self.assertNotRegex(path.read_text(), r"(?m)^\s*(import|from)\s+PIL\b")
 
     def test_every_download_checksum_comes_from_versions_env(self):
         # A literal checksum next to a ${VERSION} download goes stale the moment the version is bumped in
