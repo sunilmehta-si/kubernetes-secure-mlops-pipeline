@@ -76,5 +76,18 @@ class PromotionRequestTests(unittest.TestCase):
                     promotion_request(root)
 
 
+    def test_a_release_without_a_model_name_and_version_is_refused(self):
+        # release.json only had to have the keys: a null name or version became "# Promote None vNone to
+        # production", and a run_id of null "MLflow run: `None`", for an approver to sign off
+        for change in ({"name": None}, {"name": ""}, {"name": 7}, {"version": None}, {"version": True},
+                       {"version": 4.5}, {"run_id": None}, {"run_id": ""}):
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as d:
+                with self.assertRaisesRegex(PromotionError, "release.json is not what a training run writes"):
+                    promotion_request(run_dir(d, release_json=json.dumps({**RELEASE, **change})))
+        with tempfile.TemporaryDirectory() as d:                    # an integer version, as the server reads it
+            self.assertIn("Promote ticket-router v4 ", promotion_request(run_dir(d, release_json=json.dumps(
+                {**RELEASE, "version": 4}))))
+
+
 if __name__ == "__main__":
     unittest.main()

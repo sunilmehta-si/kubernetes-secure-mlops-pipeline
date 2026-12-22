@@ -56,6 +56,11 @@ def _check_gate(path: Path, decision: dict) -> None:
 def promotion_request(run_dir: str | Path) -> str:
     run = Path(run_dir)
     release = _read(run, "release.json", ("name", "version", "run_id"))
+    name, version, run_id = release["name"], release["version"], release["run_id"]
+    if not (isinstance(name, str) and name and isinstance(run_id, str) and run_id and not isinstance(version, bool)
+            and isinstance(version, (str, int)) and str(version)):       # as the server reads release.json
+        raise PromotionError(f"{run / 'release.json'} is not what a training run writes: the name and run_id must be "
+                             "text and the version text or an integer")
     decision = _read(run, "gate.json", ("passed", "failed", "checks"))
     if not isinstance(decision["passed"], bool):      # "false" or 1 would read as a pass
         raise PromotionError(f"{run / 'gate.json'} is not what a training run writes: passed must be true or false, "
@@ -67,7 +72,6 @@ def promotion_request(run_dir: str | Path) -> str:
         card = (run / "model_card.md").read_text()
     except FileNotFoundError as exc:
         raise PromotionError(f"{run} is not a finished training run: missing model_card.md") from exc
-    name, version = release["name"], release["version"]
     heading = next((line.strip() for line in card.splitlines() if line.strip()), "")
     if heading != f"# Model card: {name} v{version}":          # how card.model_card begins
         raise PromotionError(f"{run / 'model_card.md'} is not the card of {name} v{version} (it begins "
