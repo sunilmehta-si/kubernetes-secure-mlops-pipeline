@@ -150,7 +150,7 @@ PASS: Prometheus sees the agent-confirmed tickets in live accuracy
 PASS: the audit log shows the support tool's confirmed tickets, without any ticket text
 PASS: 300 requests from inside the cluster met the serving objectives (client view)
 PASS: the server's own p95 over the run was 4.8 ms, within the 250 ms objective (Prometheus view)
-PASS: the endpoint runs the dev release of chart ticket-router-0.3.2, synced under project ml-serving-dev
+PASS: the endpoint runs the dev release of chart ticket-router-0.3.3, synced under project ml-serving-dev
 PASS: a hand edit to the endpoint was reverted to the release by Argo CD
 PASS: a release adding a ClusterRole and a Secret was refused by the project; neither was created
 ```
