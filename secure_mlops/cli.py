@@ -323,8 +323,12 @@ def _cmd_verify(args: argparse.Namespace) -> int:
         print("smlops: --public-key is empty; a model is only verified against a key", file=sys.stderr)
         return 2
     mlflow.set_tracking_uri(args.tracking_uri)
-    version = registry.Version(args.model_name, args.version) if args.version else \
-        registry.by_alias(args.model_name, args.alias)
+    try:
+        version = registry.Version(args.model_name, args.version) if args.version else \
+            registry.by_alias(args.model_name, args.alias)
+    except MlflowException as exc:                    # not "no such alias": the registry could not say
+        print(f"smlops: cannot read {args.model_name} from the registry: {exc.message}", file=sys.stderr)
+        return 2
     if version is None:
         print(f"smlops: {args.model_name} has no alias {args.alias}", file=sys.stderr)
         return 2

@@ -930,3 +930,26 @@ class UnreadableRegistryCliTests(unittest.TestCase):
             self.assertIn("cannot read ticket-router from the registry", err.getvalue())
             self.assertNotIn("no champion", err.getvalue())
             self.assertNotIn("no previous champion", err.getvalue())
+
+
+class VerifyUnreadableRegistryCliTests(unittest.TestCase):
+    def test_a_registry_that_cannot_answer_for_the_alias_is_an_error_not_a_traceback(self):
+        # verify read the alias outside any handler: a registry that is down or a mistyped --tracking-uri ended in an
+        # MlflowException traceback, where rollback and drift report the registry error
+        from contextlib import redirect_stderr
+        from unittest import mock
+
+        from mlflow.exceptions import MlflowException
+        from mlflow.protos import databricks_pb2 as codes
+
+        from secure_mlops import registry
+        client = mock.Mock()
+        client.get_model_version_by_alias.side_effect = MlflowException(
+            "Model Registry features are not supported by the store", error_code=codes.FEATURE_DISABLED)
+        with redirect_stderr(io.StringIO()) as err, mock.patch.object(registry, "MlflowClient", return_value=client), \
+                mock.patch("mlflow.set_tracking_uri"), mock.patch.object(registry, "load") as load:
+            self.assertEqual(main(["verify", "--public-key", "k.pub", "--tracking-uri", "bogus://x"]), 2)
+            load.assert_not_called()
+        self.assertIn("smlops: cannot read ticket-router from the registry: Model Registry features are not "
+                      "supported", err.getvalue())
+        self.assertNotIn("has no alias", err.getvalue())
