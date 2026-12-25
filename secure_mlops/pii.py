@@ -83,7 +83,10 @@ def _iban_ok(value: str) -> bool:
     if not 15 <= len(s) <= 34:
         return False
     rearranged = s[4:] + s[:4]
-    return int("".join(str(int(ch, 36)) for ch in rearranged)) % 97 == 1
+    try:
+        return int("".join(str(int(ch, 36)) for ch in rearranged)) % 97 == 1
+    except ValueError:      # "İ" or the Kelvin sign: [A-Z] takes them when case is ignored, base 36 does not
+        return False
 
 
 def _iban_in(value: str) -> str | None:

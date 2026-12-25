@@ -156,3 +156,12 @@ class PiiTests(unittest.TestCase):
                 self.assertEqual([(f.kind, f.masked) for f in scan(text)],
                                  [("email", address[0] + "*" * (len(address) - 2) + address[-1])])
         self.assertEqual(scan("ping @support or me@ later"), [])
+
+    def test_a_letter_that_only_looks_latin_in_an_iban_shaped_run_is_not_a_crash(self):
+        # with case ignored [A-Z] also takes the Turkish "İ" and the Kelvin sign "K", which are no base-36 digits:
+        # the mod-97 check raised ValueError and the scan of the whole split stopped on that one ticket
+        for text in ("hesap İB12 3456 7890 1234 kapalı", "ref AB12 345\u212a 6789 please", "sipariş Tİ12 3456 7890"):
+            with self.subTest(text=text):
+                self.assertEqual(scan(text), [])
+        self.assertEqual([(f.kind, f.masked) for f in scan("İade için TR33 0006 1005 1978 6457 8413 26 lütfen")],
+                         [("IBAN", "TR**********************26")])
