@@ -40,6 +40,51 @@ class PipelineSpecTests(unittest.TestCase):
         self.assertNotIn("\n", params["train_config"]["defaultValue"])      # multi-line defaults break the YAML
         self.assertEqual(params["n"]["defaultValue"], 3000)
 
+    def test_a_setting_python_writes_with_an_exponent_reaches_the_step_as_the_same_number(self):
+        # the parameters are one line of JSON that the steps read as YAML; JSON writes 0.00001 as 1e-05, which PyYAML
+        # reads as text unless it has a decimal point, so the train step refused a config that smlops train takes
+        from secure_mlops.config import TrainConfig, parse
+        from secure_mlops.gate import GatePolicy, parse_policy
+        from secure_mlops.pipeline import as_parameter
+        self.assertEqual(parse(as_parameter({"c": 0.00001, "min_df": 2})), TrainConfig(c=0.00001))
+        self.assertEqual(parse(as_parameter({"c": 1.5e-07})), TrainConfig(c=1.5e-07))
+        self.assertEqual(parse(as_parameter({"c": 1e22})), TrainConfig(c=1e22))
+        self.assertEqual(parse_policy(as_parameter({"max_drop_overall": 0.00005, "min_slice_size": 30})),
+                         GatePolicy(max_drop_overall=0.00005))
+        for settings in ({"c": 4.0, "class_weight": "balanced", "seed": 7, "sublinear_tf": True},
+                         {"class_weight": None, "c": 0.05}, {"note": "c was 1e-05, now 2e+22", "c": -1e-05}, None, {}):
+            with self.subTest(settings=settings):
+                line = as_parameter(settings)
+                self.assertEqual(yaml.safe_load(line), settings)         # what the step reads
+                self.assertEqual(json.loads(line), settings)             # and still JSON
+                self.assertNotIn("\n", line)
+        self.assertEqual(as_parameter({"c": 4.0, "b": [1, 0.5]}), json.dumps({"c": 4.0, "b": [1, 0.5]}, sort_keys=True))
+
+    def test_run_local_hands_the_steps_settings_they_read_as_the_file_was_written(self):
+        import io
+        from contextlib import redirect_stderr
+        from unittest import mock
+
+        import mlflow
+
+        from secure_mlops import pipeline
+        from secure_mlops.cli import main
+        from secure_mlops.config import load, parse
+        from secure_mlops.gate import load_policy, parse_policy
+        with tempfile.TemporaryDirectory() as d, redirect_stderr(io.StringIO()), mock.patch("kfp.local.init"), \
+                mock.patch.object(pipeline, "training_pipeline") as run:
+            config, gate = Path(d, "train.yaml"), Path(d, "gate.yaml")
+            config.write_text("c: 0.00001\n")
+            gate.write_text("max_drop_per_label: 0.00002\n")
+            try:
+                main(["pipeline", "run-local", "--config", str(config), "--gate", str(gate),
+                      "--tracking-uri", f"sqlite:///{d}/mlflow.db", "-o", d])
+            finally:
+                mlflow.set_tracking_uri("")
+            sent = run.call_args.kwargs
+            self.assertEqual(parse(sent["train_config"]), load(config))
+            self.assertEqual(parse_policy(sent["gate_policy"]), load_policy(gate))
+
     def test_components_run_in_the_project_image(self):
         images = {e["container"]["image"] for e in compiled()["deploymentSpec"]["executors"].values()}
         self.assertEqual(len(images), 1)
