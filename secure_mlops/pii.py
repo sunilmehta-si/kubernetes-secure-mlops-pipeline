@@ -24,6 +24,11 @@ EMAIL = re.compile(r"\b[\w.%+-]+@[\w-]+(?:\.[\w-]+)*\.[^\W\d_]{2,}\b")
 PHONE = re.compile(r"(?<![\w#])(?:(?:\+\d{1,3}|00[1-9]\d{0,2}(?=[\s.-]))[\s.-]?(?:\(0\)[\s.-]?)?\d(?:[\s.-]?\d){6,13}"
                    r"|(?:\(\d{3}\)[\s.-]?|\(?\d{3}\)?[\s.-])\d{3}[\s.-]\d{4}"
                    r"|(?P<national>0\d{1,5}(?:[\s.-]\d{2,6}){1,3}))(?!\w)")
+# The spaces and dashes a web page, a PDF or a banking app sets inside a number to keep it on one line: no-break,
+# figure, thin and narrow no-break spaces, and the hyphen, non-breaking hyphen, figure dash and en dash. scan reads
+# each as the plain space or hyphen these patterns know, one character for one, so nothing else in the text moves.
+_AS_TYPED = str.maketrans({**dict.fromkeys("\u00a0\u2007\u2009\u202f", " "),
+                           **dict.fromkeys("\u2010\u2011\u2012\u2013", "-")})
 # A run of digit groups split by single spaces or dashes; the card number is found inside it (see _card_in)
 CARD = re.compile(r"(?<!\d)\d+(?:[ -]\d+)*(?!\d)")
 # Written in capitals or not; the mod-97 check, made on the capitalised value, keeps out words that look like one
@@ -106,6 +111,7 @@ def _mask(value: str, keep: int = 2) -> str:
 
 
 def scan(text: str) -> list[Finding]:
+    text = text.translate(_AS_TYPED)
     found = [Finding("email", _mask(m.group(), 1)) for m in EMAIL.finditer(text)]
     ibans = [(m.start(), m.start() + len(v), v) for m in IBAN.finditer(text) if (v := _iban_in(m.group()))]
     taken = []                                  # spans of cards and IBANs, whose digit groups are not phones

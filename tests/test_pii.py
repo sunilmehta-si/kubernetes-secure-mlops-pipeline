@@ -165,3 +165,21 @@ class PiiTests(unittest.TestCase):
                 self.assertEqual(scan(text), [])
         self.assertEqual([(f.kind, f.masked) for f in scan("İade için TR33 0006 1005 1978 6457 8413 26 lütfen")],
                          [("IBAN", "TR**********************26")])
+
+    def test_a_number_set_with_no_break_spaces_or_typographic_dashes_is_found(self):
+        # a web page, a PDF or a banking app keeps a number on one line with no-break or thin spaces, non-breaking
+        # hyphens or en dashes between its groups. The card and IBAN patterns took only the plain space and hyphen,
+        # and the phone pattern only the plain hyphen, so a number pasted from one of them passed the gate unseen.
+        card, iban, phone = ("payment card", "41************11"), ("IBAN", "GB******************32"), ("phone", "41******34")
+        for text, found in (("card 4111\u00a01111\u00a01111\u00a01111 was charged twice", card),
+                            ("card 4111\u202f1111\u202f1111\u202f1111", card), ("card 4111\u20091111\u20091111\u20091111", card),
+                            ("card 4111\u20111111\u20111111\u20111111", card), ("card 4111\u20131111\u20131111\u20131111", card),
+                            ("IBAN GB82\u00a0WEST\u00a01234\u00a05698\u00a07654\u00a032 for the refund", iban),
+                            ("call (415)\u00a0555\u20110134 today", phone), ("call 415\u2013555\u20130134 today", phone)):
+            with self.subTest(text=text):
+                self.assertEqual([(f.kind, f.masked) for f in scan(text)], [found])
+        self.assertEqual([(f.kind, f.masked) for f in scan("Regards, Priya\u00a0Shah")], [("name", "P*******h")])
+        for text in ("invoices 41111111 \u2013 11111111 are open", "open 0900\u20131700, closed 1200\u20131300",
+                     "pages 4111\u00a0\u00a01111\u00a0\u00a01111\u00a0\u00a01111"):
+            with self.subTest(text=text):
+                self.assertEqual(scan(text), [])
