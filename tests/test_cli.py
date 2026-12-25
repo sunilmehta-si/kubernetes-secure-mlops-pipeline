@@ -1104,3 +1104,25 @@ class DataValidateNoTicketsCliTests(unittest.TestCase):
             self.assertEqual(main(["data", "validate", str(export)]), 1)
         self.assertIn("problem(s) in 0 tickets", err.getvalue())
         self.assertIn("label: only 0 'billing' tickets (need 20)", err.getvalue())
+
+
+class VersionsWithoutPinsCliTests(unittest.TestCase):
+    def test_no_versions_env_is_an_error_with_a_message_not_a_traceback(self):
+        # the pipeline image installs the package without deploy/: smlops versions there was a FileNotFoundError
+        import tempfile
+        from contextlib import redirect_stderr, redirect_stdout
+        from pathlib import Path
+        from unittest import mock
+
+        from secure_mlops import versions
+        with tempfile.TemporaryDirectory() as d, redirect_stdout(io.StringIO()) as out, \
+                redirect_stderr(io.StringIO()) as err, \
+                mock.patch.object(versions, "github_latest", side_effect=AssertionError("no lookup without pins")):
+            missing = Path(d, "deploy", "versions.env")
+            with mock.patch.object(versions, "VERSIONS", missing):
+                self.assertEqual(main(["versions", "--strict"]), 2)
+            with mock.patch.object(versions, "VERSIONS", Path(d)):          # not a file
+                self.assertEqual(main(["versions"]), 2)
+        self.assertIn(f"smlops: cannot read the pins in {missing}: No such file or directory", err.getvalue())
+        self.assertIn("run it in a checkout of the repository", err.getvalue())
+        self.assertEqual(out.getvalue(), "")

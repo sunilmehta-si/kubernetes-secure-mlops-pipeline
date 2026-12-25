@@ -706,10 +706,16 @@ def _cmd_verify_image(args: argparse.Namespace) -> int:
 
 
 def _cmd_versions(args: argparse.Namespace) -> int:
+    from . import versions
     from .versions import (MIN_RELEASE_AGE_DAYS, VersionsError, as_json, load_pins, markdown, node_image_listed,
                            report)
     try:
         pins = load_pins()
+    except OSError as exc:              # an installed package, as in the pipeline image, has no deploy/ beside it
+        print(f"smlops: cannot read the pins in {versions.VERSIONS}: {exc.strerror or exc}; run it in a checkout of "
+              f"the repository", file=sys.stderr)
+        return 2
+    try:
         rows = report(pins)
         node_ok = node_image_listed(pins)
     except VersionsError as exc:
