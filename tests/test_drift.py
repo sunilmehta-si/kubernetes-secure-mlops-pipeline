@@ -169,3 +169,16 @@ class DriftTests(unittest.TestCase):
                         load_policy(Path(d, "d.yaml"))
             Path(d, "d.yaml").write_text("psi_warn: 0.25\npsi_alert: 0.25\n")        # equal: no warn band, by choice
             self.assertEqual(load_policy(Path(d, "d.yaml")).psi_warn, 0.25)
+
+    def test_a_policy_file_that_is_a_scalar_or_an_empty_list_is_refused_not_read_as_the_defaults(self):
+        # `- psi_warn: 0.1` was refused as not a mapping, but `0`, `false`, `''` and `[]` count as empty and were read
+        # as no thresholds set: the batch was then judged against the defaults, as the serving objectives once were
+        with tempfile.TemporaryDirectory() as d:
+            for text in ("0\n", "false\n", "''\n", "[]\n"):
+                with self.subTest(text=text):
+                    Path(d, "d.yaml").write_text(text)
+                    with self.assertRaisesRegex(ValueError, "d.yaml: expected a mapping of drift settings"):
+                        load_policy(Path(d, "d.yaml"))
+            for text in ("", "# nothing set\n", "{}\n"):         # no thresholds set: the defaults, as before
+                Path(d, "d.yaml").write_text(text)
+                self.assertEqual(load_policy(Path(d, "d.yaml")), DriftPolicy())
