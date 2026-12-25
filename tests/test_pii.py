@@ -183,3 +183,17 @@ class PiiTests(unittest.TestCase):
                      "pages 4111\u00a0\u00a01111\u00a0\u00a01111\u00a0\u00a01111"):
             with self.subTest(text=text):
                 self.assertEqual(scan(text), [])
+
+    def test_a_long_run_of_numbers_is_searched_for_a_card_in_seconds_not_minutes(self):
+        # every stretch of digit groups in a run was joined before its length was looked at: the work grew with the
+        # cube of the groups, so one ticket with a pasted column of 5,000 numbers held the scan for over a minute
+        # (68 s here) and one of 20,000 for most of an hour. Only stretches of 13 to 19 digits can be a card.
+        import time
+        started = time.perf_counter()
+        self.assertEqual([(f.kind, f.masked) for f in scan("7 " * 5000 + "and the card 4111 1111 1111 1111")],
+                         [("payment card", "41************11")])
+        self.assertLess(time.perf_counter() - started, 5)
+        # the longest stretch that is a card still wins, and the first of two as long
+        self.assertEqual(scan("4111 1111 1111 1111 0")[0].masked, "41************11")
+        self.assertEqual(scan("0 4111 1111 1111 1111 0")[0].masked, "04*************11")
+        self.assertEqual(scan("5500 0000 0000 0004 4111 1111 1111 1111")[0].masked, "55************04")

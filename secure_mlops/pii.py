@@ -75,12 +75,18 @@ def _card_in(run: str) -> str | None:
     """The longest stretch of whole digit groups in a run that is a card number (13-19 digits, Luhn). A card is often
     written next to another number, an expiry, a CVV or a reference, and the run as a whole then fails the check."""
     groups = re.split(r"[ -]", run)
-    for size in range(len(groups), 0, -1):
-        for start in range(len(groups) - size + 1):
-            digits = "".join(groups[start:start + size])
-            if 13 <= len(digits) <= 19 and _luhn(digits):
-                return digits
-    return None
+    best = (0, None)                            # (groups, digits) of the longest stretch so far, the first if equal
+    for start in range(len(groups)):
+        digits = ""
+        # Only stretches of up to 19 digits are looked at, at most 19 groups from each start: joining every stretch
+        # of a run first took time with the cube of its groups, minutes for one pasted column of numbers.
+        for size, group in enumerate(groups[start:start + 19], 1):
+            digits += group
+            if len(digits) > 19:
+                break
+            if len(digits) >= 13 and size > best[0] and _luhn(digits):
+                best = (size, digits)
+    return best[1]
 
 
 def _iban_ok(value: str) -> bool:
