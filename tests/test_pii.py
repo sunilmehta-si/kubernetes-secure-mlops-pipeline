@@ -197,3 +197,16 @@ class PiiTests(unittest.TestCase):
         self.assertEqual(scan("4111 1111 1111 1111 0")[0].masked, "41************11")
         self.assertEqual(scan("0 4111 1111 1111 1111 0")[0].masked, "04*************11")
         self.assertEqual(scan("5500 0000 0000 0004 4111 1111 1111 1111")[0].masked, "55************04")
+
+    def test_a_national_number_with_its_area_code_in_brackets_is_a_phone(self):
+        # "(020) 7946 0958" is how a British or German number is written as often as not; brackets were known only
+        # around three digits followed by 3-4 (the North American form), so these were missed
+        for text, masked in (("call me on (020) 7946 0958 after 5", "02*******58"),
+                             ("my number is (0161) 496 0123", "01*******23"),
+                             ("ring (089)2345 6789 please", "08*******89"),
+                             ("fax (01632) 960-123", "01*******23")):
+            with self.subTest(text=text):
+                self.assertEqual([(f.kind, f.masked) for f in scan(text)], [("phone", masked)])
+        for text in ("delivered (01 12 2026) at 10", "error (0) 404 500", "see section (012) 34", "ref (0123) 4567"):
+            with self.subTest(text=text):
+                self.assertEqual(scan(text), [])

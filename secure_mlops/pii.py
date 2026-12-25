@@ -20,10 +20,11 @@ EMAIL = re.compile(r"\b[\w.%+-]+@[\w-]+(?:\.[\w-]+)*\.[^\W\d_]{2,}\b")
 # +country code (or 00 and the country code, as Europe and India dial abroad: 0044 20 ...) and 7-14 more digits, the
 # trunk 0 in brackets allowed after it (+44 (0)20 ...), or 10-11 digits
 # written as a phone number (with spaces, dots or dashes): 3-3-4 ((415)555-0134, 415.555.0134), or a national
-# number after its trunk 0 (020 7946 0958, 07700 900123), whose digit count is checked in scan
+# number after its trunk 0 (020 7946 0958, 07700 900123, or the area code in brackets: (020) 7946 0958), whose digit
+# count is checked in scan
 PHONE = re.compile(r"(?<![\w#])(?:(?:\+\d{1,3}|00[1-9]\d{0,2}(?=[\s.-]))[\s.-]?(?:\(0\)[\s.-]?)?\d(?:[\s.-]?\d){6,13}"
                    r"|(?:\(\d{3}\)[\s.-]?|\(?\d{3}\)?[\s.-])\d{3}[\s.-]\d{4}"
-                   r"|(?P<national>0\d{1,5}(?:[\s.-]\d{2,6}){1,3}))(?!\w)")
+                   r"|(?P<national>(?:\(0\d{1,5}\)[\s.-]?|0\d{1,5}[\s.-])\d{2,6}(?:[\s.-]\d{2,6}){0,2}))(?!\w)")
 # The spaces and dashes a web page, a PDF or a banking app sets inside a number to keep it on one line: no-break,
 # figure, thin and narrow no-break spaces, and the hyphen, non-breaking hyphen, figure dash and en dash. scan reads
 # each as the plain space or hyphen these patterns know, one character for one, so nothing else in the text moves.
