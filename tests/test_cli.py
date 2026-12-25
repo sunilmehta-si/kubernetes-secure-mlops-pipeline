@@ -1091,3 +1091,16 @@ class PipelineCompileOutputCliTests(unittest.TestCase):
                     self.assertFalse(Path(d, name).exists())
             self.assertIn(f'smlops: The output path {Path(d, "pipeline.txt")} should end with ".yaml".', err.getvalue())
             self.assertEqual(main(["pipeline", "compile", "-o", str(Path(d, "pipeline.yaml"))]), 0)
+
+
+class DataValidateNoTicketsCliTests(unittest.TestCase):
+    def test_a_csv_with_a_header_and_no_tickets_fails_the_contract_with_a_message(self):
+        import tempfile
+        from contextlib import redirect_stderr
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as d, redirect_stderr(io.StringIO()) as err:
+            export = Path(d, "export.csv")
+            export.write_text("ticket_id,text,channel,tier,label\n")
+            self.assertEqual(main(["data", "validate", str(export)]), 1)
+        self.assertIn("problem(s) in 0 tickets", err.getvalue())
+        self.assertIn("label: only 0 'billing' tickets (need 20)", err.getvalue())
