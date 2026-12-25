@@ -57,6 +57,20 @@ class GovernanceTests(unittest.TestCase):
                 root = ET.fromstring(committed.read_text())
                 self.assertEqual(root.get("role"), "img")
 
+    def test_every_command_a_diagram_names_is_one_the_cli_has(self):
+        # the evaluation gate's card said it is enforced by "smlops gate, exit 1": there is no such command, the gate
+        # is the exit code of smlops train
+        import re
+
+        from secure_mlops.cli import _parser
+        commands = set(next(a for a in _parser()._actions if a.dest == "command").choices)
+        self.assertIn("train", commands)
+        for row in [*gov.GATES, *gov.THREATS, *gov.TRAIL]:
+            for field in row:
+                for named in re.findall(r"\bsmlops ([a-z][a-z-]*)", field):
+                    with self.subTest(item=row[0], command=named):
+                        self.assertIn(named, commands)
+
     def test_doc_shows_every_diagram_in_both_themes(self):
         for name in gov.DIAGRAMS:
             self.assertIn(f'srcset="images/{name}-dark.svg"', DOC)
