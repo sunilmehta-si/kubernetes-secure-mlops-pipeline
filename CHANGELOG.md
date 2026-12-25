@@ -3,6 +3,8 @@
 ## [Unreleased]
 
 ### Security
+- sqlparse 0.6.1 for GHSA-xmww-55xg-h3vc, which the dependency scan began to report on 25 December. It is in the
+  lock through mlflow; the fixed release is from 1 November.
 - A signed model that names `Registered_Model_Meta`, in any case, as its model file is refused. On a file system
   that ignores case (macOS, Windows) the name opened the unsigned bookkeeping file, which could be swapped after
   signing.
