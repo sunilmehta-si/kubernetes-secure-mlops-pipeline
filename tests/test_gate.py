@@ -77,3 +77,13 @@ class GateTests(unittest.TestCase):
             with self.subTest(policy=text), self.assertRaisesRegex(ValueError, "must be"):
                 parse_policy(text)
         self.assertEqual(parse_policy("min_accuracy: 1\nmax_drop_overall: 0\nmin_slice_size: 1\n").min_slice_size, 1)
+
+    def test_a_policy_written_as_0_false_or_an_empty_list_is_refused_not_judged_by_the_defaults(self):
+        from secure_mlops.gate import parse_policy
+        # `or {}` read every empty value as "no settings": a gate file holding 0, false, [] or '' judged by the defaults
+        for text in ("0\n", "false\n", "[]\n", "''\n", "0.0\n"):
+            with self.subTest(policy=text), self.assertRaisesRegex(ValueError, "g.yaml: expected a mapping"):
+                parse_policy(text, "g.yaml")
+        for text in ("", "# every limit at its default\n", "{}\n", "null\n"):      # an empty file is the defaults
+            with self.subTest(policy=text):
+                self.assertEqual(parse_policy(text), GatePolicy())

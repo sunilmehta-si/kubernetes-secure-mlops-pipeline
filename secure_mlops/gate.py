@@ -39,7 +39,9 @@ class Check:
 
 
 def parse_policy(text: str, source: str = "gate policy") -> GatePolicy:
-    data = yamlfile.parse(text, source) or {}
+    data = yamlfile.parse(text, source)
+    if data is None:                       # an empty file: the defaults; 0, false, '' or [] are refused below
+        data = {}
     if not isinstance(data, dict):
         raise ValueError(f"{source}: expected a mapping of gate settings")
     known = {f.name for f in fields(GatePolicy)}
