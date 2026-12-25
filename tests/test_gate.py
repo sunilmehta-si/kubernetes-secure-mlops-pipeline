@@ -78,6 +78,13 @@ class GateTests(unittest.TestCase):
                 parse_policy(text)
         self.assertEqual(parse_policy("min_accuracy: 1\nmax_drop_overall: 0\nmin_slice_size: 1\n").min_slice_size, 1)
 
+    def test_a_policy_that_is_not_utf8_is_refused_naming_the_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d, "gate.yaml")
+            path.write_bytes("min_accuracy: 0.9   # d\xe9cid\xe9 en revue\n".encode("latin-1"))
+            with self.assertRaisesRegex(ValueError, r"gate\.yaml: not UTF-8 text \(byte 23\)"):
+                load_policy(path)
+
     def test_a_policy_written_as_0_false_or_an_empty_list_is_refused_not_judged_by_the_defaults(self):
         from secure_mlops.gate import parse_policy
         # `or {}` read every empty value as "no settings": a gate file holding 0, false, [] or '' judged by the defaults

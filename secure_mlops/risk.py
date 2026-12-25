@@ -105,7 +105,11 @@ def load(model_name: str, directory: str | Path | None = None) -> RiskEntry:
     path = register / f"{model_name}.yaml"
     if not path.exists():
         raise RiskError(f"{model_name} has no risk register entry ({path}); add one before promoting")
-    entry = parse(yamlfile.parse(path.read_text(), str(path), RiskError), str(path))
+    try:
+        text = path.read_bytes().decode("utf-8")
+    except UnicodeDecodeError as exc:       # a ValueError that names no file, and no flag names the risk entry
+        raise RiskError(f"{path}: not UTF-8 text (byte {exc.start}); expected a YAML risk entry") from None
+    entry = parse(yamlfile.parse(text, str(path), RiskError), str(path))
     if entry.name != model_name:
         raise RiskError(f"{path}: entry is for {entry.name}, not {model_name}")
     return entry

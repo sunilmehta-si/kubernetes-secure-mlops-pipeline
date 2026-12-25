@@ -72,4 +72,8 @@ def parse(text: str, source: str = "config") -> TrainConfig:
 
 
 def load(path: str | Path) -> TrainConfig:
-    return parse(Path(path).read_text(), str(path))
+    try:
+        text = Path(path).read_bytes().decode("utf-8")
+    except UnicodeDecodeError as exc:       # a ValueError that names no file, and smlops train reads three
+        raise ConfigError(f"{path}: not UTF-8 text (byte {exc.start}); expected a YAML training config") from None
+    return parse(text, str(path))

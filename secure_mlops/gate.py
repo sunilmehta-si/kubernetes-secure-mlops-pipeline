@@ -64,7 +64,11 @@ def parse_policy(text: str, source: str = "gate policy") -> GatePolicy:
 
 
 def load_policy(path: str | Path) -> GatePolicy:
-    return parse_policy(Path(path).read_text(), str(path))
+    try:
+        text = Path(path).read_bytes().decode("utf-8")
+    except UnicodeDecodeError as exc:       # a ValueError that names no file, and smlops train reads three
+        raise ValueError(f"{path}: not UTF-8 text (byte {exc.start}); expected a YAML gate policy") from None
+    return parse_policy(text, str(path))
 
 
 def _floor(name, value, limit, higher_is_better=True) -> Check:

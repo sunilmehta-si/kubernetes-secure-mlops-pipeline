@@ -1126,3 +1126,19 @@ class VersionsWithoutPinsCliTests(unittest.TestCase):
         self.assertIn(f"smlops: cannot read the pins in {missing}: No such file or directory", err.getvalue())
         self.assertIn("run it in a checkout of the repository", err.getvalue())
         self.assertEqual(out.getvalue(), "")
+
+
+class TrainSettingsNotUtf8CliTests(unittest.TestCase):
+    def test_a_config_or_gate_file_that_is_not_utf8_is_named(self):
+        import tempfile
+        from contextlib import redirect_stderr
+        from pathlib import Path
+        root = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as d:
+            bad = Path(d, "latin1.yaml")
+            bad.write_bytes("# r\xe9vis\xe9\n".encode("latin-1"))
+            for flag, other, good in (("--config", "--gate", "configs/gate.yaml"), ("--gate", "--config", "configs/train.yaml")):
+                with self.subTest(flag=flag), redirect_stderr(io.StringIO()) as err:
+                    self.assertEqual(main(["train", "--data", d, flag, str(bad), other, str(root / good),
+                                           "--tracking-uri", f"sqlite:///{d}/mlflow.db", "-o", str(Path(d, "out"))]), 2)
+                    self.assertIn(f"smlops: {bad}: not UTF-8 text (byte 3)", err.getvalue())

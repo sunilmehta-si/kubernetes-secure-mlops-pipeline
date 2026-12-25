@@ -80,3 +80,16 @@ class NotAMappingTests(unittest.TestCase):
                 parse(text, "t.yaml")
         for text in ("", "# defaults\n", "{}\n"):              # nothing set: the defaults, as before
             self.assertEqual(parse(text, "t.yaml"), TrainConfig())
+
+
+class NotUtf8Tests(unittest.TestCase):
+    def test_a_config_that_is_not_utf8_is_a_config_error_naming_the_file(self):
+        # read_text raised UnicodeDecodeError: smlops train printed the codec's reason and no file, though it reads a
+        # config, a gate policy and a risk entry
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d, "train.yaml")
+            path.write_bytes("# r\xe9gularisation\nc: 4.0\n".encode("latin-1"))
+            with self.assertRaisesRegex(ConfigError, r"train\.yaml: not UTF-8 text \(byte 3\)"):
+                load(path)
+            path.write_text("# régularisation\nc: 2.0\n", encoding="utf-8")
+            self.assertEqual(load(path).c, 2.0)
