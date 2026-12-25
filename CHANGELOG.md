@@ -2,6 +2,28 @@
 
 ## [Unreleased]
 
+### Security
+- A signed model that names `Registered_Model_Meta`, in any case, as its model file is refused. On a file system
+  that ignores case (macOS, Windows) the name opened the unsigned bookkeeping file, which could be swapped after
+  signing.
+- Personal-data scan: a card, IBAN or phone number set with no-break spaces or en dashes is found, and so is a phone
+  number with its area code in brackets. A two-letter name is hidden whole in a finding. A Turkish İ or a Kelvin
+  sign in an IBAN-shaped run no longer stops the scan of the whole split, and a long run of pasted numbers is
+  searched in seconds, not minutes.
+
+### Fixed
+- `smlops drift` counts words as the model and the live check read them: accents stripped, any script. A batch of
+  accented tickets recommended retraining, and a half-Cyrillic one passed.
+- A drift policy or gate policy written as `0`, `false` or `[]` is refused; it was read as the defaults.
+- `smlops versions` counts a release's 14 days from today's date in UTC. East of UTC a release read as adoptable
+  hours before CI agreed. Without `deploy/versions.env` (an installed package) it says so, where it ended in a
+  traceback.
+- A setting below 0.0001, `c: 0.00001` say, reaches the pipeline steps as a number. It passed `smlops train` and
+  then failed in the step as the text `1e-05`.
+- A tickets file with a header and no rows, a config, gate policy or risk entry that is not UTF-8, and a `pipeline
+  compile` output KFP cannot write are messages that name the file, not tracebacks.
+- The governance diagram names `smlops train` as what enforces the evaluation gate; there is no `smlops gate`.
+
 ## [0.11.0] - 2026-12-22
 
 Two more review rounds, each fix with a test, and a pipeline image on Python 3.13 without pip. Empty keys and empty
