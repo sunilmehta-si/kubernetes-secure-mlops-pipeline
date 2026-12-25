@@ -114,6 +114,8 @@ def _iban_in(value: str) -> str | None:
 
 def _mask(value: str, keep: int = 2) -> str:
     chars = [c for c in value if not c.isspace()]
+    if len(chars) <= 2 * keep:      # a two-letter name: its kept ends are all of it, so nothing is kept
+        return "***"
     return "".join(chars[:keep]) + "*" * max(3, len(chars) - 2 * keep) + "".join(chars[-keep:])
 
 

@@ -210,3 +210,13 @@ class PiiTests(unittest.TestCase):
         for text in ("delivered (01 12 2026) at 10", "error (0) 404 500", "see section (012) 34", "ref (0123) 4567"):
             with self.subTest(text=text):
                 self.assertEqual(scan(text), [])
+
+    def test_a_two_letter_name_is_not_printed_whole_between_the_stars(self):
+        # a name keeps its first and last letter in a report; for Jo, Li or Ed that is the whole name, so "J***o" was
+        # the copy of personal data the report promises not to be
+        for text, name in (("Regards, Jo", "Jo"), ("hi Li, the app crashes on login", "Li"), ("this is Ed", "Ed")):
+            with self.subTest(text=text):
+                (finding,) = scan(text)
+                self.assertEqual((finding.kind, finding.masked), ("name", "***"))
+        self.assertEqual(summary(["Regards, Jo"]), (1, {"name": 1}, ["name ***"]))
+        self.assertEqual([f.masked for f in scan("Regards, Tom")], ["T***m"])        # a letter is hidden: as before
