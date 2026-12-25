@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import math
 import re
+import unicodedata
 from collections import Counter
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
@@ -22,7 +23,9 @@ from . import yamlfile
 from .data import CHANNELS, LABELS, TIERS
 from .train import features
 
-WORD = re.compile(r"[a-z]+")
+# Runs of letters in any script: [a-z]+ found no words at all in a ticket written in another script, so a wave of
+# them lowered the new-word rate instead of raising it.
+WORD = re.compile(r"[^\W\d_]+")
 LEVELS = ("ok", "warn", "alert")
 SHARES = ("new_word_rate_warn", "new_word_rate_alert", "max_accuracy_drop")
 COLUMNS = ("channel", "tier", "text")       # what a batch and its reference must have; label is optional
@@ -81,8 +84,15 @@ def psi(reference: Counter, current: Counter, floor: float = 1e-4) -> float:
     return total
 
 
+def words(text: str) -> list[str]:
+    """Lowercased, with accents stripped as the model's vectorizer strips them, so "café" is its known word "cafe".
+    The batch check and the live one (serve/live_drift.py) both count these, so they agree on what a new word is."""
+    decomposed = unicodedata.normalize("NFKD", text.lower())
+    return WORD.findall("".join(ch for ch in decomposed if not unicodedata.combining(ch)))
+
+
 def _words(texts) -> list[str]:
-    return [w for t in texts for w in WORD.findall(t.lower())]
+    return [w for t in texts for w in words(t)]
 
 
 def _level(value: float, warn: float, alert: float) -> str:
@@ -121,8 +131,8 @@ def check(model, reference: pd.DataFrame, current: pd.DataFrame, policy: DriftPo
     checks.append({"name": "psi[predicted team]", "value": round(value, 4),
                    "level": _level(value, policy.psi_warn, policy.psi_alert)})
     vocab = set(_words(reference["text"]))
-    words = _words(current["text"])
-    rate = sum(w not in vocab for w in words) / max(1, len(words))
+    found = _words(current["text"])
+    rate = sum(w not in vocab for w in found) / max(1, len(found))
     checks.append({"name": "new word rate", "value": round(rate, 4),
                    "level": _level(rate, policy.new_word_rate_warn, policy.new_word_rate_alert)})
     labels = current["label"].fillna("").astype(str).str.strip() if "label" in current else pd.Series("", current.index)
