@@ -1076,3 +1076,18 @@ class LoadKeyOnTwoLinesCliTests(unittest.TestCase):
             main(["load", "--url", "http://127.0.0.1:9/x", "--api-key-file", str(Path(d, "key"))])
             self.assertEqual(run.call_args.args[1], "smk_a")
         self.assertIn("is not one API key: it holds whitespace or a line break inside", err.getvalue())
+
+
+class PipelineCompileOutputCliTests(unittest.TestCase):
+    def test_an_output_name_kfp_cannot_write_is_refused_with_a_message_not_a_traceback(self):
+        # KFP writes .yaml, .yml or .json and raises ValueError for any other name: -o pipeline.txt was a traceback
+        import tempfile
+        from contextlib import redirect_stderr
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as d, redirect_stderr(io.StringIO()) as err:
+            for name in ("pipeline.txt", "pipeline", "pipeline.YAML"):
+                with self.subTest(name=name):
+                    self.assertEqual(main(["pipeline", "compile", "-o", str(Path(d, name))]), 2)
+                    self.assertFalse(Path(d, name).exists())
+            self.assertIn(f'smlops: The output path {Path(d, "pipeline.txt")} should end with ".yaml".', err.getvalue())
+            self.assertEqual(main(["pipeline", "compile", "-o", str(Path(d, "pipeline.yaml"))]), 0)

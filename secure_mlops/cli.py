@@ -313,6 +313,9 @@ def _cmd_pipeline(args: argparse.Namespace) -> int:
         compiler.Compiler().compile(training_pipeline, args.output)
     except OSError as exc:
         return _cannot_write(exc, args.output)
+    except ValueError as exc:             # KFP writes .yaml, .yml or .json and refuses any other file name
+        print(f"smlops: {exc}", file=sys.stderr)
+        return 2
     print(f"smlops: wrote {args.output}", file=sys.stderr)
     return 0
 
