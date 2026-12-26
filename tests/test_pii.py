@@ -156,3 +156,67 @@ class PiiTests(unittest.TestCase):
                 self.assertEqual([(f.kind, f.masked) for f in scan(text)],
                                  [("email", address[0] + "*" * (len(address) - 2) + address[-1])])
         self.assertEqual(scan("ping @support or me@ later"), [])
+
+    def test_a_letter_that_only_looks_latin_in_an_iban_shaped_run_is_not_a_crash(self):
+        # with case ignored [A-Z] also takes the Turkish "İ" and the Kelvin sign "K", which are no base-36 digits:
+        # the mod-97 check raised ValueError and the scan of the whole split stopped on that one ticket
+        for text in ("hesap İB12 3456 7890 1234 kapalı", "ref AB12 345\u212a 6789 please", "sipariş Tİ12 3456 7890"):
+            with self.subTest(text=text):
+                self.assertEqual(scan(text), [])
+        self.assertEqual([(f.kind, f.masked) for f in scan("İade için TR33 0006 1005 1978 6457 8413 26 lütfen")],
+                         [("IBAN", "TR**********************26")])
+
+    def test_a_number_set_with_no_break_spaces_or_typographic_dashes_is_found(self):
+        # a web page, a PDF or a banking app keeps a number on one line with no-break or thin spaces, non-breaking
+        # hyphens or en dashes between its groups. The card and IBAN patterns took only the plain space and hyphen,
+        # and the phone pattern only the plain hyphen, so a number pasted from one of them passed the gate unseen.
+        card, iban, phone = ("payment card", "41************11"), ("IBAN", "GB******************32"), ("phone", "41******34")
+        for text, found in (("card 4111\u00a01111\u00a01111\u00a01111 was charged twice", card),
+                            ("card 4111\u202f1111\u202f1111\u202f1111", card), ("card 4111\u20091111\u20091111\u20091111", card),
+                            ("card 4111\u20111111\u20111111\u20111111", card), ("card 4111\u20131111\u20131111\u20131111", card),
+                            ("IBAN GB82\u00a0WEST\u00a01234\u00a05698\u00a07654\u00a032 for the refund", iban),
+                            ("call (415)\u00a0555\u20110134 today", phone), ("call 415\u2013555\u20130134 today", phone)):
+            with self.subTest(text=text):
+                self.assertEqual([(f.kind, f.masked) for f in scan(text)], [found])
+        self.assertEqual([(f.kind, f.masked) for f in scan("Regards, Priya\u00a0Shah")], [("name", "P*******h")])
+        for text in ("invoices 41111111 \u2013 11111111 are open", "open 0900\u20131700, closed 1200\u20131300",
+                     "pages 4111\u00a0\u00a01111\u00a0\u00a01111\u00a0\u00a01111"):
+            with self.subTest(text=text):
+                self.assertEqual(scan(text), [])
+
+    def test_a_long_run_of_numbers_is_searched_for_a_card_in_seconds_not_minutes(self):
+        # every stretch of digit groups in a run was joined before its length was looked at: the work grew with the
+        # cube of the groups, so one ticket with a pasted column of 5,000 numbers held the scan for over a minute
+        # (68 s here) and one of 20,000 for most of an hour. Only stretches of 13 to 19 digits can be a card.
+        import time
+        started = time.perf_counter()
+        self.assertEqual([(f.kind, f.masked) for f in scan("7 " * 5000 + "and the card 4111 1111 1111 1111")],
+                         [("payment card", "41************11")])
+        self.assertLess(time.perf_counter() - started, 5)
+        # the longest stretch that is a card still wins, and the first of two as long
+        self.assertEqual(scan("4111 1111 1111 1111 0")[0].masked, "41************11")
+        self.assertEqual(scan("0 4111 1111 1111 1111 0")[0].masked, "04*************11")
+        self.assertEqual(scan("5500 0000 0000 0004 4111 1111 1111 1111")[0].masked, "55************04")
+
+    def test_a_national_number_with_its_area_code_in_brackets_is_a_phone(self):
+        # "(020) 7946 0958" is how a British or German number is written as often as not; brackets were known only
+        # around three digits followed by 3-4 (the North American form), so these were missed
+        for text, masked in (("call me on (020) 7946 0958 after 5", "02*******58"),
+                             ("my number is (0161) 496 0123", "01*******23"),
+                             ("ring (089)2345 6789 please", "08*******89"),
+                             ("fax (01632) 960-123", "01*******23")):
+            with self.subTest(text=text):
+                self.assertEqual([(f.kind, f.masked) for f in scan(text)], [("phone", masked)])
+        for text in ("delivered (01 12 2026) at 10", "error (0) 404 500", "see section (012) 34", "ref (0123) 4567"):
+            with self.subTest(text=text):
+                self.assertEqual(scan(text), [])
+
+    def test_a_two_letter_name_is_not_printed_whole_between_the_stars(self):
+        # a name keeps its first and last letter in a report; for Jo, Li or Ed that is the whole name, so "J***o" was
+        # the copy of personal data the report promises not to be
+        for text, name in (("Regards, Jo", "Jo"), ("hi Li, the app crashes on login", "Li"), ("this is Ed", "Ed")):
+            with self.subTest(text=text):
+                (finding,) = scan(text)
+                self.assertEqual((finding.kind, finding.masked), ("name", "***"))
+        self.assertEqual(summary(["Regards, Jo"]), (1, {"name": 1}, ["name ***"]))
+        self.assertEqual([f.masked for f in scan("Regards, Tom")], ["T***m"])        # a letter is hidden: as before

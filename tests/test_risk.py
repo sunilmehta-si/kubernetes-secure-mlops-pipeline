@@ -114,3 +114,14 @@ class RiskTests(unittest.TestCase):
                 self.assertEqual(register_dir(), Path("configs/models"))
         with mock.patch.dict(os.environ, {"SMLOPS_RISK_DIR": "/app/configs/models"}):
             self.assertEqual(register_dir(), Path("/app/configs/models"))
+
+    def test_an_entry_that_is_not_utf8_is_a_risk_error_naming_the_file(self):
+        # an owner or a use typed with an accent in a Windows editor: the run stopped on the codec's reason alone,
+        # with nothing to say it was the risk entry, a file the command line never names
+        with tempfile.TemporaryDirectory() as d:
+            text = yaml.safe_dump({**ENTRY, "owner": "José"}, allow_unicode=True)
+            Path(d, "ticket-router.yaml").write_bytes(text.encode("latin-1"))
+            with self.assertRaisesRegex(RiskError, r"ticket-router\.yaml: not UTF-8 text \(byte \d+\)"):
+                load("ticket-router", d)
+            Path(d, "ticket-router.yaml").write_text(text, encoding="utf-8")
+            self.assertEqual(load("ticket-router", d).owner, "José")

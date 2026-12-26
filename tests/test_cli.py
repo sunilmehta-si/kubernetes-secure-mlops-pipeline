@@ -1076,3 +1076,69 @@ class LoadKeyOnTwoLinesCliTests(unittest.TestCase):
             main(["load", "--url", "http://127.0.0.1:9/x", "--api-key-file", str(Path(d, "key"))])
             self.assertEqual(run.call_args.args[1], "smk_a")
         self.assertIn("is not one API key: it holds whitespace or a line break inside", err.getvalue())
+
+
+class PipelineCompileOutputCliTests(unittest.TestCase):
+    def test_an_output_name_kfp_cannot_write_is_refused_with_a_message_not_a_traceback(self):
+        # KFP writes .yaml, .yml or .json and raises ValueError for any other name: -o pipeline.txt was a traceback
+        import tempfile
+        from contextlib import redirect_stderr
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as d, redirect_stderr(io.StringIO()) as err:
+            for name in ("pipeline.txt", "pipeline", "pipeline.YAML"):
+                with self.subTest(name=name):
+                    self.assertEqual(main(["pipeline", "compile", "-o", str(Path(d, name))]), 2)
+                    self.assertFalse(Path(d, name).exists())
+            self.assertIn(f'smlops: The output path {Path(d, "pipeline.txt")} should end with ".yaml".', err.getvalue())
+            self.assertEqual(main(["pipeline", "compile", "-o", str(Path(d, "pipeline.yaml"))]), 0)
+
+
+class DataValidateNoTicketsCliTests(unittest.TestCase):
+    def test_a_csv_with_a_header_and_no_tickets_fails_the_contract_with_a_message(self):
+        import tempfile
+        from contextlib import redirect_stderr
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as d, redirect_stderr(io.StringIO()) as err:
+            export = Path(d, "export.csv")
+            export.write_text("ticket_id,text,channel,tier,label\n")
+            self.assertEqual(main(["data", "validate", str(export)]), 1)
+        self.assertIn("problem(s) in 0 tickets", err.getvalue())
+        self.assertIn("label: only 0 'billing' tickets (need 20)", err.getvalue())
+
+
+class VersionsWithoutPinsCliTests(unittest.TestCase):
+    def test_no_versions_env_is_an_error_with_a_message_not_a_traceback(self):
+        # the pipeline image installs the package without deploy/: smlops versions there was a FileNotFoundError
+        import tempfile
+        from contextlib import redirect_stderr, redirect_stdout
+        from pathlib import Path
+        from unittest import mock
+
+        from secure_mlops import versions
+        with tempfile.TemporaryDirectory() as d, redirect_stdout(io.StringIO()) as out, \
+                redirect_stderr(io.StringIO()) as err, \
+                mock.patch.object(versions, "github_latest", side_effect=AssertionError("no lookup without pins")):
+            missing = Path(d, "deploy", "versions.env")
+            with mock.patch.object(versions, "VERSIONS", missing):
+                self.assertEqual(main(["versions", "--strict"]), 2)
+            with mock.patch.object(versions, "VERSIONS", Path(d)):          # not a file
+                self.assertEqual(main(["versions"]), 2)
+        self.assertIn(f"smlops: cannot read the pins in {missing}: No such file or directory", err.getvalue())
+        self.assertIn("run it in a checkout of the repository", err.getvalue())
+        self.assertEqual(out.getvalue(), "")
+
+
+class TrainSettingsNotUtf8CliTests(unittest.TestCase):
+    def test_a_config_or_gate_file_that_is_not_utf8_is_named(self):
+        import tempfile
+        from contextlib import redirect_stderr
+        from pathlib import Path
+        root = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as d:
+            bad = Path(d, "latin1.yaml")
+            bad.write_bytes("# r\xe9vis\xe9\n".encode("latin-1"))
+            for flag, other, good in (("--config", "--gate", "configs/gate.yaml"), ("--gate", "--config", "configs/train.yaml")):
+                with self.subTest(flag=flag), redirect_stderr(io.StringIO()) as err:
+                    self.assertEqual(main(["train", "--data", d, flag, str(bad), other, str(root / good),
+                                           "--tracking-uri", f"sqlite:///{d}/mlflow.db", "-o", str(Path(d, "out"))]), 2)
+                    self.assertIn(f"smlops: {bad}: not UTF-8 text (byte 3)", err.getvalue())

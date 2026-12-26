@@ -89,8 +89,10 @@ def _load_checked(path: str, uri: str):
         raise UnsafeModelError(f"{uri} must name its model file inside the model directory, not {file!r}; "
                                "refusing to load it")
     # and the registry's bookkeeping file is inside it, but left out of the signature: a model file under that name
-    # could be swapped after signing and the model would still verify
-    if (root / file).resolve().relative_to(root).parts[:1] in [(name,) for name in REGISTRY_BOOKKEEPING]:
+    # could be swapped after signing and the model would still verify. The name is compared without case: where the
+    # file system ignores it (macOS, Windows), Registered_Model_Meta opens that same unsigned file.
+    first = (root / file).resolve().relative_to(root).parts[:1]
+    if first and first[0].casefold() in REGISTRY_BOOKKEEPING:
         raise UnsafeModelError(f"{uri} names {file!r} as its model file, which the model's signature leaves out; "
                                "refusing to load it")
     return mlflow.sklearn.load_model(path)

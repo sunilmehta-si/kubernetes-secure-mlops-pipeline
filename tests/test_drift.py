@@ -169,3 +169,31 @@ class DriftTests(unittest.TestCase):
                         load_policy(Path(d, "d.yaml"))
             Path(d, "d.yaml").write_text("psi_warn: 0.25\npsi_alert: 0.25\n")        # equal: no warn band, by choice
             self.assertEqual(load_policy(Path(d, "d.yaml")).psi_warn, 0.25)
+
+    def test_a_policy_file_that_is_a_scalar_or_an_empty_list_is_refused_not_read_as_the_defaults(self):
+        # `- psi_warn: 0.1` was refused as not a mapping, but `0`, `false`, `''` and `[]` count as empty and were read
+        # as no thresholds set: the batch was then judged against the defaults, as the serving objectives once were
+        with tempfile.TemporaryDirectory() as d:
+            for text in ("0\n", "false\n", "''\n", "[]\n"):
+                with self.subTest(text=text):
+                    Path(d, "d.yaml").write_text(text)
+                    with self.assertRaisesRegex(ValueError, "d.yaml: expected a mapping of drift settings"):
+                        load_policy(Path(d, "d.yaml"))
+            for text in ("", "# nothing set\n", "{}\n"):         # no thresholds set: the defaults, as before
+                Path(d, "d.yaml").write_text(text)
+                self.assertEqual(load_policy(Path(d, "d.yaml")), DriftPolicy())
+
+    def test_words_are_counted_as_the_model_and_the_live_check_read_them(self):
+        # the batch check split text on [a-z]+ alone. An accented word became new ones ("café" read as "caf"), though
+        # the model's vectorizer strips the accent and reads the word it knows: a batch the model routed exactly as
+        # before scored a new-word rate of 0.54 and started retraining. And a ticket in another script held no words
+        # at all, so a wave of them left the rate where it was, which the live check stopped doing long ago.
+        def result(b):
+            return {c["name"]: c["value"] for c in check(MODEL, SPLITS.train, b, DriftPolicy())["checks"]}
+        clean = batch(0.0)
+        accented = clean.assign(text=clean["text"].str.replace("e", "é"))
+        self.assertEqual(result(accented), result(clean))
+        foreign = clean.copy()
+        foreign.loc[foreign.index[:300], "text"] = "не могу войти в аккаунт после обновления"
+        self.assertGreater(result(foreign)["new word rate"], 0.25)       # it stayed at 0.0041
+        self.assertLess(result(clean)["new word rate"], 0.01)

@@ -210,6 +210,33 @@ class VersionsTests(unittest.TestCase):
                                fetch_all=lambda repo: upstream)
         self.assertFalse(aged[0].pinned_early)                                    # its own release is old enough
 
+    def test_a_release_is_as_old_in_any_time_zone_as_it_is_in_utc(self):
+        # GitHub gives the publication time in UTC and its date was compared with the machine's own: ahead of UTC a
+        # release counted as 14 days old up to 14 hours early, and behind UTC up to 12 hours late, so a laptop and CI
+        # disagreed on the same release. At any moment one of these two zones is on another date than UTC.
+        import time
+        from datetime import datetime, timedelta, timezone
+
+        def restore(value=os.environ.get("TZ")):
+            os.environ.pop("TZ", None) if value is None else os.environ.update(TZ=value)
+            time.tzset()
+        self.addCleanup(restore)
+        for zone in ("AHEAD-14", "BEHIND12"):                    # POSIX names: 14 hours ahead of UTC, 12 behind
+            os.environ["TZ"] = zone
+            time.tzset()
+            utc_today = datetime.now(timezone.utc).date()
+            for age, too_new in ((14, False), (13, True)):
+                upstream = versions.Release("v4.3.2", utc_today - timedelta(days=age))
+                rows = versions.report({"HELM_VERSION": "v4.3.1"}, fetch=lambda repo: upstream)
+                with self.subTest(zone=zone, age=age):
+                    self.assertEqual(rows[0].checked_on, utc_today)
+                    self.assertEqual(rows[0].too_new, too_new)
+                    self.assertEqual(versions.Row("HELM_VERSION", "helm/helm", "v4.3.1", "v4.3.2", "patch",
+                                                  upstream.published).too_new, too_new)
+            pinned = versions.report({"HELM_VERSION": "v4.3.2"},
+                                     fetch=lambda repo: versions.Release("v4.3.2", utc_today - timedelta(days=14)))
+            self.assertFalse(pinned[0].pinned_early, zone)        # 14 days old in UTC: not pinned early anywhere
+
     def test_a_release_without_a_date_is_never_held_back(self):
         rows = versions.report({"HELM_VERSION": "v4.3.0"}, fetch=lambda repo: "v4.3.1", today=date(2026, 10, 27))
         self.assertTrue(rows[0].behind)

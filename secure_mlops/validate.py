@@ -79,7 +79,8 @@ def validate(frame: pd.DataFrame) -> Report:
                                    f"(more than {MAX_LABEL_SHARE:.0%})")
     if _text_column(frame, "ticket_id"):
         # the id is free text, kept in every split file: an export keyed by the customer's email address
-        emails = int(frame["ticket_id"].map(lambda v: _personal("ticket_id", v)).sum())
+        # counted in Python: over no rows, pandas sums a text column's map to '' and not to 0
+        emails = sum(_personal("ticket_id", v) for v in frame["ticket_id"])
         if emails:
             report.problems.append(f"ticket_id: {emails} ticket(s) contain personal data (email: {emails})")
     if _text_column(frame, "text"):

@@ -37,7 +37,7 @@ GATES = [
     ("G2", "Reproducibility", "Can we rebuild this model?", "same inputs, same model", "params + data hashes",
      "ML engineer", "MLflow run tags", "partial", "secure_mlops/tracking.py"),
     ("G3", "Evaluation gate", "Is it better than what runs?", "floors, no regression", "gate.json, gate.md",
-     "ML engineer", "smlops gate, exit 1", "built", "secure_mlops/gate.py"),
+     "ML engineer", "smlops train, exit 1", "built", "secure_mlops/gate.py"),
     ("G4", "Release approval", "Did someone else approve it?", "second-person review", "promotion request, PR",
      "approver, not author", "CODEOWNERS; branch rules", "partial", ".github/CODEOWNERS"),
     ("G5", "Supply chain", "Is the artifact what we built?", "signed, provenance, CVEs", "signature, provenance",

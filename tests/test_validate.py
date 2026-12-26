@@ -106,3 +106,13 @@ class PersonalDataTests(unittest.TestCase):
             self.assertNotIn("900123", p)
         # numeric ids pass the card checksum one time in ten: only an email address in an id is personal data
         self.assertTrue(validate(frame(seed=1234567)).ok)
+
+    def test_a_file_of_a_header_and_no_tickets_is_reported_not_a_crash(self):
+        # the count of email ids summed a text column: over no rows pandas answers '' and int('') raised, so an export
+        # with its header and nothing else was a traceback in data validate, not "only 0 'billing' tickets"
+        import io
+        f = pd.read_csv(io.StringIO("ticket_id,text,channel,tier,label\n"), dtype=str, keep_default_na=False)
+        report = validate(f)
+        self.assertEqual(report.rows, 0)
+        self.assertIn("label: only 0 'billing' tickets (need 20)", report.problems)
+        self.assertFalse(any("personal data" in p or "duplicate" in p for p in report.problems), report.problems)

@@ -20,10 +20,16 @@ EMAIL = re.compile(r"\b[\w.%+-]+@[\w-]+(?:\.[\w-]+)*\.[^\W\d_]{2,}\b")
 # +country code (or 00 and the country code, as Europe and India dial abroad: 0044 20 ...) and 7-14 more digits, the
 # trunk 0 in brackets allowed after it (+44 (0)20 ...), or 10-11 digits
 # written as a phone number (with spaces, dots or dashes): 3-3-4 ((415)555-0134, 415.555.0134), or a national
-# number after its trunk 0 (020 7946 0958, 07700 900123), whose digit count is checked in scan
+# number after its trunk 0 (020 7946 0958, 07700 900123, or the area code in brackets: (020) 7946 0958), whose digit
+# count is checked in scan
 PHONE = re.compile(r"(?<![\w#])(?:(?:\+\d{1,3}|00[1-9]\d{0,2}(?=[\s.-]))[\s.-]?(?:\(0\)[\s.-]?)?\d(?:[\s.-]?\d){6,13}"
                    r"|(?:\(\d{3}\)[\s.-]?|\(?\d{3}\)?[\s.-])\d{3}[\s.-]\d{4}"
-                   r"|(?P<national>0\d{1,5}(?:[\s.-]\d{2,6}){1,3}))(?!\w)")
+                   r"|(?P<national>(?:\(0\d{1,5}\)[\s.-]?|0\d{1,5}[\s.-])\d{2,6}(?:[\s.-]\d{2,6}){0,2}))(?!\w)")
+# The spaces and dashes a web page, a PDF or a banking app sets inside a number to keep it on one line: no-break,
+# figure, thin and narrow no-break spaces, and the hyphen, non-breaking hyphen, figure dash and en dash. scan reads
+# each as the plain space or hyphen these patterns know, one character for one, so nothing else in the text moves.
+_AS_TYPED = str.maketrans({**dict.fromkeys("\u00a0\u2007\u2009\u202f", " "),
+                           **dict.fromkeys("\u2010\u2011\u2012\u2013", "-")})
 # A run of digit groups split by single spaces or dashes; the card number is found inside it (see _card_in)
 CARD = re.compile(r"(?<!\d)\d+(?:[ -]\d+)*(?!\d)")
 # Written in capitals or not; the mod-97 check, made on the capitalised value, keeps out words that look like one
@@ -70,12 +76,18 @@ def _card_in(run: str) -> str | None:
     """The longest stretch of whole digit groups in a run that is a card number (13-19 digits, Luhn). A card is often
     written next to another number, an expiry, a CVV or a reference, and the run as a whole then fails the check."""
     groups = re.split(r"[ -]", run)
-    for size in range(len(groups), 0, -1):
-        for start in range(len(groups) - size + 1):
-            digits = "".join(groups[start:start + size])
-            if 13 <= len(digits) <= 19 and _luhn(digits):
-                return digits
-    return None
+    best = (0, None)                            # (groups, digits) of the longest stretch so far, the first if equal
+    for start in range(len(groups)):
+        digits = ""
+        # Only stretches of up to 19 digits are looked at, at most 19 groups from each start: joining every stretch
+        # of a run first took time with the cube of its groups, minutes for one pasted column of numbers.
+        for size, group in enumerate(groups[start:start + 19], 1):
+            digits += group
+            if len(digits) > 19:
+                break
+            if len(digits) >= 13 and size > best[0] and _luhn(digits):
+                best = (size, digits)
+    return best[1]
 
 
 def _iban_ok(value: str) -> bool:
@@ -83,7 +95,10 @@ def _iban_ok(value: str) -> bool:
     if not 15 <= len(s) <= 34:
         return False
     rearranged = s[4:] + s[:4]
-    return int("".join(str(int(ch, 36)) for ch in rearranged)) % 97 == 1
+    try:
+        return int("".join(str(int(ch, 36)) for ch in rearranged)) % 97 == 1
+    except ValueError:      # "İ" or the Kelvin sign: [A-Z] takes them when case is ignored, base 36 does not
+        return False
 
 
 def _iban_in(value: str) -> str | None:
@@ -99,10 +114,13 @@ def _iban_in(value: str) -> str | None:
 
 def _mask(value: str, keep: int = 2) -> str:
     chars = [c for c in value if not c.isspace()]
+    if len(chars) <= 2 * keep:      # a two-letter name: its kept ends are all of it, so nothing is kept
+        return "***"
     return "".join(chars[:keep]) + "*" * max(3, len(chars) - 2 * keep) + "".join(chars[-keep:])
 
 
 def scan(text: str) -> list[Finding]:
+    text = text.translate(_AS_TYPED)
     found = [Finding("email", _mask(m.group(), 1)) for m in EMAIL.finditer(text)]
     ibans = [(m.start(), m.start() + len(v), v) for m in IBAN.finditer(text) if (v := _iban_in(m.group()))]
     taken = []                                  # spans of cards and IBANs, whose digit groups are not phones

@@ -21,7 +21,7 @@ import re
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -67,6 +67,12 @@ MIN_RELEASE_AGE_DAYS = 14
 UNREADABLE = (OSError, http.client.HTTPException, ValueError, KeyError, TypeError, AttributeError)
 
 
+def utc_today() -> date:
+    """Today's date in UTC, the zone GitHub gives publication times in. With the machine's own date a release turned
+    14 days old hours earlier east of UTC than in CI, and a pin taken on the report's word was then flagged there."""
+    return datetime.now(timezone.utc).date()
+
+
 @dataclass(frozen=True)
 class Release:
     tag: str
@@ -107,7 +113,7 @@ class Row:
     @property
     def too_new(self) -> bool:
         """Behind, but the newer release is younger than MIN_RELEASE_AGE_DAYS."""
-        return self.behind and self.adoptable_on is not None and (self.checked_on or date.today()) < self.adoptable_on
+        return self.behind and self.adoptable_on is not None and (self.checked_on or utc_today()) < self.adoptable_on
 
     @property
     def pinned_on(self) -> date | None:
@@ -124,7 +130,7 @@ class Row:
     def pinned_early(self) -> bool:
         """The pinned release is younger than MIN_RELEASE_AGE_DAYS: it was bumped to before it could be adopted,
         whether or not a newer release has come out since."""
-        return self.pinned_adoptable_on is not None and (self.checked_on or date.today()) < self.pinned_adoptable_on
+        return self.pinned_adoptable_on is not None and (self.checked_on or utc_today()) < self.pinned_adoptable_on
 
     @property
     def adopt_now(self) -> bool:
@@ -252,7 +258,7 @@ def report(pins: dict[str, str], fetch: Fetch | None = None, today: date | None 
     if fetch_all is None and fetch is None:
         fetch_all = github_stable
     fetch = fetch or github_latest
-    today = today or date.today()
+    today = today or utc_today()
     rows = []
     for component, repo in COMPONENTS.items():
         if component not in pins:

@@ -269,12 +269,12 @@ def _run_local(args: argparse.Namespace) -> int:
     from .config import ConfigError, load
     from .data import DataSpec
     from .gate import load_policy
-    from .pipeline import training_pipeline
+    from .pipeline import as_parameter, training_pipeline
     try:
         DataSpec(n=args.n, seed=args.seed, drift=args.drift)            # what data generate refuses, the data step would
         load(args.config), load_policy(args.gate)                      # fail fast, before any step runs
-        train_config = json.dumps(yaml.safe_load(Path(args.config).read_text()), sort_keys=True)
-        gate_policy = json.dumps(yaml.safe_load(Path(args.gate).read_text()), sort_keys=True)
+        train_config = as_parameter(yaml.safe_load(Path(args.config).read_text()))
+        gate_policy = as_parameter(yaml.safe_load(Path(args.gate).read_text()))
     except (ConfigError, OSError, ValueError) as exc:
         print(f"smlops: {exc}", file=sys.stderr)
         return 2
@@ -313,6 +313,9 @@ def _cmd_pipeline(args: argparse.Namespace) -> int:
         compiler.Compiler().compile(training_pipeline, args.output)
     except OSError as exc:
         return _cannot_write(exc, args.output)
+    except ValueError as exc:             # KFP writes .yaml, .yml or .json and refuses any other file name
+        print(f"smlops: {exc}", file=sys.stderr)
+        return 2
     print(f"smlops: wrote {args.output}", file=sys.stderr)
     return 0
 
@@ -703,10 +706,16 @@ def _cmd_verify_image(args: argparse.Namespace) -> int:
 
 
 def _cmd_versions(args: argparse.Namespace) -> int:
+    from . import versions
     from .versions import (MIN_RELEASE_AGE_DAYS, VersionsError, as_json, load_pins, markdown, node_image_listed,
                            report)
     try:
         pins = load_pins()
+    except OSError as exc:              # an installed package, as in the pipeline image, has no deploy/ beside it
+        print(f"smlops: cannot read the pins in {versions.VERSIONS}: {exc.strerror or exc}; run it in a checkout of "
+              f"the repository", file=sys.stderr)
+        return 2
+    try:
         rows = report(pins)
         node_ok = node_image_listed(pins)
     except VersionsError as exc:

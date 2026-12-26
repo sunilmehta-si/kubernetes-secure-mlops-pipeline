@@ -155,3 +155,26 @@ class SafeLoadTests(unittest.TestCase):
             verify(path, Path(d) / "m.sig.json", public)            # still verifies: the file is not covered
             with self.assertRaisesRegex(UnsafeModelError, "signature"):
                 load(str(path))
+
+    def test_the_unsigned_file_named_in_other_capitals_is_refused_too(self):
+        # on a file system that ignores case (macOS, Windows) "Registered_Model_Meta" opens registered_model_meta, the
+        # one file the signature leaves out: the name passed the check, the swapped file verified and was loaded
+        from sklearn.dummy import DummyClassifier
+
+        from secure_mlops.signing import generate_keys, sign, verify
+        swapped = DummyClassifier(strategy="constant", constant="security").fit([[0]], ["security"])
+        with tempfile.TemporaryDirectory() as d:
+            path, other = Path(d) / "m", Path(d) / "other"
+            save_model(MODEL, path)
+            save_model(swapped, other)
+            (path / "model.skops").rename(path / "registered_model_meta")
+            meta = yaml.safe_load((path / "MLmodel").read_text())
+            private, public = generate_keys(Path(d) / "keys")
+            for name in ("Registered_Model_Meta", "REGISTERED_MODEL_META", "./Registered_model_meta"):
+                meta["flavors"]["sklearn"]["pickled_model"] = name
+                (path / "MLmodel").write_text(yaml.safe_dump(meta))
+                sign(path, Path(d) / "m.sig.json", private)
+                shutil.copy(other / "model.skops", path / "registered_model_meta")
+                verify(path, Path(d) / "m.sig.json", public)        # still verifies: the file is not covered
+                with self.subTest(pickled_model=name), self.assertRaisesRegex(UnsafeModelError, "signature"):
+                    load(str(path))

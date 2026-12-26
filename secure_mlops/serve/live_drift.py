@@ -10,22 +10,10 @@ and thresholds as `smlops drift` apply (configs/drift.yaml), so batch and live c
 """
 from __future__ import annotations
 
-import re
 import threading
-import unicodedata
 from collections import Counter, deque
 
-from ..drift import psi
-
-# Runs of letters in any script: [a-z]+ found no words at all in a ticket written in another script, so a wave of
-# them lowered the new-word rate instead of raising it.
-WORD = re.compile(r"[^\W\d_]+")
-
-
-def words(text: str) -> list[str]:
-    """Lowercased, with accents stripped as the model's vectorizer strips them, so "café" is its known word "cafe"."""
-    decomposed = unicodedata.normalize("NFKD", text.lower())
-    return WORD.findall("".join(ch for ch in decomposed if not unicodedata.combining(ch)))
+from ..drift import psi, words      # words: one definition of a word for the batch check and this one
 
 
 def model_vocabulary(model) -> frozenset[str]:

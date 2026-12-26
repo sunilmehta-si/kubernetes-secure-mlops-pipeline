@@ -11,6 +11,7 @@ string annotations it produces for artifact types.
 """
 import json
 import os
+import re
 from pathlib import Path
 
 import yaml
@@ -21,11 +22,22 @@ IMAGE = os.environ.get("SMLOPS_IMAGE", "").strip() or "ghcr.io/sunilmehta-si/kub
 ROOT = Path(__file__).resolve().parents[1]
 
 
+# A JSON string, or a number written with an exponent and no decimal point (the second alternative).
+_BARE_EXPONENT = re.compile(r'"(?:[^"\\]|\\.)*"|(?<![\d.])(-?\d+)(e[-+]\d+)')
+
+
+def as_parameter(settings) -> str:
+    """Settings as one line of JSON, which the steps read as YAML. JSON writes 0.00001 as 1e-05, and PyYAML reads
+    a number as one only with a decimal point: the step would get the text '1e-05'. Such numbers are given their
+    point (1.0e-05), which is the same number in JSON and in YAML; strings are left as they are."""
+    return _BARE_EXPONENT.sub(lambda m: f"{m[1]}.0{m[2]}" if m[1] else m[0], json.dumps(settings, sort_keys=True))
+
+
 def _default(name: str) -> str:
     """A committed config as one line of JSON (which YAML parsers read too). The KFP compiler copies defaults into
     a comment header, and a multi-line default breaks out of the comment and makes the compiled YAML invalid."""
     path = ROOT / "configs" / name
-    return json.dumps(yaml.safe_load(path.read_text()), sort_keys=True) if path.exists() else "{}"
+    return as_parameter(yaml.safe_load(path.read_text())) if path.exists() else "{}"
 
 
 @dsl.component(base_image=IMAGE, install_kfp_package=False)
