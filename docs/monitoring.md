@@ -53,7 +53,8 @@ Feedback is the input to the next training run, so it is guarded like one:
   and a confirmed one cannot be reopened.
 - It spends the client's ticket budget, so it cannot flood the endpoint either. More tickets than the client's
   burst are refused (413), since waiting would never let them through.
-- The audit line records the count and how many were correct, never the teams or the ticket text.
+- The audit line records the count and how many were correct, never the teams or the ticket text. Refused feedback
+  leaves a line too, with the client and the status: a run of 403s names who confirms tickets it never sent.
 
 The server keeps a window of 500 confirmed tickets and reports accuracy once it holds 100, with the drop below the
 model's own held-out accuracy (signed into the model with its reference profile) and recall per team, since one

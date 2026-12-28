@@ -63,7 +63,7 @@ The bundle layout is what KServe mounts at `/mnt/models` from the model image:
 | Live drift of its own traffic against the training profile signed into the model ([monitoring](monitoring.md)) | [`serve/live_drift.py`](../secure_mlops/serve/live_drift.py) |
 | Feedback: agents' confirmed teams, only from the client that asked, once each, within its ticket budget; live accuracy and recall per team against the signed held-out accuracy | [`serve/feedback.py`](../secure_mlops/serve/feedback.py) |
 | Every response and audit line names the model version and the digest of its signature | [`serve/app.py`](../secure_mlops/serve/app.py) |
-| Audit log: one JSON line per request with the calling client, never the ticket text | `smlops.audit` logger |
+| Audit log: one JSON line per request with the calling client, a refused one with its status, never the ticket text | `smlops.audit` logger |
 | Prometheus metrics: requests by status, latency, tickets by team, model identity, live drift | `/metrics` |
 
 Hold the local server to the serving objectives from another terminal, with the key printed above (it goes in on

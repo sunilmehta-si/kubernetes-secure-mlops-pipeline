@@ -40,7 +40,8 @@ from .ratelimit import TicketLimiter
 MAX_INSTANCES = 64
 MAX_TEXT = 2000
 MAX_BODY_BYTES = 256 * 1024
-# One JSON line per prediction: which model answered, for whom, how fast. Never the ticket text.
+# One JSON line per prediction or feedback request that presented a key: which model answered, for whom, how fast, or
+# with which status it was refused. Never the ticket text.
 AUDIT = logging.getLogger("smlops.audit")
 REQUEST_ID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 
@@ -167,20 +168,30 @@ def create_app(served: ServedModel, api_keys: dict[str, str], limiter: TicketLim
         predicting = request.url.path.endswith(":predict")
         feeding = request.method == "POST" and request.url.path.endswith(":feedback")
 
+        keyed = request.method == "POST" and request.url.path.endswith((":predict", ":feedback"))
+        client = request.state.client = authenticate(api_keys, _bearer(request)) if keyed else None
+
+        def audit_refusal(status: int) -> None:
+            """Name the client of a request that got no answer: who is over its budget, or confirms tickets it never
+            sent, can only be read here. A request without a valid key has no client to name."""
+            if client is not None:
+                AUDIT.info(json.dumps({"event": "refused", "request": "feedback" if feeding else "predict",
+                                       "status": status, "client": client, "model": served.name,
+                                       "version": served.version, "digest": served.digest}, sort_keys=True))
+
         def refuse(status: int, detail: str, headers: dict | None = None) -> JSONResponse:
             if predicting:                       # every refused prediction is counted, whichever check refused it
                 requests.labels(str(status)).inc()
             if feeding:                          # and every refused feedback, with why: key guessing shows here too
                 feedback_requests.labels({401: "no-key", 413: "too-large"}[status]).inc()
+            audit_refusal(status)
             return JSONResponse({"detail": detail}, status_code=status, headers=headers)
 
         declared = request.headers.get("content-length")
         if declared is not None and (not declared.isdigit() or int(declared) > MAX_BODY_BYTES):
             return refuse(413, f"request body over {MAX_BODY_BYTES} bytes")
-        if request.method == "POST" and request.url.path.endswith((":predict", ":feedback")):
-            request.state.client = authenticate(api_keys, _bearer(request))
-            if request.state.client is None:   # before a byte of the body is read
-                return refuse(401, "a valid API key is required", {"WWW-Authenticate": "Bearer"})
+        if keyed and client is None:           # before a byte of the body is read
+            return refuse(401, "a valid API key is required", {"WWW-Authenticate": "Bearer"})
         if request.method == "POST":
             # Read at most MAX_BODY_BYTES + 1: a body sent without a Content-Length (chunked) used to be read in full
             # before its size was checked, so one request could fill the server's memory.
@@ -200,10 +211,13 @@ def create_app(served: ServedModel, api_keys: dict[str, str], limiter: TicketLim
                 latency.observe(time.perf_counter() - started)
             if feeding:                      # neither counted nor refused for a reason: it failed
                 feedback_requests.labels("error").inc()
+            audit_refusal(500)
             raise
         if predicting:
             requests.labels(str(response.status_code)).inc()
             latency.observe(time.perf_counter() - started)
+        if response.status_code >= 400:
+            audit_refusal(response.status_code)
         return response
 
     @app.exception_handler(RequestValidationError)
