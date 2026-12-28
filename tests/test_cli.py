@@ -230,6 +230,12 @@ class RetrainCheckCliTests(unittest.TestCase):
         self.assertEqual(self.run_check('["alerts"]')[0], 2)
         self.assertEqual(self.run_check('{"alerts": ["x"]}')[0], 2)
 
+    def test_a_payload_nested_too_deeply_is_refused_with_a_message(self):
+        # json.loads gives up on it with a RecursionError, which is no ValueError: it was a traceback
+        code, _, err = self.run_check('{"alerts": ' + "[" * 100_000 + "]" * 100_000 + "}")
+        self.assertEqual(code, 2)
+        self.assertIn("nested too deeply", err)
+
     def test_alerts_that_are_not_a_list_are_garbage_not_a_traceback(self):
         for payload in ('{"alerts": null}', '{"alerts": 3}'):
             with self.subTest(payload=payload):

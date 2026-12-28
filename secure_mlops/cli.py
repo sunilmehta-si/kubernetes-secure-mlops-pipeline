@@ -795,6 +795,9 @@ def _cmd_retrain_check(args: argparse.Namespace) -> int:
         if not isinstance(payload, dict):
             raise ValueError("the payload must be a JSON object")
         reasons = retrain_reasons(payload)
+    except RecursionError:                      # from json.loads, and not a ValueError
+        print("smlops: not an Alertmanager payload: nested too deeply", file=sys.stderr)
+        return 2
     except (OSError, ValueError, AttributeError) as exc:
         print(f"smlops: not an Alertmanager payload: {exc}", file=sys.stderr)
         return 2
