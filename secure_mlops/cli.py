@@ -330,6 +330,9 @@ def _cmd_verify(args: argparse.Namespace) -> int:
     if not args.public_key.strip():          # registry.load would take an empty key as "no key" and check nothing
         print("smlops: --public-key is empty; a model is only verified against a key", file=sys.stderr)
         return 2
+    if args.version is not None and not args.version.strip():     # the champion would be verified in its place
+        print("smlops: --version is empty; leave it out to verify the alias, or name the version", file=sys.stderr)
+        return 2
     mlflow.set_tracking_uri(args.tracking_uri)
     try:
         version = registry.Version(args.model_name, args.version) if args.version else \

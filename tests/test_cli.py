@@ -694,6 +694,26 @@ class VerifyEmptyKeyCliTests(unittest.TestCase):
         self.assertIn("--public-key is empty", err.getvalue())
 
 
+class VerifyEmptyVersionCliTests(unittest.TestCase):
+    def test_an_empty_version_is_refused_not_read_as_the_champion(self):
+        # `--version "$VERSION"` with the variable unset verified the champion instead, and exited 0 for a version
+        # nobody had looked at
+        from contextlib import redirect_stderr
+        from unittest import mock
+
+        from secure_mlops import registry
+        with redirect_stderr(io.StringIO()) as err, mock.patch("mlflow.MlflowClient"), \
+                mock.patch.object(registry, "by_alias", return_value=registry.Version("ticket-router", "1")) as alias, \
+                mock.patch.object(registry, "load") as load:
+            for version in ("", "  "):
+                with self.subTest(version=version):
+                    self.assertEqual(main(["verify", "--version", version, "--public-key", "k.pem"]), 2)
+            alias.assert_not_called()
+            load.assert_not_called()
+            self.assertEqual(main(["verify", "--public-key", "k.pem"]), 0)          # left out: the champion, as before
+        self.assertIn("--version is empty", err.getvalue())
+
+
 class VersionsPinnedEarlyThenSupersededCliTests(unittest.TestCase):
     def test_strict_fails_on_a_young_pin_though_a_newer_release_is_out(self):
         # a pin bumped to a release two days old passed --strict as soon as a newer, also young, release appeared
