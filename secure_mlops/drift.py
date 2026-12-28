@@ -130,6 +130,13 @@ def check(model, reference: pd.DataFrame, current: pd.DataFrame, policy: DriftPo
         value = psi(Counter(values["reference"]), Counter(values["batch"]))
         checks.append({"name": f"psi[{column}]", "value": round(value, 4),
                        "level": _level(value, policy.psi_warn, policy.psi_alert)})
+    # A ticket without text is an export that lost the column, or part of it: the model routes every blank to the same
+    # team, so the predicted-team PSI would alert and start retraining, while no words at all read as no new ones.
+    for side, frame in (("reference", reference), ("batch", current)):
+        blank = int((frame["text"].fillna("").astype(str).str.strip() == "").sum())
+        if blank:
+            raise ValueError(f"the {side} has no text on {blank} of {len(frame)} ticket(s); drift is judged on what "
+                             "tickets say")
     pred_ref, pred_cur = Counter(model.predict(features(reference))), Counter(model.predict(features(current)))
     value = psi(pred_ref, pred_cur)
     checks.append({"name": "psi[predicted team]", "value": round(value, 4),

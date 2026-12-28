@@ -197,3 +197,16 @@ class DriftTests(unittest.TestCase):
         foreign.loc[foreign.index[:300], "text"] = "не могу войти в аккаунт после обновления"
         self.assertGreater(result(foreign)["new word rate"], 0.25)       # it stayed at 0.0041
         self.assertLess(result(clean)["new word rate"], 0.01)
+
+    def test_tickets_without_text_are_refused_not_an_alert(self):
+        # an export that lost its text column's content (blank, or NaN from a join) was judged: every blank ticket was
+        # routed to one team, a predicted-team PSI that starts retraining, and NaN ended in an AttributeError
+        clean = batch(0.0)
+        half = clean.copy()
+        half.loc[half.index[:300], "text"] = "  "
+        for bad, count in ((clean.assign(text=""), 600), (half, 300), (clean.assign(text=float("nan")), 600)):
+            with self.subTest(count=count), \
+                    self.assertRaisesRegex(ValueError, f"the batch has no text on {count} of 600 ticket"):
+                check(MODEL, SPLITS.train, bad, DriftPolicy(), REF_ACC)
+        with self.assertRaisesRegex(ValueError, "the reference has no text"):
+            check(MODEL, SPLITS.train.assign(text=""), clean, DriftPolicy(), REF_ACC)
