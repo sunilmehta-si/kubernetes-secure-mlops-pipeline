@@ -322,6 +322,25 @@ class AdmissionDrillTests(unittest.TestCase):
                     self.assertEqual(failed_line, f"failed={failed}")
                     self.assertIn("kind: Pod", Path(d, "manifest").read_text())
 
+    def test_a_refusal_by_another_policy_first_is_asked_again(self):
+        # Two policies refuse an image by tag. The API server asks both webhooks at once and returns one refusal, and
+        # on a cluster run that was the signature policy's: rejected, but the policy drilled had proven nothing yet.
+        other, ours = "denied: verify-model-signatures", "denied: require-registry-and-digest"
+        script = ("set -euo pipefail\nfailed=0\n" + function("drill-admission.sh", "pod")
+                  + function("drill-admission.sh", "expect_denied")
+                  + 'expect_denied "an image by tag" require-registry-and-digest p i:v1; echo "failed=$failed"\n')
+        for answers, verdict, failed in (((other, other, ours), "PASS", 0), ((other,) * 30, "FAIL", 1),
+                                         ((other, "created"), "FAIL: an image by tag was admitted", 1)):
+            with self.subTest(answers=answers[:3]), tempfile.TemporaryDirectory() as d:
+                Path(d, "answers").write_text("\n".join(answers) + "\n")
+                stub(d, "kubectl", f"cat >/dev/null; a=$(head -1 '{d}/answers'); sed 1d '{d}/answers' > '{d}/rest'\n"
+                                   f"mv '{d}/rest' '{d}/answers'; echo \"$a\"; [ \"$a\" = created ]")
+                run = subprocess.run(["bash", "-c", script], env={**os.environ, "PATH": f"{d}:/usr/bin:/bin"},
+                                     capture_output=True, text=True)
+                self.assertEqual(run.returncode, 0, run.stderr)
+                self.assertTrue(run.stdout.startswith(verdict), run.stdout)
+                self.assertTrue(run.stdout.endswith(f"failed={failed}\n"), run.stdout)
+
     def test_verify_image_passes_only_when_it_refuses_for_the_drilled_reason(self):
         # Step 1c counted any failure of smlops verify-image as a pass: smlops missing from PATH (127), cosign
         # missing, or a registry that could not answer all read "refused the unsigned image", proving nothing.

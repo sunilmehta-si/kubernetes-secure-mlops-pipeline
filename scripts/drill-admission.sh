@@ -46,13 +46,16 @@ pushed() {   # repository:tag, already pushed -> repository@sha256:digest, as th
 }
 
 expect_denied() {   # label, policy name, pod name, image. Never at the end of a pipe: failed=1 would be lost there
-  if out="$(pod "$3" "$4" | kubectl apply -f - 2>&1)"; then
-    echo "FAIL: $1 was admitted"; failed=1
-  elif grep -q "$2" <<<"$out"; then
-    echo "PASS: $1 rejected by $2"
-  else
-    echo "FAIL: $1 rejected, but not by $2: $out"; failed=1
-  fi
+  # Two policies may refuse the same pod (an image by tag has no digest to verify either). The API server asks their
+  # webhooks at once and returns one refusal, so a refusal by another policy is asked again until this one answers.
+  for _ in {1..20}; do
+    if out="$(pod "$3" "$4" | kubectl apply -f - 2>&1)"; then
+      echo "FAIL: $1 was admitted"; failed=1; return
+    elif grep -q "$2" <<<"$out"; then
+      echo "PASS: $1 rejected by $2"; return
+    fi
+  done
+  echo "FAIL: $1 rejected, but not by $2: $out"; failed=1
 }
 
 # 1. unsigned: the same kind of image, pushed but never signed
