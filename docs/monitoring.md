@@ -64,8 +64,9 @@ retraining, when live accuracy is more than 0.03 below the held-out bar for 30 m
 them (`min_batch`): a ticket nobody re-routed is not a wrong prediction. TicketRouterNoFeedback warns when a day
 passes without any.
 
-`smlops audit-summary` reads the predictor's audit log and shows, per client, the tickets sent and how many agents
-confirmed correct, and per model digest the requests answered: the first thing to check after an accuracy alert.
+`smlops audit-summary` reads the predictor's audit log and shows, per client, the tickets sent, how many agents
+confirmed correct and how many requests were refused, and per model digest the requests answered: the first thing to
+check after an accuracy or a rate-limit alert.
 
 ## Alerts
 
