@@ -275,3 +275,17 @@ class PiiTests(unittest.TestCase):
         ids = random.Random(7)
         dashed = [f for _ in range(20000) for f in scan(str(uuid.UUID(int=ids.getrandbits(128)))) if f.kind == "IBAN"]
         self.assertEqual(dashed, [])
+
+    def test_an_identifier_with_an_invisible_character_inside_is_found(self):
+        # web pages put soft hyphens and zero-width spaces into long words and numbers so that they can wrap, and a
+        # copy keeps them: the address or card looks whole in the ticket, but no pattern matched it
+        for text, found in (("mail jane.doe@\u200bexample.\u200bcom today", ("email", "j******************m")),
+                            ("mail jane.doe@exam\u00adple.com today", ("email", "j******************m")),
+                            ("card 4111\u200b1111\u200b1111\u200b1111", ("payment card", "41************11")),
+                            ("card 4111\u20601111\u20601111\u20601111", ("payment card", "41************11")),
+                            ("my name is Pri\u00adya Shah", ("name", "P*******h"))):
+            with self.subTest(text=ascii(text)):
+                self.assertEqual([(f.kind, f.masked) for f in scan(text)], [found])
+        # a zero-width space between two words still parts them
+        self.assertEqual([f.kind for f in scan("call\u200b020 7946 0958\u200bafter 5")], ["phone"])
+        self.assertEqual(scan("order\u200b 4821\u200b of 12\u00ad34"), [])

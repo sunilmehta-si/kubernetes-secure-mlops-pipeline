@@ -32,6 +32,10 @@ PHONE = re.compile(r"(?<![\w#])(?:(?:\+\d{1,3}|00[1-9]\d{0,2}(?=[\s.-]))[\s.-]?(
 # each as the plain space or hyphen these patterns know, one character for one, so nothing else in the text moves.
 _AS_TYPED = str.maketrans({**dict.fromkeys("\u00a0\u2007\u2009\u202f", " "),
                            **dict.fromkeys("\u2010\u2011\u2012\u2013", "-")})
+# Characters that show nothing. A soft hyphen or a joiner is only ever inside a word; a zero-width space is where a web
+# page lets a long word break, so it is dropped only between two digits or beside the @, dot or dash of an address, and
+# still parts two words elsewhere.
+_INVISIBLE = re.compile(r"[\u00ad\u200c\u200d\u2060\ufeff]+|(?<=\d)\u200b+(?=\d)|(?<=[@._-])\u200b+|\u200b+(?=[@._-])")
 # A run of digit groups split by single spaces or dashes; the card number is found inside it (see _card_in)
 CARD = re.compile(r"(?<!\d)\d+(?:[ -]\d+)*(?!\d)")
 # The same number written with dots, as phone numbers are; scan reads the dots as spaces. Only four groups of four, so
@@ -142,7 +146,7 @@ def _mask(value: str, keep: int = 2) -> str:
 
 def scan(text: str) -> list[Finding]:
     # Composed first: macOS writes é as e and a combining accent, which is no letter to the patterns below
-    text = unicodedata.normalize("NFC", text).translate(_AS_TYPED)
+    text = unicodedata.normalize("NFC", _INVISIBLE.sub("", text)).translate(_AS_TYPED)
     text = DOTTED_CARD.sub(lambda m: m.group().replace(".", " "), text)
     found = [Finding("email", _mask(m.group(), 1)) for m in EMAIL.finditer(text)]
     ibans = _ibans(text)
