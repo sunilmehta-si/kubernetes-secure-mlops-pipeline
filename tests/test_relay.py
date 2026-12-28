@@ -3,6 +3,7 @@ import json
 import tempfile
 import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
@@ -172,6 +173,38 @@ class RelayTests(unittest.TestCase):
         self.assertEqual(client.post("/alerts", json=DRIFT, headers=AUTH).status_code, 502)
         self.assertTrue(client.post("/alerts", json=DRIFT, headers=AUTH).json()["dispatched"])
         self.assertIn('smlops_relay_retrain_requests_total{outcome="failed"} 1.0', client.get("/metrics").text)
+
+
+class SlowDispatchTests(unittest.TestCase):
+    def test_the_relay_answers_its_probe_and_scrape_while_a_dispatch_waits_for_github(self):
+        # The dispatch, up to 10 seconds of waiting, ran on the server's only event loop: meanwhile /healthz and
+        # /metrics went unanswered, so a slow GitHub made the relay look down. A second alert still waits its turn: a
+        # dispatch in progress may fail, and then the second one must start the run, not be dropped as a repeat.
+        waiting, release, sent = threading.Event(), threading.Event(), []
+
+        def slow_then_failing(event, payload):
+            sent.append(event)
+            if len(sent) == 1:
+                waiting.set()
+                release.wait(20)
+                raise DispatchError("GitHub could not be reached")
+        app = create_relay(slow_then_failing, KEYS)
+        with TestClient(app) as client, ThreadPoolExecutor(3) as pool:
+            try:
+                first = pool.submit(client.post, "/alerts", json=DRIFT, headers=AUTH)
+                self.assertTrue(waiting.wait(10))
+                second = pool.submit(client.post, "/alerts", json=DRIFT, headers=AUTH)
+                probe = pool.submit(client.get, "/healthz")
+                try:
+                    self.assertEqual(probe.result(timeout=5).status_code, 200)
+                except TimeoutError:
+                    self.fail("/healthz was not answered while a dispatch was in progress")
+                self.assertFalse(second.done())
+            finally:
+                release.set()
+            self.assertEqual(first.result(10).status_code, 502)
+            self.assertTrue(second.result(10).json()["dispatched"])
+        self.assertEqual(len(sent), 2)
 
 
 class FakeGitHub(BaseHTTPRequestHandler):

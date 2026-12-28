@@ -16,11 +16,11 @@ drift-alert. Everything else is acknowledged and dropped.
 """
 from __future__ import annotations
 
+import asyncio
 import http.client
 import json
 import logging
 import re
-import threading
 import time
 import urllib.error
 import urllib.request
@@ -28,6 +28,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import PlainTextResponse
 from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, Counter, generate_latest
 
@@ -112,7 +113,7 @@ def create_relay(dispatch: Dispatch, api_keys: dict[str, str], cooldown_seconds:
     """api_keys: {sha256 of token: client id}, as loaded by serve.auth.load."""
     app = FastAPI(title="smlops alert relay", docs_url=None, redoc_url=None, openapi_url=None)
     state = {"last": None}
-    lock = threading.Lock()
+    lock = asyncio.Lock()
     metrics = CollectorRegistry()
     outcomes = Counter("smlops_relay_retrain_requests", "Retrain requests from Alertmanager, by outcome", ["outcome"],
                        registry=metrics)
@@ -155,22 +156,22 @@ def create_relay(dispatch: Dispatch, api_keys: dict[str, str], cooldown_seconds:
         if not alerts:
             return {"retrain": False, "dispatched": False}
         reasons = retrain_reasons({"alerts": alerts})
-        with lock:
+        async with lock:                 # one at a time: a repeat waits to learn whether the run it repeats started
             now = clock()
             if state["last"] is not None and now - state["last"] < cooldown_seconds:
                 LOG.info(json.dumps({"event": "retrain-suppressed", "reasons": reasons}))
                 outcomes.labels("suppressed").inc()
                 return {"retrain": True, "dispatched": False, "reason": "cooldown"}
-            previous, state["last"] = state["last"], now
-        try:
-            dispatch(EVENT_TYPE, {"alerts": alerts})
-        except Exception as exc:                 # noqa: BLE001 - any failure must release the cooldown and be counted
-            with lock:
-                state["last"] = previous       # a failed dispatch must not hold back the next alert
-            LOG.error(json.dumps({"event": "retrain-dispatch-failed", "error": str(exc)}))
-            outcomes.labels("failed").inc()
-            raise HTTPException(status_code=502, detail="the retraining trigger failed; Alertmanager will retry") \
-                from None
+            try:
+                # in a thread: waiting for GitHub on the event loop would leave the probe and the scrape unanswered
+                await run_in_threadpool(dispatch, EVENT_TYPE, {"alerts": alerts})
+            except Exception as exc:             # noqa: BLE001 - whatever failed, count it and answer 502
+                # and start no cooldown: a failed dispatch must not hold back the next alert
+                LOG.error(json.dumps({"event": "retrain-dispatch-failed", "error": str(exc)}))
+                outcomes.labels("failed").inc()
+                raise HTTPException(status_code=502, detail="the retraining trigger failed; Alertmanager will retry") \
+                    from None
+            state["last"] = now
         outcomes.labels("dispatched").inc()
         LOG.info(json.dumps({"event": "retrain-dispatched", "reasons": reasons}))
         return {"retrain": True, "dispatched": True, "reasons": reasons}
