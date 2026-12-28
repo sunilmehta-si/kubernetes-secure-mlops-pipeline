@@ -1065,6 +1065,38 @@ class DriftEmptyKeyCliTests(unittest.TestCase):
         self.assertIn("--public-key is empty", err.getvalue())
 
 
+class DriftUnreadableFileCliTests(unittest.TestCase):
+    def test_the_file_that_cannot_be_read_is_named(self):
+        # smlops drift reads a reference, a batch and a policy: an empty batch stopped it with "No columns to parse
+        # from file" and a Latin-1 policy with "can't decode byte 0xe9", and neither said which of the three it was
+        import tempfile
+        from contextlib import redirect_stderr
+        from pathlib import Path
+        from unittest import mock
+
+        from secure_mlops import registry
+        header = "ticket_id,text,channel,tier,label\n"
+        with tempfile.TemporaryDirectory() as d:
+            good, empty, latin = Path(d, "good.csv"), Path(d, "empty.csv"), Path(d, "latin.csv")
+            good.write_text(header)
+            empty.write_text("")
+            latin.write_bytes((header + "T1,caf\xe9 order,chat,free,billing\n").encode("latin-1"))
+            policy = Path(d, "drift.yaml")
+            policy.write_bytes("psi_warn: 0.1   # d\xe9cid\xe9\n".encode("latin-1"))
+            for reference, current, config, message in (
+                    (empty, good, "configs/drift.yaml", f"cannot read {empty} as a tickets CSV"),
+                    (good, empty, "configs/drift.yaml", f"cannot read {empty} as a tickets CSV"),
+                    (good, latin, "configs/drift.yaml", f"cannot read {latin} as a tickets CSV"),
+                    (good, good, policy, f"{policy}: not UTF-8 text (byte 19)")):
+                with self.subTest(message=message), redirect_stderr(io.StringIO()) as err, \
+                        mock.patch("mlflow.MlflowClient"), mock.patch("mlflow.get_run"), \
+                        mock.patch.object(registry, "by_alias", return_value=registry.Version("ticket-router", "1")), \
+                        mock.patch.object(registry, "load"):
+                    self.assertEqual(main(["drift", "--reference", str(reference), "--current", str(current),
+                                           "--policy", str(config)]), 2)
+                    self.assertIn(message, err.getvalue())
+
+
 class TrainEmptyKeyCliTests(unittest.TestCase):
     def test_an_empty_signing_or_public_key_is_refused_not_read_as_not_set(self):
         # an empty --signing-key registered an unsigned model and an empty --public-key compared against a champion

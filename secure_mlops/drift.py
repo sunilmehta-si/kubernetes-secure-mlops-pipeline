@@ -44,7 +44,11 @@ class DriftPolicy:
 
 
 def load_policy(path: str | Path) -> DriftPolicy:
-    data = yamlfile.parse(Path(path).read_text(), str(path))
+    try:
+        text = Path(path).read_bytes().decode("utf-8")
+    except UnicodeDecodeError as exc:       # a ValueError that names no file, and smlops drift reads three
+        raise ValueError(f"{path}: not UTF-8 text (byte {exc.start}); expected a YAML drift policy") from None
+    data = yamlfile.parse(text, str(path))
     if data is None:                        # an empty file: the defaults; 0, false, '' or [] are refused below
         data = {}
     if not isinstance(data, dict):
