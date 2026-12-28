@@ -12,6 +12,7 @@ and street addresses still need a statistical tool such as Presidio and are not 
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections import Counter
 from dataclasses import dataclass
 
@@ -121,7 +122,8 @@ def _mask(value: str, keep: int = 2) -> str:
 
 
 def scan(text: str) -> list[Finding]:
-    text = text.translate(_AS_TYPED)
+    # Composed first: macOS writes é as e and a combining accent, which is no letter to the patterns below
+    text = unicodedata.normalize("NFC", text).translate(_AS_TYPED)
     found = [Finding("email", _mask(m.group(), 1)) for m in EMAIL.finditer(text)]
     ibans = [(m.start(), m.start() + len(v), v) for m in IBAN.finditer(text) if (v := _iban_in(m.group()))]
     taken = []                                  # spans of cards and IBANs, whose digit groups are not phones

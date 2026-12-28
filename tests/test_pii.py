@@ -232,3 +232,15 @@ class PiiTests(unittest.TestCase):
         for text in ("up +5 (12) today", "score +10 (2026) 12", "+3 (45) 6789 points", "a+1 (2) = 3"):
             with self.subTest(text=text):
                 self.assertEqual(scan(text), [])
+
+    def test_an_accent_written_as_a_combining_mark_reads_as_the_accented_letter(self):
+        # text copied from a macOS file name or a PDF holds e and U+0301 for é. The mark is no letter to the patterns:
+        # josé@example.com and Élodie Durand were missed in that form, and Zoë Brown was cut to "Zoe"
+        import unicodedata
+        for text in ("write to josé@example.com today", "Regards, Élodie Durand", "Hi Zoë Brown, the app crashes",
+                     "Dear Ms Núñez, the refund never came"):
+            decomposed = unicodedata.normalize("NFD", text)
+            with self.subTest(text=text):
+                self.assertNotEqual(decomposed, text)
+                self.assertEqual(scan(decomposed), scan(text))
+                self.assertEqual(len(scan(decomposed)), 1)
