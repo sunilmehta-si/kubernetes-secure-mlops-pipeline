@@ -12,6 +12,21 @@
   number with its area code in brackets. A two-letter name is hidden whole in a finding. A Turkish İ or a Kelvin
   sign in an IBAN-shaped run no longer stops the scan of the whole split, and a long run of pasted numbers is
   searched in seconds, not minutes.
+- The admission drill fails when the cluster admits an unsigned image or an image by tag. It printed FAIL and exited
+  0, so the cluster workflow stayed green.
+- A model is promoted only over the champion the gate compared it with. When another run or a rollback moved the
+  alias in between, `smlops train` now stops with exit 2 and leaves the model as challenger.
+- `smlops verify-image` refuses provenance that names no source commit, and an image flag that is given but empty.
+  `smlops verify` refuses an empty `--version`, which had checked the champion instead. `smlops provenance` refuses
+  an ML-BOM of another model or version.
+- A promotion request is refused for a `gate.json` that says passed beside a failed check or no check, and for
+  scores that are NaN or infinite.
+- The relay keeps the GitHub token out of its log when the token file holds a second line.
+- The audit log has a line for a request with a valid key that is refused or fails, with the client and the status.
+  `smlops audit-summary` counts them per client in a last column.
+- Personal-data scan: an international number with its area code in brackets, a card with dots, an IBAN with dashes
+  or after a reference shaped like one, accents written as combining marks, and characters that show nothing inside
+  a word or number.
 
 ### Fixed
 - `smlops drift` counts words as the model and the live check read them: accents stripped, any script. A batch of
@@ -25,6 +40,19 @@
 - A tickets file with a header and no rows, a config, gate policy or risk entry that is not UTF-8, and a `pipeline
   compile` output KFP cannot write are messages that name the file, not tracebacks.
 - The governance diagram names `smlops train` as what enforces the evaluation gate; there is no `smlops gate`.
+- JSON nested too deep is a 400 from the relay, a 422 from the model server and a message from `smlops
+  retrain-check`. It was a 500, which counted towards the critical TicketRouterErrors alert, or a traceback.
+- The relay refuses text that cannot be encoded before it starts a retraining run, not after, and answers its probe
+  and scrape while a dispatch waits for GitHub.
+- `smlops load` refuses to judge a run whose requests were redirected (a login page passed as a fast server), and an
+  API key outside ASCII.
+- `smlops drift` refuses a batch or reference with tickets that have no text, allows an accuracy drop of exactly the
+  limit, and names the file it cannot read.
+- `smlops retire` marks a model retired last, so a registry that fails on the way leaves one that can be retired
+  again.
+- `smlops versions` flags a pin that is itself too new also when the latest release is not.
+- A settings file with an impossible date (`2027-02-30`) is named, not a bare Python error.
+- The runbook of TicketRouterAccuracyDropped reads the whole audit log, not the last ten lines of each pod.
 
 ## [0.11.0] - 2026-12-22
 
