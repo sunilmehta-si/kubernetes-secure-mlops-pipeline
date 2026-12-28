@@ -100,6 +100,28 @@ class LoadTests(unittest.TestCase):
                    timeout=1)
         self.assertEqual((dead["errors"], dead["status_counts"]), (3, {"0": 3}))
 
+    def test_a_redirected_run_is_refused_not_judged_on_the_page_it_leads_to(self):
+        # requests follows a 302 by turning the POST into a GET: a login page or a proxy's landing page answered 200 to
+        # every request, and the run passed as a fast, error-free model that was never asked anything
+        class Redirect(FakeEndpoint):
+            def do_POST(self):                           # noqa: N802
+                self.rfile.read(int(self.headers["Content-Length"]))
+                self.send_response(302)
+                self.send_header("Location", "/login")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def do_GET(self):                            # noqa: N802
+                self._answer(200, {"page": "please sign in"})
+        server = RoomyServer(("127.0.0.1", 0), Redirect)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        report = run(f"http://127.0.0.1:{server.server_port}/predict", "smk_test", requests_total=6, concurrency=2)
+        self.assertEqual(report["status_counts"], {"302": 6})
+        with self.assertRaisesRegex(LoadError, r"6 of 6 requests were redirected \(6x 302\)"):
+            judge(report, ServingObjectives(min_requests=5))
+
     def test_too_few_requests_are_not_judged_and_the_committed_objectives_load(self):
         objectives = load_objectives(ROOT / "configs/serving.yaml")
         self.assertEqual(objectives, ServingObjectives())

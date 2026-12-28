@@ -5,9 +5,9 @@ The report gives p50/p95/p99 latency, throughput and the error rate, and the ver
 rate with the objectives. A run can be paced (`rate`, requests a second) to stay inside the client's ticket
 budget: a throttled request (429) means the run measured the rate limiter and not the server, so the verdict
 refuses it instead of passing it (the first cluster run of the drill was 77% 429s and still looked green). So does
-any other refusal: a wrong key or model name would otherwise pass as a fast, error-free server. Prometheus measures
-the same latencies from inside the server; the cluster drill checks that the two views agree, so neither the client
-nor the server can hide a slow path.
+any other refusal, and a redirect: a wrong key, model name or address would otherwise pass as a fast, error-free
+server. Prometheus measures the same latencies from inside the server; the cluster drill checks that the two views
+agree, so neither the client nor the server can hide a slow path.
 """
 from __future__ import annotations
 
@@ -76,7 +76,8 @@ def _one(session: requests.Session, url: str, headers: dict, body: dict, timeout
     """(seconds, status); status 0 means no answer at all."""
     started = time.perf_counter()
     try:
-        response = session.post(url, json=body, headers=headers, timeout=timeout)
+        # a redirect is an answer, not followed: a 302 turns the POST into a GET, and the page it leads to is no model
+        response = session.post(url, json=body, headers=headers, timeout=timeout, allow_redirects=False)
         status = response.status_code
     except requests.RequestException:
         status = 0
@@ -139,6 +140,11 @@ def judge(report: dict, objectives: ServingObjectives) -> dict:
                         + ", ".join(f"{n}x {s}" for s, n in sorted(refused.items())) + "): the run measured how the "
                         "server turns a request away, not how it answers one; check the key, the model name and the "
                         "body")
+    redirected = {s: n for s, n in report.get("status_counts", {}).items() if s.startswith("3")}
+    if redirected:
+        raise LoadError(f"{sum(redirected.values())} of {report['requests']} requests were redirected ("
+                        + ", ".join(f"{n}x {s}" for s, n in sorted(redirected.items())) + "): the URL is not the "
+                        "model's own; give the address the server answers at, with its scheme")
     p95 = report.get("p95_ms_unrounded", report["latency_ms"]["p95"])    # judged unrounded, as the error rate is
     checks = [{"name": "p95 latency (ms)", "value": report["latency_ms"]["p95"], "limit": objectives.p95_ms,
                "passed": p95 <= objectives.p95_ms},
