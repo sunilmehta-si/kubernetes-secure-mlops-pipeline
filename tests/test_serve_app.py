@@ -94,6 +94,22 @@ class InputLimitTests(unittest.TestCase):
                 self.assertEqual(r.status_code, 422)
                 self.assertIn("detail", strict(r.text))
 
+    def test_a_body_nested_too_deeply_to_echo_is_refused_not_a_server_error(self):
+        # 6 KB of brackets parse, but walking them again to echo them in the 422 hit Python's recursion limit: the
+        # refusal itself was a 500, which counts towards the alert on failing predictions
+        client = TestClient(self.client.app, headers=AUTH, raise_server_exceptions=False)
+        deep = b"[" * 3000 + b"]" * 3000
+        for path, body in (("predict", b'{"instances": ' + deep + b"}"),
+                           ("predict", b'{"instances": [{"text": ' + deep + b"}]}"),
+                           ("feedback", b'{"request_id": "r-1", "teams": ' + deep + b"}")):
+            with self.subTest(path=path, body=body[:30]):
+                r = client.post(f"/v1/models/ticket-router:{path}", content=body,
+                                headers={"content-type": "application/json"})
+                self.assertEqual(r.status_code, 422)
+                self.assertEqual(r.json()["detail"][0]["loc"][0], "body")              # still says where and why
+                self.assertIn("should be", r.json()["detail"][0]["msg"])
+        self.assertFalse('smlops_predict_requests_total{status="500"}' in client.get("/metrics").text)
+
     def test_oversized_bodies_are_refused_before_parsing(self):
         from secure_mlops.serve.app import MAX_BODY_BYTES
         big = b'{"instances": [' + b'{"text": "x"},' * (MAX_BODY_BYTES // 14) + b'{"text": "x"}]}'

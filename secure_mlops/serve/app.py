@@ -210,7 +210,11 @@ def create_app(served: ServedModel, api_keys: dict[str, str], limiter: TicketLim
     async def invalid(request: Request, exc: RequestValidationError) -> JSONResponse:
         if request.method == "POST" and request.url.path.endswith(":feedback"):
             feedback_requests.labels("invalid").inc()
-        return _AsciiJSON({"detail": jsonable_encoder(exc.errors())}, status_code=422)
+        try:
+            return _AsciiJSON({"detail": jsonable_encoder(exc.errors())}, status_code=422)
+        except RecursionError:       # input nested deeper than it can be echoed: say what is wrong without it
+            errors = [{k: v for k, v in error.items() if k != "input"} for error in exc.errors()]
+            return _AsciiJSON({"detail": jsonable_encoder(errors)}, status_code=422)
 
     @app.exception_handler(StarletteHTTPException)       # FastAPI's own HTTPException is a subclass of it
     async def refused(request: Request, exc: StarletteHTTPException) -> JSONResponse:
