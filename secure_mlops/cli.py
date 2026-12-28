@@ -689,6 +689,11 @@ def _cmd_load(args: argparse.Namespace) -> int:
 
 def _cmd_verify_image(args: argparse.Namespace) -> int:
     from .images import ImageError, verify_image
+    for flag, value in (("--model-image", args.model_image), ("--server-image", args.server_image)):
+        if value is not None and not value.strip():        # given but empty: a failed read upstream, not "skip it"
+            print(f"smlops: {flag} is empty; leave it out to skip that image, an empty one is never verified",
+                  file=sys.stderr)
+            return 2
     if not args.model_image and not args.server_image:
         print("smlops: give --model-image, --server-image or both", file=sys.stderr)
         return 2

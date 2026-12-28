@@ -470,6 +470,21 @@ class VerifyImageCliTests(unittest.TestCase):
             self.assertEqual(main(["verify-image", "--cosign-key", "k.pub"]), 2)
         self.assertIn("give --model-image, --server-image or both", err.getvalue())
 
+    def test_an_empty_image_beside_a_good_one_is_refused_not_skipped(self):
+        # scripts/deploy-model.sh passes both images from variables: with one empty, only the other was verified and
+        # the command exited 0, so the release went on with an image nothing had checked
+        from contextlib import redirect_stderr
+        from unittest import mock
+        with redirect_stderr(io.StringIO()) as err, mock.patch("secure_mlops.images.verify_image") as verify:
+            for empty, given in (("--model-image", "--server-image"), ("--server-image", "--model-image")):
+                for value in ("", " "):
+                    with self.subTest(empty=empty, value=value):
+                        self.assertEqual(main(["verify-image", empty, value, given, "r/s@sha256:" + "a" * 64,
+                                               "--cosign-key", "k.pub"]), 2)
+            verify.assert_not_called()
+        self.assertIn("--model-image is empty", err.getvalue())
+        self.assertIn("--server-image is empty", err.getvalue())
+
 
 class LoadCliTests(unittest.TestCase):
     def test_refuses_to_run_without_a_key_or_with_unknown_objectives(self):
