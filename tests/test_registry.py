@@ -89,6 +89,30 @@ class RegistryTests(unittest.TestCase):
             registry.retire("router", "something else", "@someone")
         self.assertEqual(registry.retired("router"), first)
 
+    def test_a_retirement_the_registry_cut_short_can_be_finished(self):
+        # "retired" was the first tag written: when the registry then failed on the reason, the model was retired for
+        # no recorded reason, and a second retire was refused, so the audit record could never be completed
+        from unittest import mock
+
+        from mlflow import MlflowClient
+        from mlflow.exceptions import MlflowException
+        v1 = registry.register(logged_model(), "router", {})
+        registry.promote(v1, {"passed": True})
+        for method in ("set_registered_model_tag", "delete_registered_model_alias"):
+            real = getattr(MlflowClient, method)
+            def failing(client, name, key, *value):
+                if key in ("retired_reason", "challenger"):
+                    raise MlflowException("connection reset")
+                return real(client, name, key, *value)
+            with self.subTest(fails=method), mock.patch.object(MlflowClient, method, failing):
+                with self.assertRaisesRegex(MlflowException, "connection reset"):
+                    registry.retire("router", "replaced by a vendor router", "@owner")
+                self.assertIsNone(registry.retired("router"))
+        registry.retire("router", "replaced by a vendor router", "@owner")
+        record = registry.retired("router")
+        self.assertEqual((record["reason"], record["by"]), ("replaced by a vendor router", "@owner"))
+        self.assertIsNone(registry.by_alias("router", registry.CHALLENGER))
+
 
 class RegistryErrorTests(unittest.TestCase):
     """Only "no such model or alias" means none: a registry that cannot answer must say so, not read as empty."""

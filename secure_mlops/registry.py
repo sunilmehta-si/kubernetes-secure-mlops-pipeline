@@ -124,14 +124,17 @@ def retire(name: str, reason: str, by: str) -> list[str]:
     earlier = retired(name)
     if earlier:                                       # the first record is the audit record: never rewritten
         raise ValueError(f"{name} was already retired at {earlier['at']} by {earlier['by']}: {earlier['reason']}")
+    # The record first and "retired" last: that tag is what refuses a second retire, so a registry that fails on the way
+    # leaves a model that can be retired again, never one that is retired with no reason or with its aliases in place.
+    for key, value in {"retired_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
+                       "retired_reason": reason.strip(), "retired_by": by.strip()}.items():
+        client.set_registered_model_tag(name, key, value)
     removed = []
     for alias in (CHAMPION, CHALLENGER, PREVIOUS):
         if by_alias(name, alias) is not None:
             client.delete_registered_model_alias(name, alias)
             removed.append(alias)
-    for key, value in {"retired": "true", "retired_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
-                       "retired_reason": reason.strip(), "retired_by": by.strip()}.items():
-        client.set_registered_model_tag(name, key, value)
+    client.set_registered_model_tag(name, "retired", "true")
     return removed
 
 
