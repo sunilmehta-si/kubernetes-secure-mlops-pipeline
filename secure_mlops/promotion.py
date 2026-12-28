@@ -6,6 +6,7 @@ reviews exactly what was decided, not a summary someone typed. A model that fail
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 
 CHECKLIST = [
@@ -31,13 +32,14 @@ def _read(run: Path, name: str, keys: tuple[str, ...], numbers: tuple[str, ...] 
     except ValueError as exc:
         raise PromotionError(f"{path} is not valid JSON ({exc})") from exc
     if not isinstance(data, dict) or any(k not in data for k in keys) or \
-            any(isinstance(data[k], bool) or not isinstance(data[k], (int, float)) for k in numbers):
+            not all(_number(data[k]) for k in numbers):
         raise PromotionError(f"{path} is not what a training run writes: it needs {', '.join(keys)}")
     return data
 
 
 def _number(value) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
+    """A score to show an approver: Python's JSON also reads NaN and Infinity, which are numbers of no size."""
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
 def _check_gate(path: Path, decision: dict) -> None:

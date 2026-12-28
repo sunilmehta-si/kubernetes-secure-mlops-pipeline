@@ -74,6 +74,19 @@ class PromotionRequestTests(unittest.TestCase):
                 promotion_request(run_dir(d, gate_json=json.dumps({**GATE, "passed": False, "checks": [blocked],
                                                                    "failed": ["drop in accuracy"]})))
 
+    def test_a_score_that_is_nan_or_infinite_is_refused(self):
+        # json.loads reads NaN and Infinity as numbers: the approver was shown "Test accuracy nan", and a NaN drop
+        # beside a real one hid it, since max() keeps whichever comes first
+        for score in ("accuracy", "macro_f1", "calibration_error"):
+            for value in (float("nan"), float("inf")):
+                with self.subTest(score=score, value=value), tempfile.TemporaryDirectory() as d:
+                    with self.assertRaisesRegex(PromotionError, "evaluation.json is not what a training run writes"):
+                        promotion_request(run_dir(d, evaluation_json=json.dumps({**EVALUATION, score: value})))
+        checks = [{**GATE["checks"][0], "value": float("nan")}, {**GATE["checks"][0], "name": "drop in macro_f1"}]
+        with tempfile.TemporaryDirectory() as d:
+            with self.assertRaisesRegex(PromotionError, "gate.json is not what a training run writes"):
+                promotion_request(run_dir(d, gate_json=json.dumps({**GATE, "checks": checks})))
+
     def test_a_champion_version_written_as_a_number_is_named_as_the_card_names_it(self):
         with tempfile.TemporaryDirectory() as d:
             body = promotion_request(run_dir(d, gate_json=json.dumps({**GATE, "champion_version": 3})))
