@@ -92,6 +92,8 @@ def run(url: str, api_key: str, requests_total: int, concurrency: int, tickets_p
         raise LoadError("requests and concurrency must be positive, tickets per request between 1 and 64")
     if rate is not None and not (math.isfinite(rate) and rate > 0):
         raise LoadError("rate must be positive (requests a second), or left unset to go as fast as the workers go")
+    if not api_key.isascii():       # http.client cannot send it, or sends bytes no key hashes to
+        raise LoadError("the API key holds a character no key has (a curly quote from a paste?); give the client's key")
     headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
     bodies = [{"instances": [{"text": TICKETS[(i + j) % len(TICKETS)]} for j in range(tickets_per_request)]}
               for i in range(requests_total)]

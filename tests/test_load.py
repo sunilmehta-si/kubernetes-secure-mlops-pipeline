@@ -122,6 +122,13 @@ class LoadTests(unittest.TestCase):
         with self.assertRaisesRegex(LoadError, r"6 of 6 requests were redirected \(6x 302\)"):
             judge(report, ServingObjectives(min_requests=5))
 
+    def test_a_key_no_header_can_carry_is_refused_before_any_request(self):
+        # a key pasted with a curly quote ended the run in a UnicodeEncodeError traceback from http.client
+        for key in ("smk_\u2018test", "smk_te\u015bt"):
+            with self.subTest(key=key), self.assertRaisesRegex(LoadError, "API key"):
+                run(self.url, key, requests_total=3, concurrency=1)
+        self.assertEqual(FakeEndpoint.seen, 0)
+
     def test_too_few_requests_are_not_judged_and_the_committed_objectives_load(self):
         objectives = load_objectives(ROOT / "configs/serving.yaml")
         self.assertEqual(objectives, ServingObjectives())
