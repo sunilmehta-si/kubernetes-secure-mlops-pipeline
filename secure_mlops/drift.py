@@ -161,7 +161,8 @@ def check(model, reference: pd.DataFrame, current: pd.DataFrame, policy: DriftPo
     # label is compared without surrounding spaces, as it is judged blank without them.
     if reference_accuracy is not None and len(labelled) >= policy.min_batch:
         accuracy = float((model.predict(features(labelled)) == labels[labels != ""].to_numpy()).mean())
-        drop = reference_accuracy - accuracy
+        # 0.97 - 0.94 is 0.030000000000000027 in floating point: a drop of exactly the limit is not above it
+        drop = round(reference_accuracy - accuracy, 9)
         checks.append({"name": "accuracy drop", "value": round(drop, 4),
                        "level": "alert" if drop > policy.max_accuracy_drop else "ok"})
     level = max((c["level"] for c in checks), key=LEVELS.index)

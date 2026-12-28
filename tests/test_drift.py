@@ -210,3 +210,17 @@ class DriftTests(unittest.TestCase):
                 check(MODEL, SPLITS.train, bad, DriftPolicy(), REF_ACC)
         with self.assertRaisesRegex(ValueError, "the reference has no text"):
             check(MODEL, SPLITS.train.assign(text=""), clean, DriftPolicy(), REF_ACC)
+
+    def test_a_drop_of_exactly_the_limit_is_ok_whatever_the_accuracies(self):
+        # 0.97 - 0.94 comes out as 0.030000000000000027 and 0.96 - 0.93 as 0.029999999999999916: the same three points,
+        # the most the policy allows, raised an alert that starts retraining from one baseline and not from the other
+        clean = batch(0.0, n=200)
+        routed = list(MODEL.predict(features(clean)))
+        def drop(baseline, wrong):
+            labels = [("billing" if team != "billing" else "account") if i < wrong else team
+                      for i, team in enumerate(routed)]
+            report = check(MODEL, SPLITS.train, clean.assign(label=labels), DriftPolicy(), baseline)
+            return {c["name"]: (c["value"], c["level"]) for c in report["checks"]}["accuracy drop"]
+        self.assertEqual(drop(0.97, 12), (0.03, "ok"))          # 188 of 200 right
+        self.assertEqual(drop(0.96, 14), (0.03, "ok"))          # 186 of 200
+        self.assertEqual(drop(0.9701, 12), (0.0301, "alert"))
