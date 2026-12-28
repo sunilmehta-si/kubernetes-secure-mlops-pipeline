@@ -385,6 +385,7 @@ class VersionsCliTests(unittest.TestCase):
         latest = dict.fromkeys(versions.COMPONENTS.values(), "v9.9.9")
         with tempfile.TemporaryDirectory() as d, redirect_stdout(io.StringIO()) as out, redirect_stderr(io.StringIO()) as err, \
                 mock.patch.object(versions, "github_latest", lambda repo: latest[repo]), \
+                mock.patch.object(versions, "github_stable", lambda repo: []), \
                 mock.patch.object(versions, "github_release_body", lambda repo, tag: versions.load_pins()["KIND_NODE_IMAGE"]):
             self.assertEqual(main(["versions", "-o", str(Path(d, "v.md")), "--json", str(Path(d, "v.json"))]), 0)
             self.assertIn("behind upstream", Path(d, "v.md").read_text())
