@@ -58,6 +58,16 @@ class AlertRuleTests(unittest.TestCase):
             self.assertTrue(rule["annotations"]["summary"], name)
             self.assertIn("for", rule, f"{name} would fire on a single scrape")
 
+    def test_a_runbook_reading_logs_by_label_asks_for_every_line(self):
+        # With a selector, kubectl logs prints only the last 10 lines of each pod: the accuracy alert's runbook piped
+        # those into audit-summary, which showed the clients of the last ten requests as if they were all of them
+        commands = [c for r in RULES.values()
+                    for c in re.findall(r"kubectl [^;|]*", r["annotations"].get("runbook", ""))]
+        by_label = [c for c in commands if " logs " in c and re.search(r" (-l|--selector)\b", c)]
+        self.assertTrue(by_label)
+        for command in by_label:
+            self.assertIn("--tail=-1", command)
+
     def test_a_relay_prometheus_cannot_scrape_is_an_alert(self):
         # Retraining starts only through the alert relay, and its one alert (failed dispatches) is read from the
         # relay's own metrics: with the relay down, every retrain alert went nowhere and nothing said so.
