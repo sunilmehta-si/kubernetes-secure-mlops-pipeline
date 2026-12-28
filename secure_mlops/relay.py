@@ -97,6 +97,9 @@ def forwarded(payload: dict) -> list[dict]:
                          "labels": {k: str(v) for k, v in labels.items() if k in ("alertname", "action", "severity",
                                                                                    "gate")},
                          "annotations": {"summary": str(alert.get("annotations", {}).get("summary", ""))[:300]}})
+    # A lone surrogate ("\\ud800") is valid JSON but no text: refused here, as a ValueError, not after the dispatch
+    # when the answer naming the alert cannot be encoded.
+    json.dumps(keep, ensure_ascii=False).encode("utf-8")
     return keep
 
 

@@ -116,6 +116,20 @@ class RelayTests(unittest.TestCase):
                 self.assertIn("nested too deeply", r.json()["detail"])
         self.assertEqual(self.sent, [])
 
+    def test_an_alert_that_is_not_encodable_text_is_refused_before_anything_is_dispatched(self):
+        # "\\ud800" is valid JSON but no character: the relay started a retraining run and then failed to encode its
+        # own answer, so Alertmanager got a 500 for a dispatch that had happened
+        client = TestClient(create_relay(lambda e, p: self.sent.append(e), KEYS), raise_server_exceptions=False)
+        for alert_json in (b'{"status": "firing", "labels": {"action": "retrain", "alertname": "\\ud800"}}',
+                           b'{"status": "firing", "labels": {"action": "retrain", "alertname": "A"}, '
+                           b'"annotations": {"summary": "\\ud800"}}'):
+            with self.subTest(alert=alert_json[-40:]):
+                r = client.post("/alerts", content=b'{"alerts": [' + alert_json + b"]}", headers=AUTH)
+                self.assertEqual((r.status_code, self.sent), (400, []))
+        emoji = {"alerts": [{"status": "firing", "labels": {"alertname": "A", "action": "retrain"},
+                             "annotations": {"summary": "\U0001f525 drift: caf\u00e9"}}]}
+        self.assertTrue(client.post("/alerts", json=emoji, headers=AUTH).json()["dispatched"])
+
     def test_an_oversized_body_is_refused_with_or_without_a_length(self):
         from secure_mlops.relay import MAX_BODY_BYTES
         big = b"x" * (MAX_BODY_BYTES + 1)
