@@ -94,6 +94,22 @@ class InputLimitTests(unittest.TestCase):
                 self.assertEqual(r.status_code, 422)
                 self.assertIn("detail", strict(r.text))
 
+    def test_a_body_nested_too_deeply_to_echo_is_refused_not_a_server_error(self):
+        # 6 KB of brackets parse, but walking them again to echo them in the 422 hit Python's recursion limit: the
+        # refusal itself was a 500, which counts towards the alert on failing predictions
+        client = TestClient(self.client.app, headers=AUTH, raise_server_exceptions=False)
+        deep = b"[" * 3000 + b"]" * 3000
+        for path, body in (("predict", b'{"instances": ' + deep + b"}"),
+                           ("predict", b'{"instances": [{"text": ' + deep + b"}]}"),
+                           ("feedback", b'{"request_id": "r-1", "teams": ' + deep + b"}")):
+            with self.subTest(path=path, body=body[:30]):
+                r = client.post(f"/v1/models/ticket-router:{path}", content=body,
+                                headers={"content-type": "application/json"})
+                self.assertEqual(r.status_code, 422)
+                self.assertEqual(r.json()["detail"][0]["loc"][0], "body")              # still says where and why
+                self.assertIn("should be", r.json()["detail"][0]["msg"])
+        self.assertFalse('smlops_predict_requests_total{status="500"}' in client.get("/metrics").text)
+
     def test_oversized_bodies_are_refused_before_parsing(self):
         from secure_mlops.serve.app import MAX_BODY_BYTES
         big = b'{"instances": [' + b'{"text": "x"},' * (MAX_BODY_BYTES // 14) + b'{"text": "x"}]}'
@@ -398,6 +414,32 @@ class FeedbackTests(unittest.TestCase):
         r = client.post("/v1/models/ticket-router:feedback", json={"request_id": "fb-3", "teams": ["shipping", "billing"]})
         self.assertEqual(r.status_code, 429)                                 # 2 predicted + 2 confirmed > 3
         self.assertIn("Retry-After", r.headers)
+
+    def test_a_refused_request_is_audited_with_the_client_whose_key_it_had(self):
+        # The rate-limit alert's runbook and the dashboard send on-call to the audit log for the client of a refused
+        # request, but only answered requests were written there: a client confirming tickets it never sent (403), or
+        # flooding the endpoint (429), was named nowhere
+        from secure_mlops.serve.app import MAX_BODY_BYTES
+        from secure_mlops.serve.ratelimit import TicketLimiter
+        keys = {**KEYS, digest(self.OTHER): "other-client"}
+        client = TestClient(create_app(self.served, keys, limiter=TicketLimiter(per_minute=1, burst=3)), headers=AUTH)
+        predict, feedback = "/v1/models/ticket-router:predict", "/v1/models/ticket-router:feedback"
+        two = {"instances": [{"text": "parcel never arrived"}, {"text": "refund my charge"}]}
+        client.post(predict, headers={"X-Request-ID": "fb-9"}, json=two)
+        body = {"request_id": "fb-9", "teams": ["shipping", "billing"]}
+        for send, named in (
+                (lambda: client.post(predict, json=two), ("tester", "predict", 429)),
+                (lambda: client.post(feedback, json=body, headers={"Authorization": f"Bearer {self.OTHER}"}),
+                 ("other-client", "feedback", 403)),
+                (lambda: client.post(predict, json={"instances": []}), ("tester", "predict", 422)),
+                (lambda: client.post(feedback, content=b"x" * (MAX_BODY_BYTES + 1)), ("tester", "feedback", 413))):
+            with self.subTest(named=named), self.assertLogs("smlops.audit", level="INFO") as logs:
+                self.assertEqual(send().status_code, named[2])
+                (line,) = [json.loads(r.getMessage()) for r in logs.records]
+                self.assertEqual((line["event"], line["client"], line["request"], line["status"]), ("refused", *named))
+                self.assertEqual((line["version"], line["digest"]), ("4", self.served.digest))
+        with self.assertNoLogs("smlops.audit", level="INFO"):      # no key, no client to name
+            self.assertEqual(client.post(predict, json=two, headers={"Authorization": ""}).status_code, 401)
 
     def test_the_audit_line_records_the_count_never_the_teams_or_text(self):
         with self.assertLogs("smlops.audit", level="INFO") as logs:

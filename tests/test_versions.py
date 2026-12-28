@@ -363,6 +363,24 @@ class PinnedEarlyJsonTests(unittest.TestCase):
         self.assertEqual((current["pinned_published"], current["pinned_adoptable_on"]), ("2026-10-26", "2026-11-09"))
 
 
+class PinnedEarlyOnAnOlderLineTests(unittest.TestCase):
+    def test_a_young_patch_of_an_older_line_is_early_though_the_latest_release_is_old(self):
+        # the pinned release's date was looked up only when the latest was too new: v1.19.6, out two days ago, beside a
+        # v1.20.1 from last month was reported as "minor behind" and pinned_early: false
+        upstream = [versions.Release("v1.20.1", date(2026, 9, 20)), versions.Release("v1.19.6", date(2026, 10, 25)),
+                    versions.Release("v1.19.5", date(2026, 9, 1))]
+        def rows(pin):
+            return versions.report({"KYVERNO_VERSION": pin}, fetch=lambda repo: upstream[0], today=date(2026, 10, 27),
+                                   fetch_all=lambda repo: upstream)
+        data = versions.as_json(rows("v1.19.6"))[0]
+        self.assertEqual((data["pinned_early"], data["pinned_published"], data["pinned_adoptable_on"]),
+                         (True, "2026-10-25", "2026-11-08"))
+        self.assertEqual((data["adopt_now"], data["ready"]), (True, None))            # the latest itself can be taken
+        text = versions.markdown(rows("v1.19.6"))
+        self.assertIn("**pinned early**: published 2026-10-25, adoptable from 2026-11-08; **minor behind**", text)
+        self.assertFalse(versions.as_json(rows("v1.19.5"))[0]["pinned_early"])
+
+
 class MissingKindPinTests(unittest.TestCase):
     def test_a_pin_file_without_the_kind_pins_is_a_versions_error_not_a_key_error(self):
         # node_image_listed indexed the pins directly: a versions.env without KIND_NODE_IMAGE or KIND_VERSION ended

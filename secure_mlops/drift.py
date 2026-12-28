@@ -44,7 +44,11 @@ class DriftPolicy:
 
 
 def load_policy(path: str | Path) -> DriftPolicy:
-    data = yamlfile.parse(Path(path).read_text(), str(path))
+    try:
+        text = Path(path).read_bytes().decode("utf-8")
+    except UnicodeDecodeError as exc:       # a ValueError that names no file, and smlops drift reads three
+        raise ValueError(f"{path}: not UTF-8 text (byte {exc.start}); expected a YAML drift policy") from None
+    data = yamlfile.parse(text, str(path))
     if data is None:                        # an empty file: the defaults; 0, false, '' or [] are refused below
         data = {}
     if not isinstance(data, dict):
@@ -126,6 +130,13 @@ def check(model, reference: pd.DataFrame, current: pd.DataFrame, policy: DriftPo
         value = psi(Counter(values["reference"]), Counter(values["batch"]))
         checks.append({"name": f"psi[{column}]", "value": round(value, 4),
                        "level": _level(value, policy.psi_warn, policy.psi_alert)})
+    # A ticket without text is an export that lost the column, or part of it: the model routes every blank to the same
+    # team, so the predicted-team PSI would alert and start retraining, while no words at all read as no new ones.
+    for side, frame in (("reference", reference), ("batch", current)):
+        blank = int((frame["text"].fillna("").astype(str).str.strip() == "").sum())
+        if blank:
+            raise ValueError(f"the {side} has no text on {blank} of {len(frame)} ticket(s); drift is judged on what "
+                             "tickets say")
     pred_ref, pred_cur = Counter(model.predict(features(reference))), Counter(model.predict(features(current)))
     value = psi(pred_ref, pred_cur)
     checks.append({"name": "psi[predicted team]", "value": round(value, 4),
@@ -150,7 +161,8 @@ def check(model, reference: pd.DataFrame, current: pd.DataFrame, policy: DriftPo
     # label is compared without surrounding spaces, as it is judged blank without them.
     if reference_accuracy is not None and len(labelled) >= policy.min_batch:
         accuracy = float((model.predict(features(labelled)) == labels[labels != ""].to_numpy()).mean())
-        drop = reference_accuracy - accuracy
+        # 0.97 - 0.94 is 0.030000000000000027 in floating point: a drop of exactly the limit is not above it
+        drop = round(reference_accuracy - accuracy, 9)
         checks.append({"name": "accuracy drop", "value": round(drop, 4),
                        "level": "alert" if drop > policy.max_accuracy_drop else "ok"})
     level = max((c["level"] for c in checks), key=LEVELS.index)

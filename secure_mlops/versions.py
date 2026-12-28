@@ -251,9 +251,9 @@ def compare(pinned: str, latest: str) -> str:
 
 def report(pins: dict[str, str], fetch: Fetch | None = None, today: date | None = None,
            fetch_all: Callable[[str], list[Release]] | None = None) -> list[Row]:
-    """One row per pin. Only when the latest release is too new are the earlier ones listed, to find one that is old
-    enough: one more API call, for the few pins that need it. A caller that brings its own fetch and no fetch_all
-    gets no such lookup."""
+    """One row per pin. The other releases are listed only for a pin that is behind, to see when the pinned one was
+    published and, when the latest is too new, to find one that is old enough: one more API call, for the few pins that
+    need it. A caller that brings its own fetch and no fetch_all gets no such lookup."""
     # Resolved at call time, not at import: a test that replaces github_latest on the module must not reach the network.
     if fetch_all is None and fetch is None:
         fetch_all = github_stable
@@ -267,13 +267,14 @@ def report(pins: dict[str, str], fetch: Fetch | None = None, today: date | None 
         release = latest if isinstance(latest, Release) else Release(str(latest))
         row = Row(component, repo, pins[component], release.tag, compare(pins[component], release.tag),
                   release.published, today)
-        if row.too_new and fetch_all is not None:
-            # A newer release too new to adopt may have followed a pin that is itself too new: its date is listed too.
+        if row.behind and fetch_all is not None:
+            # A pin that is behind can itself be too new: a newer release followed it within days, or it is a patch of
+            # an older line (1.19.6) that came out after a release already old enough to adopt (1.20.1).
             releases = fetch_all(repo)
             pinned_published = next((r.published for r in releases if SEMVER.match(r.tag) and SEMVER.match(row.pinned)
                                      and _semver(r.tag) == _semver(row.pinned)), None)
             row = Row(row.component, repo, row.pinned, row.latest, row.status, row.published, today,
-                      newest_ready(row.pinned, releases, today), pinned_published)
+                      newest_ready(row.pinned, releases, today) if row.too_new else None, pinned_published)
         rows.append(row)
     return rows
 

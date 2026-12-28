@@ -18,7 +18,8 @@ def bundle(d: str, datasets=("train", "test")) -> Path:
     root = Path(d)
     (root / "release.json").write_text(json.dumps({"name": "ticket-router", "version": "4", "run_id": "abc123"}))
     (root / "model.sig.json").write_text('{"signature": "x"}')
-    (root / "mlbom.cdx.json").write_text(json.dumps({"components": [
+    (root / "mlbom.cdx.json").write_text(json.dumps({"metadata": {"component": {
+        "type": "machine-learning-model", "name": "ticket-router", "version": "4"}}, "components": [
         {"type": "data", "name": f"tickets-{s}", "hashes": [{"alg": "SHA-256", "content": hashlib.sha256(s.encode()).hexdigest()}]}
         for s in datasets] + [{"type": "library", "name": "pandas"}]}))
     return root
@@ -71,6 +72,21 @@ class ProvenanceTests(unittest.TestCase):
                 (root / "mlbom.cdx.json").write_text(json.dumps(bom))
                 with self.subTest(hashes=hashes), self.assertRaisesRegex(ProvenanceError, "tickets-train has no SHA-256"):
                     predicate("model", COMMIT, root, env={}, now=NOW)
+
+    def test_an_ml_bom_of_another_model_or_version_is_refused(self):
+        # the provenance took its datasets from whatever ML-BOM lay in the bundle: beside a release.json for v4, the
+        # BOM of v3 gave a signed statement that v4 was trained on v3's data
+        with tempfile.TemporaryDirectory() as d:
+            root = bundle(d)
+            bom = json.loads((root / "mlbom.cdx.json").read_text())
+            for component in ({"name": "ticket-router", "version": "3"}, {"name": "other", "version": "4"}, {}, None):
+                (root / "mlbom.cdx.json").write_text(json.dumps({**bom, "metadata": {"component": component}}))
+                with self.subTest(component=component), \
+                        self.assertRaisesRegex(ProvenanceError, "mlbom.cdx.json describes .* release.json is ticket-router v4"):
+                    predicate("model", COMMIT, root, env={}, now=NOW)
+            (root / "mlbom.cdx.json").write_text(json.dumps(bom))
+            (root / "release.json").write_text(json.dumps({"name": "ticket-router", "version": 4, "run_id": "abc123"}))
+            predicate("model", COMMIT, root, env={}, now=NOW)                       # a version written as a number is the same
 
     def test_a_dataset_hash_that_is_not_a_sha256_digest_is_refused(self):
         # any non-empty content was copied into the provenance as the dataset's sha256, "zz" included

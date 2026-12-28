@@ -12,17 +12,19 @@ and street addresses still need a statistical tool such as Presidio and are not 
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections import Counter
 from dataclasses import dataclass
 
 # Letters and digits of any script, as addresses may hold them (josé@example.com, an internationalised domain)
 EMAIL = re.compile(r"\b[\w.%+-]+@[\w-]+(?:\.[\w-]+)*\.[^\W\d_]{2,}\b")
 # +country code (or 00 and the country code, as Europe and India dial abroad: 0044 20 ...) and 7-14 more digits, the
-# trunk 0 in brackets allowed after it (+44 (0)20 ...), or 10-11 digits
+# trunk 0 in brackets allowed after it (+44 (0)20 ...) or the area code in them (+49 (30) 901820), or 10-11 digits
 # written as a phone number (with spaces, dots or dashes): 3-3-4 ((415)555-0134, 415.555.0134), or a national
 # number after its trunk 0 (020 7946 0958, 07700 900123, or the area code in brackets: (020) 7946 0958), whose digit
 # count is checked in scan
-PHONE = re.compile(r"(?<![\w#])(?:(?:\+\d{1,3}|00[1-9]\d{0,2}(?=[\s.-]))[\s.-]?(?:\(0\)[\s.-]?)?\d(?:[\s.-]?\d){6,13}"
+PHONE = re.compile(r"(?<![\w#])(?:(?:\+\d{1,3}|00[1-9]\d{0,2}(?=[\s.-]))[\s.-]?(?:\(0\)[\s.-]?)?"
+                   r"(?:\d(?:[\s.-]?\d){6,13}|\(\d{1,5}\)[\s.-]?\d(?:[\s.-]?\d){4,11})"
                    r"|(?:\(\d{3}\)[\s.-]?|\(?\d{3}\)?[\s.-])\d{3}[\s.-]\d{4}"
                    r"|(?P<national>(?:\(0\d{1,5}\)[\s.-]?|0\d{1,5}[\s.-])\d{2,6}(?:[\s.-]\d{2,6}){0,2}))(?!\w)")
 # The spaces and dashes a web page, a PDF or a banking app sets inside a number to keep it on one line: no-break,
@@ -30,10 +32,19 @@ PHONE = re.compile(r"(?<![\w#])(?:(?:\+\d{1,3}|00[1-9]\d{0,2}(?=[\s.-]))[\s.-]?(
 # each as the plain space or hyphen these patterns know, one character for one, so nothing else in the text moves.
 _AS_TYPED = str.maketrans({**dict.fromkeys("\u00a0\u2007\u2009\u202f", " "),
                            **dict.fromkeys("\u2010\u2011\u2012\u2013", "-")})
+# Characters that show nothing. A soft hyphen or a joiner is only ever inside a word; a zero-width space is where a web
+# page lets a long word break, so it is dropped only between two digits or beside the @, dot or dash of an address, and
+# still parts two words elsewhere.
+_INVISIBLE = re.compile(r"[\u00ad\u200c\u200d\u2060\ufeff]+|(?<=\d)\u200b+(?=\d)|(?<=[@._-])\u200b+|\u200b+(?=[@._-])")
 # A run of digit groups split by single spaces or dashes; the card number is found inside it (see _card_in)
 CARD = re.compile(r"(?<!\d)\d+(?:[ -]\d+)*(?!\d)")
+# The same number written with dots, as phone numbers are; scan reads the dots as spaces. Only four groups of four, so
+# decimals, versions and IP addresses next to each other are not joined into one.
+DOTTED_CARD = re.compile(r"(?<![\d.])\d{4}(?:\.\d{4}){3}(?!\.?\d)")
+# In groups of four split by spaces or not at all, or each split by a dash: a UUID's dashes do not fall every four.
 # Written in capitals or not; the mod-97 check, made on the capitalised value, keeps out words that look like one
-IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b", re.IGNORECASE)
+IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?:(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?"
+                  r"|(?:-[A-Z0-9]{4}){2,7}(?:-[A-Z0-9]{1,3})?)\b", re.IGNORECASE)
 # Letters of the Latin alphabets, accented ones included: Élodie, Łukasz, Øyvind and Zoë are names too
 _UP = "A-Z" + "".join(c for c in map(chr, range(0xC0, 0x250)) if c.isupper())
 _LO = "a-z" + "".join(c for c in map(chr, range(0xC0, 0x250)) if c.islower())
@@ -91,7 +102,7 @@ def _card_in(run: str) -> str | None:
 
 
 def _iban_ok(value: str) -> bool:
-    s = value.replace(" ", "").upper()
+    s = value.replace(" ", "").replace("-", "").upper()
     if not 15 <= len(s) <= 34:
         return False
     rearranged = s[4:] + s[:4]
@@ -107,9 +118,23 @@ def _iban_in(value: str) -> str | None:
     while True:
         if _iban_ok(value):
             return value
-        if " " not in value:
+        cut = max(value.rfind(" "), value.rfind("-"))
+        if cut < 0:
             return None
-        value = value.rsplit(" ", 1)[0]
+        value = value[:cut]
+
+
+def _ibans(text: str) -> list[tuple[int, int, str]]:
+    """(start, end, value) of every IBAN. The pattern reads any words of four letters or digits as an IBAN's groups,
+    so a reference before a real one ("AB12 iban GB82 WEST ...") takes it into its own match: when a match holds no
+    IBAN at its start, the search goes on from just after that start, not after the whole match."""
+    found, at = [], 0
+    while m := IBAN.search(text, at):
+        value = _iban_in(m.group())
+        if value:
+            found.append((m.start(), m.start() + len(value), value))
+        at = m.start() + (len(value) if value else 1)
+    return found
 
 
 def _mask(value: str, keep: int = 2) -> str:
@@ -120,9 +145,11 @@ def _mask(value: str, keep: int = 2) -> str:
 
 
 def scan(text: str) -> list[Finding]:
-    text = text.translate(_AS_TYPED)
+    # Composed first: macOS writes é as e and a combining accent, which is no letter to the patterns below
+    text = unicodedata.normalize("NFC", _INVISIBLE.sub("", text)).translate(_AS_TYPED)
+    text = DOTTED_CARD.sub(lambda m: m.group().replace(".", " "), text)
     found = [Finding("email", _mask(m.group(), 1)) for m in EMAIL.finditer(text)]
-    ibans = [(m.start(), m.start() + len(v), v) for m in IBAN.finditer(text) if (v := _iban_in(m.group()))]
+    ibans = _ibans(text)
     taken = []                                  # spans of cards and IBANs, whose digit groups are not phones
     for m in CARD.finditer(text):
         if any(start <= m.start() < end for start, end, _ in ibans):        # an IBAN's digits are not also a card
@@ -131,7 +158,7 @@ def scan(text: str) -> list[Finding]:
         if digits:
             found.append(Finding("payment card", _mask(digits)))
             taken.append((m.start(), m.end()))
-    found += [Finding("IBAN", _mask(v.upper())) for _, _, v in ibans]
+    found += [Finding("IBAN", _mask(v.replace("-", "").upper())) for _, _, v in ibans]
     taken += [(start, end) for start, end, _ in ibans]
     for m in NAME_CUES.finditer(text):
         name = next(g for g in (m["intro"], m["field"], m["greeting"], m["signoff"]) if g)

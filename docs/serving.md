@@ -63,7 +63,7 @@ The bundle layout is what KServe mounts at `/mnt/models` from the model image:
 | Live drift of its own traffic against the training profile signed into the model ([monitoring](monitoring.md)) | [`serve/live_drift.py`](../secure_mlops/serve/live_drift.py) |
 | Feedback: agents' confirmed teams, only from the client that asked, once each, within its ticket budget; live accuracy and recall per team against the signed held-out accuracy | [`serve/feedback.py`](../secure_mlops/serve/feedback.py) |
 | Every response and audit line names the model version and the digest of its signature | [`serve/app.py`](../secure_mlops/serve/app.py) |
-| Audit log: one JSON line per request with the calling client, never the ticket text | `smlops.audit` logger |
+| Audit log: one JSON line per request with the calling client, a refused one with its status, never the ticket text | `smlops.audit` logger |
 | Prometheus metrics: requests by status, latency, tickets by team, model identity, live drift | `/metrics` |
 
 Hold the local server to the serving objectives from another terminal, with the key printed above (it goes in on
@@ -174,8 +174,9 @@ smlops load --url http://.../v1/models/ticket-router:predict --api-key-file keys
 `--rate` keeps the run inside the client's ticket budget (600 a minute, burst 120, in the chart's defaults). A
 throttled request (429) means the run measured the rate limiter and not the server, so `smlops load` refuses to
 judge it rather than pass it: the first cluster run of the drill sent everything at once, got 429 on 232 of 300
-requests, and looked green. Any other refusal (401, 404, 413, 422) is refused the same way: a wrong key or model
-name would otherwise pass as a fast server without errors.
+requests, and looked green. Any other refusal (401, 404, 413, 422) is refused the same way, and so is a redirect,
+which `smlops load` does not follow: a wrong key, model name or address would otherwise pass as a fast server without
+errors.
 
 The cluster workflow runs it from a pod in the support namespace on every push, then reads the server's own p95
 for the same minutes from Prometheus, so the client's and the server's measurements have to agree. The latency

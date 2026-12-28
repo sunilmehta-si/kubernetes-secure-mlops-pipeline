@@ -27,6 +27,16 @@ class ParseTests(unittest.TestCase):
         with self.assertRaisesRegex(Mine, "f.yaml: not valid YAML"):
             yamlfile.parse("a: [1\n", "f.yaml", Mine)
 
+    def test_a_value_yaml_cannot_turn_into_its_type_raises_the_callers_error_naming_the_file(self):
+        # only YAMLError was caught: a risk entry due on 2027-02-30 stopped smlops train with "day is out of range for
+        # month" and no file, and the callers that catch their own error alone ended in a traceback
+        class Mine(ValueError):
+            pass
+        for text in ("review_by: 2027-02-30\n", "a: 2027-13-01\n", "a: !!int x\n", "a: !!bool maybe\n",
+                     "a: !!timestamp soon\n", "a: " + "[" * 5000 + "]" * 5000):
+            with self.subTest(text=text[:30]), self.assertRaisesRegex(Mine, "f.yaml: holds a value that cannot be read"):
+                yamlfile.parse(text, "f.yaml", Mine)
+
     def test_it_will_not_build_python_objects(self):
         for text in ("!!python/object/apply:os.system ['true']\n", "a: !!python/name:os.system\n"):
             with self.subTest(text=text), self.assertRaisesRegex(ValueError, "not valid YAML"):

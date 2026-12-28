@@ -230,6 +230,12 @@ class RetrainCheckCliTests(unittest.TestCase):
         self.assertEqual(self.run_check('["alerts"]')[0], 2)
         self.assertEqual(self.run_check('{"alerts": ["x"]}')[0], 2)
 
+    def test_a_payload_nested_too_deeply_is_refused_with_a_message(self):
+        # json.loads gives up on it with a RecursionError, which is no ValueError: it was a traceback
+        code, _, err = self.run_check('{"alerts": ' + "[" * 100_000 + "]" * 100_000 + "}")
+        self.assertEqual(code, 2)
+        self.assertIn("nested too deeply", err)
+
     def test_alerts_that_are_not_a_list_are_garbage_not_a_traceback(self):
         for payload in ('{"alerts": null}', '{"alerts": 3}'):
             with self.subTest(payload=payload):
@@ -385,6 +391,7 @@ class VersionsCliTests(unittest.TestCase):
         latest = dict.fromkeys(versions.COMPONENTS.values(), "v9.9.9")
         with tempfile.TemporaryDirectory() as d, redirect_stdout(io.StringIO()) as out, redirect_stderr(io.StringIO()) as err, \
                 mock.patch.object(versions, "github_latest", lambda repo: latest[repo]), \
+                mock.patch.object(versions, "github_stable", lambda repo: []), \
                 mock.patch.object(versions, "github_release_body", lambda repo, tag: versions.load_pins()["KIND_NODE_IMAGE"]):
             self.assertEqual(main(["versions", "-o", str(Path(d, "v.md")), "--json", str(Path(d, "v.json"))]), 0)
             self.assertIn("behind upstream", Path(d, "v.md").read_text())
@@ -469,6 +476,21 @@ class VerifyImageCliTests(unittest.TestCase):
         with redirect_stderr(io.StringIO()) as err:
             self.assertEqual(main(["verify-image", "--cosign-key", "k.pub"]), 2)
         self.assertIn("give --model-image, --server-image or both", err.getvalue())
+
+    def test_an_empty_image_beside_a_good_one_is_refused_not_skipped(self):
+        # scripts/deploy-model.sh passes both images from variables: with one empty, only the other was verified and
+        # the command exited 0, so the release went on with an image nothing had checked
+        from contextlib import redirect_stderr
+        from unittest import mock
+        with redirect_stderr(io.StringIO()) as err, mock.patch("secure_mlops.images.verify_image") as verify:
+            for empty, given in (("--model-image", "--server-image"), ("--server-image", "--model-image")):
+                for value in ("", " "):
+                    with self.subTest(empty=empty, value=value):
+                        self.assertEqual(main(["verify-image", empty, value, given, "r/s@sha256:" + "a" * 64,
+                                               "--cosign-key", "k.pub"]), 2)
+            verify.assert_not_called()
+        self.assertIn("--model-image is empty", err.getvalue())
+        self.assertIn("--server-image is empty", err.getvalue())
 
 
 class LoadCliTests(unittest.TestCase):
@@ -692,6 +714,26 @@ class VerifyEmptyKeyCliTests(unittest.TestCase):
             load.assert_not_called()
         self.assertNotIn("every file matches", err.getvalue())
         self.assertIn("--public-key is empty", err.getvalue())
+
+
+class VerifyEmptyVersionCliTests(unittest.TestCase):
+    def test_an_empty_version_is_refused_not_read_as_the_champion(self):
+        # `--version "$VERSION"` with the variable unset verified the champion instead, and exited 0 for a version
+        # nobody had looked at
+        from contextlib import redirect_stderr
+        from unittest import mock
+
+        from secure_mlops import registry
+        with redirect_stderr(io.StringIO()) as err, mock.patch("mlflow.MlflowClient"), \
+                mock.patch.object(registry, "by_alias", return_value=registry.Version("ticket-router", "1")) as alias, \
+                mock.patch.object(registry, "load") as load:
+            for version in ("", "  "):
+                with self.subTest(version=version):
+                    self.assertEqual(main(["verify", "--version", version, "--public-key", "k.pem"]), 2)
+            alias.assert_not_called()
+            load.assert_not_called()
+            self.assertEqual(main(["verify", "--public-key", "k.pem"]), 0)          # left out: the champion, as before
+        self.assertIn("--version is empty", err.getvalue())
 
 
 class VersionsPinnedEarlyThenSupersededCliTests(unittest.TestCase):
@@ -970,7 +1012,8 @@ class PromotionRequestUnreadableCliTests(unittest.TestCase):
             run = Path(d, "run")
             run.mkdir()
             Path(run, "release.json").write_text(json.dumps({"name": "ticket-router", "version": "3", "run_id": "r"}))
-            Path(run, "gate.json").write_text(json.dumps({"passed": True, "failed": [], "checks": []}))
+            Path(run, "gate.json").write_text(json.dumps({"passed": True, "failed": [], "checks": [
+                {"name": "accuracy", "value": 0.95, "limit": 0.9, "passed": True, "kind": "floor"}]}))
             Path(run, "evaluation.json").write_text(json.dumps({"accuracy": 0.95, "macro_f1": 0.94,
                                                                 "calibration_error": 0.02}))
             Path(run, "model_card.md").write_bytes(b"# Model card: ticket-router v3\n\xff\xfe\n")
@@ -1027,6 +1070,38 @@ class DriftEmptyKeyCliTests(unittest.TestCase):
                                            "--public-key", key]), 2)
             load.assert_not_called()
         self.assertIn("--public-key is empty", err.getvalue())
+
+
+class DriftUnreadableFileCliTests(unittest.TestCase):
+    def test_the_file_that_cannot_be_read_is_named(self):
+        # smlops drift reads a reference, a batch and a policy: an empty batch stopped it with "No columns to parse
+        # from file" and a Latin-1 policy with "can't decode byte 0xe9", and neither said which of the three it was
+        import tempfile
+        from contextlib import redirect_stderr
+        from pathlib import Path
+        from unittest import mock
+
+        from secure_mlops import registry
+        header = "ticket_id,text,channel,tier,label\n"
+        with tempfile.TemporaryDirectory() as d:
+            good, empty, latin = Path(d, "good.csv"), Path(d, "empty.csv"), Path(d, "latin.csv")
+            good.write_text(header)
+            empty.write_text("")
+            latin.write_bytes((header + "T1,caf\xe9 order,chat,free,billing\n").encode("latin-1"))
+            policy = Path(d, "drift.yaml")
+            policy.write_bytes("psi_warn: 0.1   # d\xe9cid\xe9\n".encode("latin-1"))
+            for reference, current, config, message in (
+                    (empty, good, "configs/drift.yaml", f"cannot read {empty} as a tickets CSV"),
+                    (good, empty, "configs/drift.yaml", f"cannot read {empty} as a tickets CSV"),
+                    (good, latin, "configs/drift.yaml", f"cannot read {latin} as a tickets CSV"),
+                    (good, good, policy, f"{policy}: not UTF-8 text (byte 19)")):
+                with self.subTest(message=message), redirect_stderr(io.StringIO()) as err, \
+                        mock.patch("mlflow.MlflowClient"), mock.patch("mlflow.get_run"), \
+                        mock.patch.object(registry, "by_alias", return_value=registry.Version("ticket-router", "1")), \
+                        mock.patch.object(registry, "load"):
+                    self.assertEqual(main(["drift", "--reference", str(reference), "--current", str(current),
+                                           "--policy", str(config)]), 2)
+                    self.assertIn(message, err.getvalue())
 
 
 class TrainEmptyKeyCliTests(unittest.TestCase):

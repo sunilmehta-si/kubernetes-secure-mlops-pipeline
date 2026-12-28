@@ -58,6 +58,14 @@ def _release_ok(release: object) -> bool:
             and not isinstance(version, bool) and isinstance(version, (str, int)) and str(version) != "")
 
 
+def _described_model(bom: dict) -> tuple[str, str]:
+    """(name, version) of the model an ML-BOM is about, as mlbom.build writes them; None for what it does not say."""
+    metadata = bom.get("metadata")
+    component = metadata.get("component") if isinstance(metadata, dict) else None
+    component = component if isinstance(component, dict) else {}
+    return str(component.get("name")), str(component.get("version"))
+
+
 def _builder(env: dict) -> tuple[str, str | None]:
     """(builder id, invocation id): the GitHub workflow run when in Actions, else a local build."""
     if env.get("GITHUB_ACTIONS") == "true" and env.get("GITHUB_REPOSITORY") and env.get("GITHUB_RUN_ID"):
@@ -92,6 +100,12 @@ def predicate(kind: str, commit: str, bundle: str | Path | None = None, env: dic
                     for c in components if c.get("type") == "data"]
         if not datasets:
             raise ProvenanceError(f"{bundle}/mlbom.cdx.json names no datasets; a model's provenance must")
+        # the datasets are taken from the ML-BOM, so it must be this release's: another version's names other data
+        described = _described_model(bom)
+        if described != (release["name"], str(release["version"])):
+            raise ProvenanceError(f"{bundle}/mlbom.cdx.json describes {described[0]} v{described[1]}, but release.json "
+                                  f"is {release['name']} v{release['version']}; the provenance would name another "
+                                  "model's data")
         external = {"kind": "model", "model": release["name"], "version": str(release["version"])}
         internal = {"trainingRun": str(release["run_id"]),
                     "modelSignatureSha256": _sha256(bundle / "model.sig.json")}

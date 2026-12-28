@@ -172,9 +172,17 @@ def _cannot_write(exc: OSError, path: str) -> int:
     return 2
 
 
-def _cmd_data(args: argparse.Namespace) -> int:
+def _read_tickets(path: str):
+    """A tickets CSV as text, blanks included. pandas' own errors (ParserError and EmptyDataError) and text that is
+    not UTF-8 are ValueErrors that name no file."""
     import pandas as pd
+    try:
+        return pd.read_csv(path, dtype=str, keep_default_na=False)
+    except ValueError as exc:
+        raise ValueError(f"cannot read {path} as a tickets CSV: {exc}") from None
 
+
+def _cmd_data(args: argparse.Namespace) -> int:
     from .data import DataSpec
     from .steps import StepError, prepare
     from .validate import validate
@@ -209,12 +217,9 @@ def _cmd_data(args: argparse.Namespace) -> int:
               file=sys.stderr)
         return 0
     try:
-        frame = pd.read_csv(args.csv, dtype=str, keep_default_na=False)
-    except OSError as exc:
+        frame = _read_tickets(args.csv)
+    except (OSError, ValueError) as exc:
         print(f"smlops: {exc}", file=sys.stderr)
-        return 2
-    except ValueError as exc:            # pandas' ParserError and EmptyDataError, and text that is not UTF-8
-        print(f"smlops: cannot read {args.csv} as a tickets CSV: {exc}", file=sys.stderr)
         return 2
     report = validate(frame)
     if report.ok:
@@ -330,6 +335,9 @@ def _cmd_verify(args: argparse.Namespace) -> int:
     if not args.public_key.strip():          # registry.load would take an empty key as "no key" and check nothing
         print("smlops: --public-key is empty; a model is only verified against a key", file=sys.stderr)
         return 2
+    if args.version is not None and not args.version.strip():     # the champion would be verified in its place
+        print("smlops: --version is empty; leave it out to verify the alias, or name the version", file=sys.stderr)
+        return 2
     mlflow.set_tracking_uri(args.tracking_uri)
     try:
         version = registry.Version(args.model_name, args.version) if args.version else \
@@ -399,7 +407,6 @@ def _cmd_retire(args: argparse.Namespace) -> int:
 
 def _cmd_drift(args: argparse.Namespace) -> int:
     import mlflow
-    import pandas as pd
     from mlflow.exceptions import MlflowException
 
     from . import registry
@@ -421,8 +428,7 @@ def _cmd_drift(args: argparse.Namespace) -> int:
         return 2
     try:
         model = registry.load(champion, args.public_key)
-        reference = pd.read_csv(args.reference, dtype=str, keep_default_na=False)
-        current = pd.read_csv(args.current, dtype=str, keep_default_na=False)
+        reference, current = _read_tickets(args.reference), _read_tickets(args.current)
         run_id = mlflow.MlflowClient().get_model_version(args.model_name, champion.version).tags["run_id"]
         baseline = mlflow.get_run(run_id).data.metrics.get("accuracy")      # the champion's own test accuracy
         report = check(model, reference, current, load_policy(args.policy), baseline)
@@ -686,6 +692,11 @@ def _cmd_load(args: argparse.Namespace) -> int:
 
 def _cmd_verify_image(args: argparse.Namespace) -> int:
     from .images import ImageError, verify_image
+    for flag, value in (("--model-image", args.model_image), ("--server-image", args.server_image)):
+        if value is not None and not value.strip():        # given but empty: a failed read upstream, not "skip it"
+            print(f"smlops: {flag} is empty; leave it out to skip that image, an empty one is never verified",
+                  file=sys.stderr)
+            return 2
     if not args.model_image and not args.server_image:
         print("smlops: give --model-image, --server-image or both", file=sys.stderr)
         return 2
@@ -784,6 +795,9 @@ def _cmd_retrain_check(args: argparse.Namespace) -> int:
         if not isinstance(payload, dict):
             raise ValueError("the payload must be a JSON object")
         reasons = retrain_reasons(payload)
+    except RecursionError:                      # from json.loads, and not a ValueError
+        print("smlops: not an Alertmanager payload: nested too deeply", file=sys.stderr)
+        return 2
     except (OSError, ValueError, AttributeError) as exc:
         print(f"smlops: not an Alertmanager payload: {exc}", file=sys.stderr)
         return 2

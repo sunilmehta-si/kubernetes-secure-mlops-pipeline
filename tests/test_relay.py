@@ -3,6 +3,7 @@ import json
 import tempfile
 import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
@@ -103,6 +104,33 @@ class RelayTests(unittest.TestCase):
                 self.assertIn("not an Alertmanager payload", r.json()["detail"])
         self.assertEqual(self.sent, [])
 
+    def test_json_nested_too_deeply_is_a_400_not_a_500(self):
+        # Python's parser gives up on deep nesting with a RecursionError, which is no ValueError: a 500 with a
+        # traceback in the log, and an answer that tells Alertmanager to send the same payload again
+        client = TestClient(create_relay(lambda e, p: self.sent.append(e), KEYS), raise_server_exceptions=False)
+        deep = b"[" * 200_000 + b"]" * 200_000
+        for body in (deep, b'{"alerts": ' + deep + b"}",
+                     b'{"alerts": [{"status": "firing", "labels": {"action": "retrain", "alertname": ' + deep + b"}}]}"):
+            with self.subTest(body=body[:40]):
+                r = client.post("/alerts", content=body, headers=AUTH)
+                self.assertEqual(r.status_code, 400)
+                self.assertIn("nested too deeply", r.json()["detail"])
+        self.assertEqual(self.sent, [])
+
+    def test_an_alert_that_is_not_encodable_text_is_refused_before_anything_is_dispatched(self):
+        # "\\ud800" is valid JSON but no character: the relay started a retraining run and then failed to encode its
+        # own answer, so Alertmanager got a 500 for a dispatch that had happened
+        client = TestClient(create_relay(lambda e, p: self.sent.append(e), KEYS), raise_server_exceptions=False)
+        for alert_json in (b'{"status": "firing", "labels": {"action": "retrain", "alertname": "\\ud800"}}',
+                           b'{"status": "firing", "labels": {"action": "retrain", "alertname": "A"}, '
+                           b'"annotations": {"summary": "\\ud800"}}'):
+            with self.subTest(alert=alert_json[-40:]):
+                r = client.post("/alerts", content=b'{"alerts": [' + alert_json + b"]}", headers=AUTH)
+                self.assertEqual((r.status_code, self.sent), (400, []))
+        emoji = {"alerts": [{"status": "firing", "labels": {"alertname": "A", "action": "retrain"},
+                             "annotations": {"summary": "\U0001f525 drift: caf\u00e9"}}]}
+        self.assertTrue(client.post("/alerts", json=emoji, headers=AUTH).json()["dispatched"])
+
     def test_an_oversized_body_is_refused_with_or_without_a_length(self):
         from secure_mlops.relay import MAX_BODY_BYTES
         big = b"x" * (MAX_BODY_BYTES + 1)
@@ -145,6 +173,38 @@ class RelayTests(unittest.TestCase):
         self.assertEqual(client.post("/alerts", json=DRIFT, headers=AUTH).status_code, 502)
         self.assertTrue(client.post("/alerts", json=DRIFT, headers=AUTH).json()["dispatched"])
         self.assertIn('smlops_relay_retrain_requests_total{outcome="failed"} 1.0', client.get("/metrics").text)
+
+
+class SlowDispatchTests(unittest.TestCase):
+    def test_the_relay_answers_its_probe_and_scrape_while_a_dispatch_waits_for_github(self):
+        # The dispatch, up to 10 seconds of waiting, ran on the server's only event loop: meanwhile /healthz and
+        # /metrics went unanswered, so a slow GitHub made the relay look down. A second alert still waits its turn: a
+        # dispatch in progress may fail, and then the second one must start the run, not be dropped as a repeat.
+        waiting, release, sent = threading.Event(), threading.Event(), []
+
+        def slow_then_failing(event, payload):
+            sent.append(event)
+            if len(sent) == 1:
+                waiting.set()
+                release.wait(20)
+                raise DispatchError("GitHub could not be reached")
+        app = create_relay(slow_then_failing, KEYS)
+        with TestClient(app) as client, ThreadPoolExecutor(3) as pool:
+            try:
+                first = pool.submit(client.post, "/alerts", json=DRIFT, headers=AUTH)
+                self.assertTrue(waiting.wait(10))
+                second = pool.submit(client.post, "/alerts", json=DRIFT, headers=AUTH)
+                probe = pool.submit(client.get, "/healthz")
+                try:
+                    self.assertEqual(probe.result(timeout=5).status_code, 200)
+                except TimeoutError:
+                    self.fail("/healthz was not answered while a dispatch was in progress")
+                self.assertFalse(second.done())
+            finally:
+                release.set()
+            self.assertEqual(first.result(10).status_code, 502)
+            self.assertTrue(second.result(10).json()["dispatched"])
+        self.assertEqual(len(sent), 2)
 
 
 class FakeGitHub(BaseHTTPRequestHandler):
@@ -222,6 +282,23 @@ class GitHubDispatcherTests(unittest.TestCase):
         self.assertEqual(len(FakeGitHub.received), sent)                    # nothing sent without a token
         with self.assertRaisesRegex(ValueError, "owner/name"):
             github_dispatcher("a/b/../c", self.token)
+
+    def test_a_token_file_that_is_not_one_token_is_refused_without_showing_it(self):
+        # http.client refuses a header holding a line break and quotes the whole header in its error, which the relay
+        # logs: a Secret with a second line in it wrote the GitHub token to the relay's log at every alert
+        secret = "ghp_" + "s" * 12
+        for content in (f"{secret}\n# rotated in June\n", f"{secret} {secret}", f"{secret}\u2019"):
+            with self.subTest(content=content[16:]):
+                path = Path(self.dir.name, "malformed")
+                path.write_text(content, encoding="utf-8")
+                dispatch = github_dispatcher("a/b", path, api=self.api)
+                with self.assertRaisesRegex(DispatchError, "not one GitHub token"):
+                    dispatch(EVENT_TYPE, {})
+                with self.assertLogs("smlops.relay", "ERROR") as logs:
+                    r = TestClient(create_relay(dispatch, KEYS)).post("/alerts", json=DRIFT, headers=AUTH)
+                self.assertEqual(r.status_code, 502)
+                self.assertFalse(secret in "".join(logs.output) + r.text, "the token is in the log")
+        self.assertEqual(FakeGitHub.received, [])
 
     def test_a_repository_with_a_dot_segment_or_a_trailing_newline_is_refused_at_start(self):
         # REPO.match let "a/b\n" through ($ matches before a final newline) and "a/.." or "../b" made the dispatch

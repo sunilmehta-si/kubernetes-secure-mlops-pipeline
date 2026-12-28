@@ -78,7 +78,7 @@ class DrillOutputDocTests(unittest.TestCase):
         import re
         drill = (ROOT / "scripts/drill-admission.sh").read_text()
         doc = (ROOT / "docs/serving.md").read_text()
-        rejections = (drill.count("| expect_denied ")                            # one generic PASS line, used per call
+        rejections = (drill.count("\nexpect_denied ")                            # one generic PASS line, used per call
                       + len(re.findall(r'echo "PASS: (?!\$1)[^"]*(?:rejected|refused \(401\)|could not reach)', drill)))
         words = {4: "four", 5: "five", 6: "six", 7: "seven", 8: "eight"}
         self.assertIn(f"The drill must see {words[rejections]}\nrejections", doc)

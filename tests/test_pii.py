@@ -220,3 +220,72 @@ class PiiTests(unittest.TestCase):
                 self.assertEqual((finding.kind, finding.masked), ("name", "***"))
         self.assertEqual(summary(["Regards, Jo"]), (1, {"name": 1}, ["name ***"]))
         self.assertEqual([f.masked for f in scan("Regards, Tom")], ["T***m"])        # a letter is hidden: as before
+
+    def test_an_international_number_with_its_area_code_in_brackets_is_a_phone(self):
+        # after the country code only the trunk "(0)" was allowed in brackets: "+49 (30) 901820", which is how most
+        # signatures and address books write it, was missed, and "+1(415)555-0134" with it
+        for text, masked in (("call +49 (30) 901820 after 5", "49******20"), ("fax +44 (20) 7946 0958", "44********58"),
+                             ("my number is +91 (22) 2778 1234", "91********34"), ("+61 (2) 9374 4000 is work", "61*******00"),
+                             ("ring +1(415)555-0134", "14*******34"), ("ring 0049 (30) 901820", "00********20")):
+            with self.subTest(text=text):
+                self.assertEqual([(f.kind, f.masked) for f in scan(text)], [("phone", masked)])
+        for text in ("up +5 (12) today", "score +10 (2026) 12", "+3 (45) 6789 points", "a+1 (2) = 3"):
+            with self.subTest(text=text):
+                self.assertEqual(scan(text), [])
+
+    def test_an_accent_written_as_a_combining_mark_reads_as_the_accented_letter(self):
+        # text copied from a macOS file name or a PDF holds e and U+0301 for é. The mark is no letter to the patterns:
+        # josé@example.com and Élodie Durand were missed in that form, and Zoë Brown was cut to "Zoe"
+        import unicodedata
+        for text in ("write to josé@example.com today", "Regards, Élodie Durand", "Hi Zoë Brown, the app crashes",
+                     "Dear Ms Núñez, the refund never came"):
+            decomposed = unicodedata.normalize("NFD", text)
+            with self.subTest(text=text):
+                self.assertNotEqual(decomposed, text)
+                self.assertEqual(scan(decomposed), scan(text))
+                self.assertEqual(len(scan(decomposed)), 1)
+
+    def test_an_iban_after_a_reference_that_looks_like_the_start_of_one_is_found(self):
+        # "AB12 iban GB82 WEST ..." fits the IBAN pattern from AB12 on: that run failed the checksum, and the search
+        # went on after it, past the real IBAN it had swallowed
+        for text in ("case AB12 iban GB82 WEST 1234 5698 7654 32", "TK45 from GB82 WEST 1234 5698 7654 32 please",
+                     "AB12 CD34 GB82 WEST 1234 5698 7654 32"):
+            with self.subTest(text=text):
+                self.assertEqual([(f.kind, f.masked) for f in scan(text)], [("IBAN", "GB******************32")])
+        two = "GB82 WEST 1234 5698 7654 32, BE68 5390 0754 7034"
+        self.assertEqual([f.masked for f in scan(two)], ["GB******************32", "BE************34"])
+        self.assertEqual(scan("case AB12 iban GB82 WEST 1234 5698 7654 33"), [])           # one digit off: no IBAN
+
+    def test_a_card_with_dots_or_an_iban_with_dashes_between_its_groups_is_found(self):
+        # a card took spaces and dashes, a phone dots too, and an IBAN spaces only: the same number typed with another
+        # of these three separators passed the gate
+        card, iban = ("payment card", "41************11"), ("IBAN", "GB******************32")
+        for text, found in (("card 4111.1111.1111.1111 was charged twice", card), ("it is 4111.1111.1111.1111.", card),
+                            ("IBAN GB82-WEST-1234-5698-7654-32 for the refund", iban),
+                            ("iban gb82\u2011west\u20111234\u20115698\u20117654\u201132", iban),
+                            ("refund to GB82-WEST-1234-5698-7654-32-please", iban)):
+            with self.subTest(text=text):
+                self.assertEqual([(f.kind, f.masked) for f in scan(text)], [found])
+        for text in ("card 4111.1111.1111.1112", "hosts 4111.1111.1111.1111.1", "GB82-WEST-1234-5698-7654-33",
+                     "request ab12cdef-1234-4567-89ab-0123456789ab", "build 2026.1228.4111.11"):
+            with self.subTest(text=text):
+                self.assertEqual(scan(text), [])
+        import random
+        import uuid                          # request ids are common in tickets, and none may look like an IBAN
+        ids = random.Random(7)
+        dashed = [f for _ in range(20000) for f in scan(str(uuid.UUID(int=ids.getrandbits(128)))) if f.kind == "IBAN"]
+        self.assertEqual(dashed, [])
+
+    def test_an_identifier_with_an_invisible_character_inside_is_found(self):
+        # web pages put soft hyphens and zero-width spaces into long words and numbers so that they can wrap, and a
+        # copy keeps them: the address or card looks whole in the ticket, but no pattern matched it
+        for text, found in (("mail jane.doe@\u200bexample.\u200bcom today", ("email", "j******************m")),
+                            ("mail jane.doe@exam\u00adple.com today", ("email", "j******************m")),
+                            ("card 4111\u200b1111\u200b1111\u200b1111", ("payment card", "41************11")),
+                            ("card 4111\u20601111\u20601111\u20601111", ("payment card", "41************11")),
+                            ("my name is Pri\u00adya Shah", ("name", "P*******h"))):
+            with self.subTest(text=ascii(text)):
+                self.assertEqual([(f.kind, f.masked) for f in scan(text)], [found])
+        # a zero-width space between two words still parts them
+        self.assertEqual([f.kind for f in scan("call\u200b020 7946 0958\u200bafter 5")], ["phone"])
+        self.assertEqual(scan("order\u200b 4821\u200b of 12\u00ad34"), [])

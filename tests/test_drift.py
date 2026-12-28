@@ -197,3 +197,30 @@ class DriftTests(unittest.TestCase):
         foreign.loc[foreign.index[:300], "text"] = "не могу войти в аккаунт после обновления"
         self.assertGreater(result(foreign)["new word rate"], 0.25)       # it stayed at 0.0041
         self.assertLess(result(clean)["new word rate"], 0.01)
+
+    def test_tickets_without_text_are_refused_not_an_alert(self):
+        # an export that lost its text column's content (blank, or NaN from a join) was judged: every blank ticket was
+        # routed to one team, a predicted-team PSI that starts retraining, and NaN ended in an AttributeError
+        clean = batch(0.0)
+        half = clean.copy()
+        half.loc[half.index[:300], "text"] = "  "
+        for bad, count in ((clean.assign(text=""), 600), (half, 300), (clean.assign(text=float("nan")), 600)):
+            with self.subTest(count=count), \
+                    self.assertRaisesRegex(ValueError, f"the batch has no text on {count} of 600 ticket"):
+                check(MODEL, SPLITS.train, bad, DriftPolicy(), REF_ACC)
+        with self.assertRaisesRegex(ValueError, "the reference has no text"):
+            check(MODEL, SPLITS.train.assign(text=""), clean, DriftPolicy(), REF_ACC)
+
+    def test_a_drop_of_exactly_the_limit_is_ok_whatever_the_accuracies(self):
+        # 0.97 - 0.94 comes out as 0.030000000000000027 and 0.96 - 0.93 as 0.029999999999999916: the same three points,
+        # the most the policy allows, raised an alert that starts retraining from one baseline and not from the other
+        clean = batch(0.0, n=200)
+        routed = list(MODEL.predict(features(clean)))
+        def drop(baseline, wrong):
+            labels = [("billing" if team != "billing" else "account") if i < wrong else team
+                      for i, team in enumerate(routed)]
+            report = check(MODEL, SPLITS.train, clean.assign(label=labels), DriftPolicy(), baseline)
+            return {c["name"]: (c["value"], c["level"]) for c in report["checks"]}["accuracy drop"]
+        self.assertEqual(drop(0.97, 12), (0.03, "ok"))          # 188 of 200 right
+        self.assertEqual(drop(0.96, 14), (0.03, "ok"))          # 186 of 200
+        self.assertEqual(drop(0.9701, 12), (0.0301, "alert"))

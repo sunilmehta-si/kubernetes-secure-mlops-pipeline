@@ -6,6 +6,7 @@ reviews exactly what was decided, not a summary someone typed. A model that fail
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 
 CHECKLIST = [
@@ -31,13 +32,14 @@ def _read(run: Path, name: str, keys: tuple[str, ...], numbers: tuple[str, ...] 
     except ValueError as exc:
         raise PromotionError(f"{path} is not valid JSON ({exc})") from exc
     if not isinstance(data, dict) or any(k not in data for k in keys) or \
-            any(isinstance(data[k], bool) or not isinstance(data[k], (int, float)) for k in numbers):
+            not all(_number(data[k]) for k in numbers):
         raise PromotionError(f"{path} is not what a training run writes: it needs {', '.join(keys)}")
     return data
 
 
 def _number(value) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
+    """A score to show an approver: Python's JSON also reads NaN and Infinity, which are numbers of no size."""
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
 def _check_gate(path: Path, decision: dict) -> None:
@@ -51,6 +53,12 @@ def _check_gate(path: Path, decision: dict) -> None:
             not (champion is None or isinstance(champion, str) or (_number(champion) and isinstance(champion, int))):
         raise PromotionError(f"{path} is not what a training run writes: failed must list check names, and checks "
                              "must be objects with a name, a kind and, for a regression, a number")
+    # decide() writes passed from the checks it lists; a pass beside a failed check, or beside no check at all, is a
+    # file edited or cut after the gate ran, and which half to believe is not for an approver to guess
+    blocked = sorted({*failed, *(c["name"] for c in checks if c.get("passed") is not True)})
+    if decision["passed"] and (blocked or not checks):
+        raise PromotionError(f"{path} contradicts itself: passed is true, but "
+                             + (f"these checks did not pass: {', '.join(blocked)}" if blocked else "it lists no checks"))
 
 
 def promotion_request(run_dir: str | Path) -> str:
