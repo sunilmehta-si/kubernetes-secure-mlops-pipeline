@@ -58,6 +58,22 @@ class PromotionRequestTests(unittest.TestCase):
                 with self.assertRaisesRegex(PromotionError, "gate.json is not what a training run writes"):
                     promotion_request(run_dir(d, gate_json=json.dumps({**GATE, **change})))
 
+    def test_a_pass_that_lists_a_failed_check_or_no_check_is_refused(self):
+        # only passed was believed: a gate.json that says passed: true beside failed: ["accuracy"], or beside a check
+        # that did not pass, wrote a request to promote a model the gate had blocked
+        blocked = {**GATE["checks"][0], "passed": False}
+        for change, reason in (({"failed": ["accuracy"]}, "these checks did not pass: accuracy"),
+                               ({"checks": [blocked]}, "these checks did not pass: drop in accuracy"),
+                               ({"checks": [{**blocked, "passed": "false"}]}, "these checks did not pass"),
+                               ({"checks": []}, "it lists no checks")):
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as d:
+                with self.assertRaisesRegex(PromotionError, f"gate.json contradicts itself: .*{reason}"):
+                    promotion_request(run_dir(d, gate_json=json.dumps({**GATE, **change})))
+        with tempfile.TemporaryDirectory() as d:                    # a blocked model is told so, as before
+            with self.assertRaisesRegex(PromotionError, r"v4 failed the evaluation gate \(drop in accuracy\)"):
+                promotion_request(run_dir(d, gate_json=json.dumps({**GATE, "passed": False, "checks": [blocked],
+                                                                   "failed": ["drop in accuracy"]})))
+
     def test_a_champion_version_written_as_a_number_is_named_as_the_card_names_it(self):
         with tempfile.TemporaryDirectory() as d:
             body = promotion_request(run_dir(d, gate_json=json.dumps({**GATE, "champion_version": 3})))

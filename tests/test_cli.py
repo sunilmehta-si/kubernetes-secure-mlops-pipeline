@@ -970,7 +970,8 @@ class PromotionRequestUnreadableCliTests(unittest.TestCase):
             run = Path(d, "run")
             run.mkdir()
             Path(run, "release.json").write_text(json.dumps({"name": "ticket-router", "version": "3", "run_id": "r"}))
-            Path(run, "gate.json").write_text(json.dumps({"passed": True, "failed": [], "checks": []}))
+            Path(run, "gate.json").write_text(json.dumps({"passed": True, "failed": [], "checks": [
+                {"name": "accuracy", "value": 0.95, "limit": 0.9, "passed": True, "kind": "floor"}]}))
             Path(run, "evaluation.json").write_text(json.dumps({"accuracy": 0.95, "macro_f1": 0.94,
                                                                 "calibration_error": 0.02}))
             Path(run, "model_card.md").write_bytes(b"# Model card: ticket-router v3\n\xff\xfe\n")

@@ -51,6 +51,12 @@ def _check_gate(path: Path, decision: dict) -> None:
             not (champion is None or isinstance(champion, str) or (_number(champion) and isinstance(champion, int))):
         raise PromotionError(f"{path} is not what a training run writes: failed must list check names, and checks "
                              "must be objects with a name, a kind and, for a regression, a number")
+    # decide() writes passed from the checks it lists; a pass beside a failed check, or beside no check at all, is a
+    # file edited or cut after the gate ran, and which half to believe is not for an approver to guess
+    blocked = sorted({*failed, *(c["name"] for c in checks if c.get("passed") is not True)})
+    if decision["passed"] and (blocked or not checks):
+        raise PromotionError(f"{path} contradicts itself: passed is true, but "
+                             + (f"these checks did not pass: {', '.join(blocked)}" if blocked else "it lists no checks"))
 
 
 def promotion_request(run_dir: str | Path) -> str:
