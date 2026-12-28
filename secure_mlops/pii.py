@@ -114,6 +114,19 @@ def _iban_in(value: str) -> str | None:
         value = value.rsplit(" ", 1)[0]
 
 
+def _ibans(text: str) -> list[tuple[int, int, str]]:
+    """(start, end, value) of every IBAN. The pattern reads any words of four letters or digits as an IBAN's groups,
+    so a reference before a real one ("AB12 iban GB82 WEST ...") takes it into its own match: when a match holds no
+    IBAN at its start, the search goes on from just after that start, not after the whole match."""
+    found, at = [], 0
+    while m := IBAN.search(text, at):
+        value = _iban_in(m.group())
+        if value:
+            found.append((m.start(), m.start() + len(value), value))
+        at = m.start() + (len(value) if value else 1)
+    return found
+
+
 def _mask(value: str, keep: int = 2) -> str:
     chars = [c for c in value if not c.isspace()]
     if len(chars) <= 2 * keep:      # a two-letter name: its kept ends are all of it, so nothing is kept
@@ -125,7 +138,7 @@ def scan(text: str) -> list[Finding]:
     # Composed first: macOS writes é as e and a combining accent, which is no letter to the patterns below
     text = unicodedata.normalize("NFC", text).translate(_AS_TYPED)
     found = [Finding("email", _mask(m.group(), 1)) for m in EMAIL.finditer(text)]
-    ibans = [(m.start(), m.start() + len(v), v) for m in IBAN.finditer(text) if (v := _iban_in(m.group()))]
+    ibans = _ibans(text)
     taken = []                                  # spans of cards and IBANs, whose digit groups are not phones
     for m in CARD.finditer(text):
         if any(start <= m.start() < end for start, end, _ in ibans):        # an IBAN's digits are not also a card

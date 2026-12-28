@@ -244,3 +244,14 @@ class PiiTests(unittest.TestCase):
                 self.assertNotEqual(decomposed, text)
                 self.assertEqual(scan(decomposed), scan(text))
                 self.assertEqual(len(scan(decomposed)), 1)
+
+    def test_an_iban_after_a_reference_that_looks_like_the_start_of_one_is_found(self):
+        # "AB12 iban GB82 WEST ..." fits the IBAN pattern from AB12 on: that run failed the checksum, and the search
+        # went on after it, past the real IBAN it had swallowed
+        for text in ("case AB12 iban GB82 WEST 1234 5698 7654 32", "TK45 from GB82 WEST 1234 5698 7654 32 please",
+                     "AB12 CD34 GB82 WEST 1234 5698 7654 32"):
+            with self.subTest(text=text):
+                self.assertEqual([(f.kind, f.masked) for f in scan(text)], [("IBAN", "GB******************32")])
+        two = "GB82 WEST 1234 5698 7654 32, BE68 5390 0754 7034"
+        self.assertEqual([f.masked for f in scan(two)], ["GB******************32", "BE************34"])
+        self.assertEqual(scan("case AB12 iban GB82 WEST 1234 5698 7654 33"), [])           # one digit off: no IBAN
