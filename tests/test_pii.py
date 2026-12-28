@@ -255,3 +255,23 @@ class PiiTests(unittest.TestCase):
         two = "GB82 WEST 1234 5698 7654 32, BE68 5390 0754 7034"
         self.assertEqual([f.masked for f in scan(two)], ["GB******************32", "BE************34"])
         self.assertEqual(scan("case AB12 iban GB82 WEST 1234 5698 7654 33"), [])           # one digit off: no IBAN
+
+    def test_a_card_with_dots_or_an_iban_with_dashes_between_its_groups_is_found(self):
+        # a card took spaces and dashes, a phone dots too, and an IBAN spaces only: the same number typed with another
+        # of these three separators passed the gate
+        card, iban = ("payment card", "41************11"), ("IBAN", "GB******************32")
+        for text, found in (("card 4111.1111.1111.1111 was charged twice", card), ("it is 4111.1111.1111.1111.", card),
+                            ("IBAN GB82-WEST-1234-5698-7654-32 for the refund", iban),
+                            ("iban gb82\u2011west\u20111234\u20115698\u20117654\u201132", iban),
+                            ("refund to GB82-WEST-1234-5698-7654-32-please", iban)):
+            with self.subTest(text=text):
+                self.assertEqual([(f.kind, f.masked) for f in scan(text)], [found])
+        for text in ("card 4111.1111.1111.1112", "hosts 4111.1111.1111.1111.1", "GB82-WEST-1234-5698-7654-33",
+                     "request ab12cdef-1234-4567-89ab-0123456789ab", "build 2026.1228.4111.11"):
+            with self.subTest(text=text):
+                self.assertEqual(scan(text), [])
+        import random
+        import uuid                          # request ids are common in tickets, and none may look like an IBAN
+        ids = random.Random(7)
+        dashed = [f for _ in range(20000) for f in scan(str(uuid.UUID(int=ids.getrandbits(128)))) if f.kind == "IBAN"]
+        self.assertEqual(dashed, [])

@@ -34,8 +34,13 @@ _AS_TYPED = str.maketrans({**dict.fromkeys("\u00a0\u2007\u2009\u202f", " "),
                            **dict.fromkeys("\u2010\u2011\u2012\u2013", "-")})
 # A run of digit groups split by single spaces or dashes; the card number is found inside it (see _card_in)
 CARD = re.compile(r"(?<!\d)\d+(?:[ -]\d+)*(?!\d)")
+# The same number written with dots, as phone numbers are; scan reads the dots as spaces. Only four groups of four, so
+# decimals, versions and IP addresses next to each other are not joined into one.
+DOTTED_CARD = re.compile(r"(?<![\d.])\d{4}(?:\.\d{4}){3}(?!\.?\d)")
+# In groups of four split by spaces or not at all, or each split by a dash: a UUID's dashes do not fall every four.
 # Written in capitals or not; the mod-97 check, made on the capitalised value, keeps out words that look like one
-IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b", re.IGNORECASE)
+IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?:(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?"
+                  r"|(?:-[A-Z0-9]{4}){2,7}(?:-[A-Z0-9]{1,3})?)\b", re.IGNORECASE)
 # Letters of the Latin alphabets, accented ones included: Élodie, Łukasz, Øyvind and Zoë are names too
 _UP = "A-Z" + "".join(c for c in map(chr, range(0xC0, 0x250)) if c.isupper())
 _LO = "a-z" + "".join(c for c in map(chr, range(0xC0, 0x250)) if c.islower())
@@ -93,7 +98,7 @@ def _card_in(run: str) -> str | None:
 
 
 def _iban_ok(value: str) -> bool:
-    s = value.replace(" ", "").upper()
+    s = value.replace(" ", "").replace("-", "").upper()
     if not 15 <= len(s) <= 34:
         return False
     rearranged = s[4:] + s[:4]
@@ -109,9 +114,10 @@ def _iban_in(value: str) -> str | None:
     while True:
         if _iban_ok(value):
             return value
-        if " " not in value:
+        cut = max(value.rfind(" "), value.rfind("-"))
+        if cut < 0:
             return None
-        value = value.rsplit(" ", 1)[0]
+        value = value[:cut]
 
 
 def _ibans(text: str) -> list[tuple[int, int, str]]:
@@ -137,6 +143,7 @@ def _mask(value: str, keep: int = 2) -> str:
 def scan(text: str) -> list[Finding]:
     # Composed first: macOS writes é as e and a combining accent, which is no letter to the patterns below
     text = unicodedata.normalize("NFC", text).translate(_AS_TYPED)
+    text = DOTTED_CARD.sub(lambda m: m.group().replace(".", " "), text)
     found = [Finding("email", _mask(m.group(), 1)) for m in EMAIL.finditer(text)]
     ibans = _ibans(text)
     taken = []                                  # spans of cards and IBANs, whose digit groups are not phones
@@ -147,7 +154,7 @@ def scan(text: str) -> list[Finding]:
         if digits:
             found.append(Finding("payment card", _mask(digits)))
             taken.append((m.start(), m.end()))
-    found += [Finding("IBAN", _mask(v.upper())) for _, _, v in ibans]
+    found += [Finding("IBAN", _mask(v.replace("-", "").upper())) for _, _, v in ibans]
     taken += [(start, end) for start, end, _ in ibans]
     for m in NAME_CUES.finditer(text):
         name = next(g for g in (m["intro"], m["field"], m["greeting"], m["signoff"]) if g)
