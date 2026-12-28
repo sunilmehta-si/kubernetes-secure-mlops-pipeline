@@ -69,6 +69,25 @@ class RegistryTests(unittest.TestCase):
             registry.promote(v2, {"passed": True})
         self.assertIsNotNone(registry.load(v1))                            # the versions stay, for audit
 
+    def test_a_pass_against_a_champion_since_replaced_does_not_promote(self):
+        # two runs judged against v1 at the same time both passed; the one that published second replaced the other's
+        # champion without ever being compared with it, whichever of the two was better
+        def gate(champion):
+            return {"passed": True, "compared_with_champion": champion is not None,
+                    **({"champion_version": champion.version} if champion else {})}
+        v1 = registry.register(logged_model(), "router", {})
+        v2 = registry.register(logged_model(), "router", {})
+        v3 = registry.register(logged_model(), "router", {})
+        self.assertTrue(registry.promote(v1, gate(None)))
+        self.assertTrue(registry.promote(v2, gate(v1)))
+        for judged, words in ((v1, "champion v1"), (None, "no champion")):
+            with self.subTest(judged=words), \
+                    self.assertRaisesRegex(ValueError, f"v3 was judged against {words}, but the champion is now v2"):
+                registry.promote(v3, gate(judged))
+        self.assertEqual((registry.by_alias("router", registry.CHAMPION), registry.by_alias("router", registry.PREVIOUS)),
+                         (v2, v1))
+        self.assertTrue(registry.promote(v3, gate(v2)))
+
     def test_a_retired_model_gets_no_new_challenger_to_package(self):
         v1 = registry.register(logged_model(), "router", {})
         registry.promote(v1, {"passed": True})

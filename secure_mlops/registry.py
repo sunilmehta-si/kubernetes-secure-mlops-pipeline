@@ -140,7 +140,7 @@ def retire(name: str, reason: str, by: str) -> list[str]:
 
 def promote(version: Version, decision: dict) -> bool:
     """Make `version` the champion if the gate passed; the old champion becomes `previous`. A retired model is
-    never promoted, whatever the gate says."""
+    never promoted, whatever the gate says, and a pass counts only against the champion it was judged against."""
     client = MlflowClient()
     if retired(version.name):
         raise ValueError(f"{version.name} is retired; nothing is promoted for it")
@@ -148,6 +148,14 @@ def promote(version: Version, decision: dict) -> bool:
     if not decision["passed"]:
         return False
     current = by_alias(version.name, CHAMPION)
+    if "compared_with_champion" in decision:
+        # Another run, or a rollback, can move the alias between the gate and here: this model was then never compared
+        # with the one it would replace, and may be worse.
+        judged, now = decision.get("champion_version"), current.version if current else None
+        if (str(judged) if judged is not None else None) != now:
+            raise ValueError(f"{version.name} v{version.version} was judged against "
+                             f"{f'champion v{judged}' if judged is not None else 'no champion'}, but the champion is now "
+                             f"{f'v{now}' if now else 'none'}; train again to judge it against that one")
     if current is not None and current.version != version.version:
         client.set_registered_model_alias(version.name, PREVIOUS, current.version)
     client.set_registered_model_alias(version.name, CHAMPION, version.version)
