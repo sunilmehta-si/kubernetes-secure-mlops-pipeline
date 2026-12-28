@@ -250,6 +250,23 @@ class GitHubDispatcherTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "owner/name"):
             github_dispatcher("a/b/../c", self.token)
 
+    def test_a_token_file_that_is_not_one_token_is_refused_without_showing_it(self):
+        # http.client refuses a header holding a line break and quotes the whole header in its error, which the relay
+        # logs: a Secret with a second line in it wrote the GitHub token to the relay's log at every alert
+        secret = "ghp_" + "s" * 12
+        for content in (f"{secret}\n# rotated in June\n", f"{secret} {secret}", f"{secret}\u2019"):
+            with self.subTest(content=content[16:]):
+                path = Path(self.dir.name, "malformed")
+                path.write_text(content, encoding="utf-8")
+                dispatch = github_dispatcher("a/b", path, api=self.api)
+                with self.assertRaisesRegex(DispatchError, "not one GitHub token"):
+                    dispatch(EVENT_TYPE, {})
+                with self.assertLogs("smlops.relay", "ERROR") as logs:
+                    r = TestClient(create_relay(dispatch, KEYS)).post("/alerts", json=DRIFT, headers=AUTH)
+                self.assertEqual(r.status_code, 502)
+                self.assertFalse(secret in "".join(logs.output) + r.text, "the token is in the log")
+        self.assertEqual(FakeGitHub.received, [])
+
     def test_a_repository_with_a_dot_segment_or_a_trailing_newline_is_refused_at_start(self):
         # REPO.match let "a/b\n" through ($ matches before a final newline) and "a/.." or "../b" made the dispatch
         # URL climb out of /repos/<owner>/<name>/

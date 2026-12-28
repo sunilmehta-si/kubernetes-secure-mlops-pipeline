@@ -61,6 +61,10 @@ def github_dispatcher(repo: str, token_file: str | Path, api: str = "https://api
             raise DispatchError(f"the GitHub token could not be read: {exc.strerror or exc}") from None
         if not token:
             raise DispatchError("the GitHub token file is empty")
+        if not token.isascii() or not token.isprintable() or " " in token:
+            # http.client would refuse the header and quote it, token included, in an error that ends up in the log
+            raise DispatchError("the GitHub token file holds something that is not one GitHub token (a space, a line "
+                                "break or a character no token has)")
         body = json.dumps({"event_type": event_type, "client_payload": client_payload}).encode()
         request = urllib.request.Request(url, data=body, method="POST", headers={
             "Accept": "application/vnd.github+json", "Authorization": f"Bearer {token}",
