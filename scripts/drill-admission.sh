@@ -45,8 +45,8 @@ pushed() {   # repository:tag, already pushed -> repository@sha256:digest, as th
     | tr -d '\r' | awk -v repo="$repo" 'tolower($1) == "docker-content-digest:" {print repo "@" $2; found = 1} END {exit !found}'
 }
 
-expect_denied() {   # label, policy name, manifest on stdin
-  if out="$(kubectl apply -f - 2>&1)"; then
+expect_denied() {   # label, policy name, pod name, image. Never at the end of a pipe: failed=1 would be lost there
+  if out="$(pod "$3" "$4" | kubectl apply -f - 2>&1)"; then
     echo "FAIL: $1 was admitted"; failed=1
   elif grep -q "$2" <<<"$out"; then
     echo "PASS: $1 rejected by $2"
@@ -60,7 +60,7 @@ printf 'FROM %s\nLABEL smlops.io/drill=unsigned\n' "$(grep '^FROM' "$work/bundle
   | docker build -q -t "${REGISTRY}/drill-unsigned:1" - >/dev/null
 docker push -q "${REGISTRY}/drill-unsigned:1" >/dev/null
 unsigned="$(pushed "${REGISTRY}/drill-unsigned:1")"
-pod drill-unsigned "$unsigned" | expect_denied "an unsigned image" "verify-model-signatures"
+expect_denied "an unsigned image" "verify-model-signatures" drill-unsigned "$unsigned"
 
 # 1b. signed with the real key, but by hand: no provenance attestation saying what it was built from
 printf 'FROM %s\nLABEL smlops.io/drill=signed-only\n' "$(grep '^FROM' "$work/bundle/Dockerfile" | cut -d' ' -f2)" \
@@ -110,7 +110,7 @@ for case in "unsigned|$unsigned|signature" "signed without provenance|$signed_on
 done
 
 # 2. signed image, but by tag: what runs could change after approval
-pod drill-by-tag "${MODEL_IMAGE%@*}:v1" | expect_denied "an image referenced by tag" "require-registry-and-digest"
+expect_denied "an image referenced by tag" "require-registry-and-digest" drill-by-tag "${MODEL_IMAGE%@*}:v1"
 
 # 3. network: a namespace without smlops.io/model-clients=true
 kubectl create namespace outsider --dry-run=client -o yaml | kubectl apply -f - >/dev/null
