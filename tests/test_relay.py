@@ -103,6 +103,19 @@ class RelayTests(unittest.TestCase):
                 self.assertIn("not an Alertmanager payload", r.json()["detail"])
         self.assertEqual(self.sent, [])
 
+    def test_json_nested_too_deeply_is_a_400_not_a_500(self):
+        # Python's parser gives up on deep nesting with a RecursionError, which is no ValueError: a 500 with a
+        # traceback in the log, and an answer that tells Alertmanager to send the same payload again
+        client = TestClient(create_relay(lambda e, p: self.sent.append(e), KEYS), raise_server_exceptions=False)
+        deep = b"[" * 200_000 + b"]" * 200_000
+        for body in (deep, b'{"alerts": ' + deep + b"}",
+                     b'{"alerts": [{"status": "firing", "labels": {"action": "retrain", "alertname": ' + deep + b"}}]}"):
+            with self.subTest(body=body[:40]):
+                r = client.post("/alerts", content=body, headers=AUTH)
+                self.assertEqual(r.status_code, 400)
+                self.assertIn("nested too deeply", r.json()["detail"])
+        self.assertEqual(self.sent, [])
+
     def test_an_oversized_body_is_refused_with_or_without_a_length(self):
         from secure_mlops.relay import MAX_BODY_BYTES
         big = b"x" * (MAX_BODY_BYTES + 1)

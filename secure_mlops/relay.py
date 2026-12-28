@@ -141,6 +141,8 @@ def create_relay(dispatch: Dispatch, api_keys: dict[str, str], cooldown_seconds:
             if not isinstance(payload, dict):
                 raise ValueError("not a JSON object")
             alerts = forwarded(payload)
+        except RecursionError:                        # from json.loads, or str() of a label: not a ValueError
+            raise HTTPException(status_code=400, detail="not an Alertmanager payload: nested too deeply") from None
         except (ValueError, AttributeError) as exc:
             raise HTTPException(status_code=400, detail=f"not an Alertmanager payload: {exc}") from None
         if not alerts:
