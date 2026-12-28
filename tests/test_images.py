@@ -105,6 +105,23 @@ class VerifyImageTests(unittest.TestCase):
         with self.assertRaisesRegex(ImageError, "resolved dependencies"):
             verify_image(SERVER, self.key, "server", cosign=self.cosign({"slsaprovenance1": [envelope(PREDICATE_TYPE, bare)]}))
 
+    def test_provenance_without_a_source_commit_is_refused(self):
+        # the module says the two dependencies are the source commit and what the image was built from, but only
+        # counted them: two datasets, or two empty objects, verified as "provenance from this repository (commit None)"
+        dataset = {"uri": "smlops:x", "digest": {"sha256": "d" * 64}}
+        for name, first in (("a dataset", dataset), ("nothing", {}),
+                            ("a short commit", {"uri": "git+x", "digest": {"gitCommit": "c" * 7}}),
+                            ("a commit that is no text", {"uri": "git+x", "digest": {"gitCommit": 7}})):
+            built = provenance("server")
+            built["buildDefinition"]["resolvedDependencies"] = [first, dataset]
+            cosign = self.cosign({"slsaprovenance1": [envelope(PREDICATE_TYPE, built)]})
+            with self.subTest(first=name), self.assertRaisesRegex(ImageError, "names no source commit"):
+                verify_image(SERVER, self.key, "server", cosign=cosign)
+        built["buildDefinition"]["resolvedDependencies"] = [dataset, provenance("server")["buildDefinition"][
+            "resolvedDependencies"][0]]                                            # in either order
+        cosign = self.cosign({"slsaprovenance1": [envelope(PREDICATE_TYPE, built)]})
+        self.assertEqual(verify_image(SERVER, self.key, "server", cosign=cosign)["source"], "c" * 40)
+
     def test_a_cosign_that_cannot_be_run_is_an_image_error_not_a_traceback(self):
         # the CLI turns only ImageError into a message: a directory or a file without the execute bit was an OS
         # traceback from subprocess

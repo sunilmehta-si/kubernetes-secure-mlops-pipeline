@@ -21,7 +21,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from .attest import BUILD_TYPE, PREDICATE_TYPE
+from .attest import BUILD_TYPE, COMMIT, PREDICATE_TYPE
 
 BOM_TYPE = "https://cyclonedx.org/bom"
 # The image name grammar of the distribution spec: dot-separated host labels, then path components that start and end
@@ -110,12 +110,14 @@ def verify_image(ref: str, public_key: str | Path, kind: str, model: str | None 
     if len(dependencies) < 2:                                                       # as the admission policy requires
         raise ImageError(f"{ref}: provenance names fewer than two resolved dependencies (the source and what the "
                          "image was built from)")
+    commits = [_dict(d.get("digest")).get("gitCommit") for d in dependencies]
+    source = next((c for c in commits if isinstance(c, str) and COMMIT.fullmatch(c)), None)
+    if source is None:                          # two dependencies that are both datasets say nothing of the code
+        raise ImageError(f"{ref}: provenance names no source commit among its resolved dependencies")
     params = _dict(ours[0].get("externalParameters"))
     if params.get("kind") != kind:
         raise ImageError(f"{ref}: provenance says this is a {params.get('kind')!r} image, expected {kind}")
-    checked = {"ref": ref, "kind": kind, "signature": True, "provenance": True,
-               "source": next((_dict(d.get("digest")).get("gitCommit") for d in dependencies
-                               if _dict(d.get("digest")).get("gitCommit")), None)}
+    checked = {"ref": ref, "kind": kind, "signature": True, "provenance": True, "source": source}
     if kind == "model":
         if (model and params.get("model") != model) or (version and str(params.get("version")) != str(version)):
             raise ImageError(f"{ref}: provenance is for {params.get('model')} v{params.get('version')}, "
