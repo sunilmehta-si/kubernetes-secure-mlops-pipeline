@@ -48,5 +48,9 @@ def parse(text: str, source: str, error: type[Exception] = ValueError):
         raise error(f"{source}: {exc.key} is set twice; keep one") from exc
     except yaml.YAMLError as exc:              # not a ValueError, so a command would print a traceback
         raise error(f"{source}: not valid YAML: {' '.join(str(exc).split())}") from exc
+    # PyYAML turns a value into a date or a number with Python's own constructors and lets what they raise through:
+    # 2027-02-30, !!bool maybe, !!timestamp soon. Lists nested past Python's stack end in a RecursionError.
+    except (ValueError, KeyError, AttributeError, RecursionError) as exc:
+        raise error(f"{source}: holds a value that cannot be read ({type(exc).__name__}: {str(exc)[:80]})") from exc
     finally:
         loader.dispose()
