@@ -220,3 +220,15 @@ class PiiTests(unittest.TestCase):
                 self.assertEqual((finding.kind, finding.masked), ("name", "***"))
         self.assertEqual(summary(["Regards, Jo"]), (1, {"name": 1}, ["name ***"]))
         self.assertEqual([f.masked for f in scan("Regards, Tom")], ["T***m"])        # a letter is hidden: as before
+
+    def test_an_international_number_with_its_area_code_in_brackets_is_a_phone(self):
+        # after the country code only the trunk "(0)" was allowed in brackets: "+49 (30) 901820", which is how most
+        # signatures and address books write it, was missed, and "+1(415)555-0134" with it
+        for text, masked in (("call +49 (30) 901820 after 5", "49******20"), ("fax +44 (20) 7946 0958", "44********58"),
+                             ("my number is +91 (22) 2778 1234", "91********34"), ("+61 (2) 9374 4000 is work", "61*******00"),
+                             ("ring +1(415)555-0134", "14*******34"), ("ring 0049 (30) 901820", "00********20")):
+            with self.subTest(text=text):
+                self.assertEqual([(f.kind, f.masked) for f in scan(text)], [("phone", masked)])
+        for text in ("up +5 (12) today", "score +10 (2026) 12", "+3 (45) 6789 points", "a+1 (2) = 3"):
+            with self.subTest(text=text):
+                self.assertEqual(scan(text), [])
