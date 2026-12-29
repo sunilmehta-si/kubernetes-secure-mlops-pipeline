@@ -83,7 +83,7 @@ class DrillOutputDocTests(unittest.TestCase):
         words = {4: "four", 5: "five", 6: "six", 7: "seven", 8: "eight"}
         self.assertIn(f"The drill must see {words[rejections]}\nrejections", doc)
         block = doc.split("The latest run, all ", 1)[1].split("```text", 1)[1].split("```", 1)[0]
-        count = {"twenty-four": 24, "twenty-five": 25, "twenty-six": 26}[doc.split("The latest run, all ", 1)[1].split()[0]]
+        count = {"twenty-five": 25, "twenty-six": 26, "twenty-seven": 27}[doc.split("The latest run, all ", 1)[1].split()[0]]
         self.assertEqual(block.count("PASS: "), count)
 
     def test_the_readme_run_is_an_excerpt_of_the_documented_run(self):

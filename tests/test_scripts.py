@@ -5,6 +5,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import yaml
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -305,10 +307,11 @@ class AdmissionDrillTests(unittest.TestCase):
         # by tag, that the cluster admitted printed FAIL, and the drill still exited 0 with a green cluster run.
         text = (ROOT / "scripts/drill-admission.sh").read_text()
         steps = [line for line in text.splitlines() if "expect_denied \"" in line]
-        self.assertEqual(len(steps), 2)
+        self.assertEqual(len(steps), 3)
         setup = ("set -euo pipefail\nfailed=0\nunsigned=u@sha256:1\nMODEL_IMAGE=kind-registry:5000/m@sha256:1\n"
+                 "SERVER_IMAGE=kind-registry:5000/s@sha256:1\n"
                  + function("drill-admission.sh", "pod") + function("drill-admission.sh", "expect_denied"))
-        for step, policy in zip(steps, ("verify-model-signatures", "require-registry-and-digest")):
+        for step, policy in zip(steps, ("verify-model-signatures", *["require-registry-and-digest"] * 2)):
             for answer, code, verdict, failed in (("pod/x created", 0, "FAIL", 1),
                                                   ("connection refused", 1, "FAIL", 1),
                                                   (f"admission webhook denied the request: {policy}", 1, "PASS", 0)):
@@ -320,7 +323,11 @@ class AdmissionDrillTests(unittest.TestCase):
                     verdict_line, failed_line = run.stdout.splitlines()
                     self.assertTrue(verdict_line.startswith(verdict), verdict_line)
                     self.assertEqual(failed_line, f"failed={failed}")
-                    self.assertIn("kind: Pod", Path(d, "manifest").read_text())
+                    (pod,) = yaml.safe_load_all(Path(d, "manifest").read_text())
+                    self.assertEqual(pod["kind"], "Pod")
+                    self.assertEqual("volumes" in pod["spec"], "drill-volume" in step)
+                    if "drill-volume" in step:
+                        self.assertEqual(pod["spec"]["volumes"], [{"name": "v", "image": {"reference": "u@sha256:1"}}])
 
     def test_a_refusal_by_another_policy_first_is_asked_again(self):
         # Two policies refuse an image by tag. The API server asks both webhooks at once and returns one refusal, and

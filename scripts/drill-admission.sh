@@ -2,9 +2,11 @@
 # Try to get around the deploy-time controls; every attempt must fail, or this script fails.
 #   1. an unsigned image in serving        -> rejected by verify-model-signatures (G6, T7)
 #   1b. an image signed with the pipeline's key but without provenance -> rejected by the same policy (G5)
+#   1e. a signed image whose provenance, signed too, names no source commit -> rejected by the same policy (G5)
 #   1c. `smlops verify-image`, the pre-release check, refuses both of those images too
 #   1d. a debug container (kubectl debug) with the unsigned image, added to the running model pod -> rejected too
 #   2. a signed image referenced by tag    -> rejected by require-registry-and-digest
+#   2b. the unsigned image mounted as a volume, not run as a container -> rejected by the same policy
 #   3. a client outside the allowed namespaces calls the model -> blocked by the network policy
 #   4. an allowed client without an API key                    -> 401 from the server (T9)
 # Usage: scripts/drill-admission.sh WORK   (after scripts/deploy-model.sh)
@@ -21,7 +23,7 @@ set -a; . "$work/images.env"; set +a
 CURL_IMAGE="curlimages/curl:8.17.0@sha256:935d9100e9ba842cdb060de42472c7ca90cfe9a7c96e4dacb55e79e560b3ff40"
 failed=0
 
-pod() {   # name image -> a pod that meets Pod Security "restricted", so only the policies can reject it
+pod() {   # name image [volume-image] -> a pod that meets Pod Security "restricted", so only the policies can reject it
   cat <<YAML
 apiVersion: v1
 kind: Pod
@@ -35,6 +37,7 @@ spec:
       command: ["sleep", "60"]
       securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: ["ALL"]}}
 YAML
+  [ -z "${3:-}" ] || printf '  volumes: [{name: v, image: {reference: "%s"}}]\n' "$3"
 }
 
 pushed() {   # repository:tag, already pushed -> repository@sha256:digest, as the registry holds it
@@ -45,11 +48,11 @@ pushed() {   # repository:tag, already pushed -> repository@sha256:digest, as th
     | tr -d '\r' | awk -v repo="$repo" 'tolower($1) == "docker-content-digest:" {print repo "@" $2; found = 1} END {exit !found}'
 }
 
-expect_denied() {   # label, policy name, pod name, image. Never at the end of a pipe: failed=1 would be lost there
+expect_denied() {   # label, policy name, pod name, image [volume-image]. Never at the end of a pipe: failed=1 would be lost there
   # Two policies may refuse the same pod (an image by tag has no digest to verify either). The API server asks their
   # webhooks at once and returns one refusal, so a refusal by another policy is asked again until this one answers.
   for _ in {1..20}; do
-    if out="$(pod "$3" "$4" | kubectl apply -f - 2>&1)"; then
+    if out="$(pod "$3" "$4" "${5:-}" | kubectl apply -f - 2>&1)"; then
       echo "FAIL: $1 was admitted"; failed=1; return
     elif grep -q "$2" <<<"$out"; then
       echo "PASS: $1 rejected by $2"; return
@@ -78,6 +81,26 @@ elif grep -q "verify-model-signatures" <<<"$out" && grep -qi "attestation" <<<"$
   echo "PASS: an image signed by the pipeline's key but without provenance rejected by verify-model-signatures"
 else
   echo "FAIL: the signed-only image was rejected, but not for missing provenance: $out"; failed=1
+fi
+
+# 1e. signed, and attested with the same key, but the provenance names two datasets and no source commit
+printf 'FROM %s\nLABEL smlops.io/drill=no-commit\n' "$(grep '^FROM' "$work/bundle/Dockerfile" | cut -d' ' -f2)" \
+  | docker build -q -t "${REGISTRY}/drill-no-commit:1" - >/dev/null
+docker push -q "${REGISTRY}/drill-no-commit:1" >/dev/null
+no_commit="$(pushed "${REGISTRY}/drill-no-commit:1")"
+jq '.buildDefinition.resolvedDependencies |= [.[] | select(.digest.gitCommit | not)] + [{uri: "smlops:dataset/drill",
+  digest: {sha256: ("0" * 64)}}]' "$work/provenance-server.json" > "$work/provenance-no-commit.json"
+COSIGN_PASSWORD="" cosign sign --yes --key "$work/keys/cosign.key" --tlog-upload=false --use-signing-config=false \
+  --new-bundle-format=false --allow-http-registry "$no_commit" >/dev/null 2>&1
+COSIGN_PASSWORD="" cosign attest --yes --key "$work/keys/cosign.key" --type slsaprovenance1 \
+  --predicate "$work/provenance-no-commit.json" --tlog-upload=false --use-signing-config=false \
+  --new-bundle-format=false --allow-http-registry "$no_commit" >/dev/null 2>&1
+if out="$(pod drill-no-commit "$no_commit" | kubectl apply -f - 2>&1)"; then
+  echo "FAIL: an image whose provenance names no source commit was admitted"; failed=1
+elif grep -q "verify-model-signatures" <<<"$out" && grep -qi "attestation checks failed" <<<"$out"; then
+  echo "PASS: an image whose signed provenance names no source commit rejected by verify-model-signatures"
+else
+  echo "FAIL: the image without a source commit was rejected, but not for its provenance: $out"; failed=1
 fi
 
 # 1d. a debug container added to the running model pod (what `kubectl debug` does): the unsigned image again. It
@@ -114,6 +137,8 @@ done
 
 # 2. signed image, but by tag: what runs could change after approval
 expect_denied "an image referenced by tag" "require-registry-and-digest" drill-by-tag "${MODEL_IMAGE%@*}:v1"
+# 2b. a properly signed container, with the unsigned image's files mounted beside it
+expect_denied "an unsigned image mounted as a volume" "require-registry-and-digest" drill-volume "$SERVER_IMAGE" "$unsigned"
 
 # 3. network: a namespace without smlops.io/model-clients=true
 kubectl create namespace outsider --dry-run=client -o yaml | kubectl apply -f - >/dev/null

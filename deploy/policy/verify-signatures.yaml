@@ -68,6 +68,10 @@ spec:
                     - key: "{{ length(buildDefinition.resolvedDependencies) }}"
                       operator: GreaterThanOrEquals
                       value: 2
+                    # one of them the source commit, as smlops verify-image requires; two datasets name no code
+                    - key: "{{ length(buildDefinition.resolvedDependencies[?digest.gitCommit && regex_match('^[0-9a-f]{40}$', digest.gitCommit)]) }}"
+                      operator: GreaterThanOrEquals
+                      value: 1
         - imageReferences: ["kind-registry:5000/ticket-router*"]       # the model images
           failureAction: Enforce
           required: true

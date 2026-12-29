@@ -139,16 +139,19 @@ class SignaturePolicyTests(unittest.TestCase):
         self.assertEqual(key["secret"], {"name": "smlops-signing-key", "namespace": "kyverno"})
 
     def test_every_serving_image_needs_provenance_from_this_publish_step(self):
-        from secure_mlops.attest import BUILD_TYPE, PREDICATE_TYPE
+        from secure_mlops.attest import BUILD_TYPE, COMMIT, PREDICATE_TYPE
         (policy,) = docs("deploy/policy/verify-signatures.yaml")
         check, _ = policy["spec"]["rules"][0]["verifyImages"]
         (attestation,) = check["attestations"]
         self.assertEqual(attestation["type"], PREDICATE_TYPE)
         self.assertEqual(attestation["attestors"], check["attestors"])                # the same key signs both
-        (condition, sources) = attestation["conditions"][0]["all"]
+        (condition, sources, commit) = attestation["conditions"][0]["all"]
         self.assertEqual((condition["key"], condition["operator"], condition["value"]),
                          ("{{ buildDefinition.buildType }}", "Equals", BUILD_TYPE))
         self.assertEqual(sources["operator"], "GreaterThanOrEquals")                   # source plus data or lock
+        # two dependencies that are both datasets were enough, though smlops verify-image wants the source commit
+        self.assertEqual((commit["operator"], commit["value"]), ("GreaterThanOrEquals", 1))
+        self.assertIn(f"regex_match('{COMMIT.pattern}', digest.gitCommit)", commit["key"])
 
     def test_model_images_need_their_ml_bom_signed_by_the_same_key(self):
         (policy,) = docs("deploy/policy/verify-signatures.yaml")
@@ -234,12 +237,27 @@ class DigestPolicyTests(unittest.TestCase):
         self.assertIn("object.spec.ephemeralContainers", images["expression"])
         # kubectl debug adds a container through pods/ephemeralcontainers; CEL policies match it only when listed
         self.assertEqual(spec["matchConstraints"]["resourceRules"][0]["resources"], ["pods", "pods/ephemeralcontainers"])
-        (check,) = spec["validations"]
+        check, _ = spec["validations"]
         pattern = re.search(r"matches\('([^']+)'\)", check["expression"]).group(1)
         self.assertTrue(re.search(pattern, "kind-registry:5000/ticket-router@sha256:" + "a" * 64))
         for bad in ("kind-registry:5000/ticket-router:latest", "docker.io/library/busybox@sha256:" + "a" * 64,
                     "kind-registry:5000/ticket-router@sha256:short"):
             self.assertFalse(re.search(pattern, bad), bad)
+
+    def test_an_image_mounted_as_a_volume_is_refused(self):
+        # Kubernetes 1.37 mounts an image as a volume, and neither policy read spec.volumes: any image, unsigned and
+        # by tag, could put its files into a serving pod. `kyverno test` runs the rule on the pod in tests/pods.yaml.
+        (policy,) = docs("deploy/policy/require-digests.yaml")
+        _, check = policy["spec"]["validations"]
+        self.assertEqual(check["expression"], "!has(object.spec.volumes) || object.spec.volumes.all(v, !has(v.image))")
+        pods = {p["metadata"]["name"]: p for p in docs("deploy/policy/tests/pods.yaml")}
+        volumes = pods["image-volume"]["spec"]["volumes"]
+        self.assertTrue(any("image" in v for v in volumes))
+        self.assertTrue(any("image" not in v for v in pods["pinned-from-local-registry"]["spec"]["volumes"]))
+        (results,) = docs("deploy/policy/tests/kyverno-test.yaml")
+        wanted = {name.split("/")[1]: r["result"] for r in results["results"] for name in r["resources"]
+                  if r["policy"] == "require-registry-and-digest"}
+        self.assertEqual((wanted["image-volume"], wanted["pinned-from-local-registry"]), ("fail", "pass"))
 
 
 class HardeningPolicyTests(unittest.TestCase):
