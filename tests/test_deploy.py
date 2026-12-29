@@ -139,16 +139,19 @@ class SignaturePolicyTests(unittest.TestCase):
         self.assertEqual(key["secret"], {"name": "smlops-signing-key", "namespace": "kyverno"})
 
     def test_every_serving_image_needs_provenance_from_this_publish_step(self):
-        from secure_mlops.attest import BUILD_TYPE, PREDICATE_TYPE
+        from secure_mlops.attest import BUILD_TYPE, COMMIT, PREDICATE_TYPE
         (policy,) = docs("deploy/policy/verify-signatures.yaml")
         check, _ = policy["spec"]["rules"][0]["verifyImages"]
         (attestation,) = check["attestations"]
         self.assertEqual(attestation["type"], PREDICATE_TYPE)
         self.assertEqual(attestation["attestors"], check["attestors"])                # the same key signs both
-        (condition, sources) = attestation["conditions"][0]["all"]
+        (condition, sources, commit) = attestation["conditions"][0]["all"]
         self.assertEqual((condition["key"], condition["operator"], condition["value"]),
                          ("{{ buildDefinition.buildType }}", "Equals", BUILD_TYPE))
         self.assertEqual(sources["operator"], "GreaterThanOrEquals")                   # source plus data or lock
+        # two dependencies that are both datasets were enough, though smlops verify-image wants the source commit
+        self.assertEqual((commit["operator"], commit["value"]), ("GreaterThanOrEquals", 1))
+        self.assertIn(f"regex_match('{COMMIT.pattern}', digest.gitCommit)", commit["key"])
 
     def test_model_images_need_their_ml_bom_signed_by_the_same_key(self):
         (policy,) = docs("deploy/policy/verify-signatures.yaml")
