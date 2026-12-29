@@ -37,3 +37,7 @@ spec:
   validations:
     - expression: "variables.images.all(i, i.matches('^kind-registry:5000/[^@]+@sha256:[0-9a-f]{64}$'))"
       message: "serving images must come from kind-registry:5000 and be pinned by digest (image@sha256:...)"
+    # An image can also be mounted as a volume (volumes[].image). verify-model-signatures checks the images of
+    # containers only, so an unsigned one would get in that way; nothing served here needs such a volume.
+    - expression: "!has(object.spec.volumes) || object.spec.volumes.all(v, !has(v.image))"
+      message: "an image may not be mounted as a volume in serving: its signature would not be checked"
