@@ -27,6 +27,10 @@
 - Personal-data scan: an international number with its area code in brackets, a card with dots, an IBAN with dashes
   or after a reference shaped like one, accents written as combining marks, and characters that show nothing inside
   a word or number.
+- An image mounted as a volume is refused in the serving namespace. Kubernetes 1.37 can mount one, and neither
+  admission policy looked: an unsigned image could put its files into a serving pod.
+- Admission wants a source commit in an image's provenance, as `smlops verify-image` does. Two datasets and no code
+  were enough. The cluster workflow drills this and the image volume, twenty-seven checks in all.
 
 ### Fixed
 - `smlops drift` counts words as the model and the live check read them: accents stripped, any script. A batch of
