@@ -256,6 +256,21 @@ class PiiTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(scan(text), [])
 
+    def test_a_name_field_filled_in_capitals_is_found(self):
+        # forms print "NAME: PRIYA SHAH" as often as "Name: Priya Shah"; only the second was read as a name
+        for text, name in (("NAME: PRIYA SHAH\nORDER NEVER ARRIVED", "PRIYA SHAH"), ("Name: SEAN O'BRIEN", "SEAN O'BRIEN"),
+                           ("order late\nCustomer Name: JAN DE VRIES", "JAN DE VRIES"), ("FULL NAME: Tom Brown", "Tom Brown"),
+                           ("Name: \u00c9LODIE DURAND", "\u00c9LODIE DURAND")):
+            with self.subTest(text=text):
+                letters = name.replace(" ", "")
+                self.assertEqual([(f.kind, f.masked) for f in scan(text)],
+                                 [("name", letters[0] + "*" * (len(letters) - 2) + letters[-1])])
+        # one word in capitals is as often an answer or a product as a person
+        for text in ("Name: TBD", "NAME: N/A", "Name: NOT GIVEN", "NAME: SUPPORT TEAM", "Product name: USB HUB fails",
+                     "USERNAME: PRIYA SHAH", "Name: ERROR E404"):
+            with self.subTest(text=text):
+                self.assertEqual(scan(text), [])
+
     def test_an_accent_written_as_a_combining_mark_reads_as_the_accented_letter(self):
         # text copied from a macOS file name or a PDF holds e and U+0301 for é. The mark is no letter to the patterns:
         # josé@example.com and Élodie Durand were missed in that form, and Zoë Brown was cut to "Zoe"

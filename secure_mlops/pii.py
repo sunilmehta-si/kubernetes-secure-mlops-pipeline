@@ -6,8 +6,8 @@ mod-97 check, so order numbers and ticket references are not mistaken for them. 
 report about personal data must not become a copy of it.
 
 Names are found where tickets usually carry them: a self-introduction ("my name is Priya Shah", "my name's Tom",
-"this is Tom", or a form's "Name: Priya Shah" line), a greeting ("Dear Ms Okafor") and a sign-off ("Regards, Jan de Vries"). A name mentioned in passing ("ask Priya")
-and street addresses still need a statistical tool such as Presidio and are not covered.
+"this is Tom", or a form's "Name: Priya Shah" line, in capitals too), a greeting ("Dear Ms Okafor") and a
+sign-off ("Regards, Jan de Vries"). A name mentioned in passing ("ask Priya") and street addresses still need a statistical tool such as Presidio and are not covered.
 """
 from __future__ import annotations
 
@@ -54,9 +54,11 @@ _LO = "a-z" + "".join(c for c in map(chr, range(0xC0, 0x250)) if c.islower())
 _WORD = f"(?:[{_UP}][{_LO}]*['’][{_UP}][{_LO}]+|[{_UP}][{_LO}]+(?:['’-][{_UP}]?[{_LO}]+)?)"
 # (on one line: the line after a sign-off or a form's name field is not more of the name)
 _NAME = _WORD + r"(?:[ \t]+(?:(?:van|von|de|da|del|di|al|bin|der|den)[ \t]+)?" + _WORD + r"){0,2}"
+# A name written in capitals, as forms are filled in: two words or more, since one ("TBD", "USB") is as often no name
+_CAPITALS = f"[{_UP}]{{2,}}(?:[ \\t]+[{_UP}]+(?:['’-][{_UP}]+)?){{1,3}}(?![^\\W_])"
 NAME_CUES = re.compile(
     r"(?:\b(?:[Mm]y name(?:\s+is|['’]s)\s*:?|[Tt]his is|[Ii] am|[Ii]['’]m)\s+(?P<intro>" + _NAME + r")"
-    r"|(?m:^)[ \t]*(?:(?:[Ff]ull|[Cc]ustomer)\s+)?[Nn]ame[ \t]*:[ \t]*(?P<field>" + _NAME + r")"
+    r"|(?m:^)[ \t]*(?:(?i:full|customer)\s+)?(?i:name)[ \t]*:[ \t]*(?P<field>" + _NAME + "|" + _CAPITALS + r")"
     r"|\b(?:[Dd]ear|[Hh]i|[Hh]ello)(?:\s*,\s*|\s+)(?:(?:Mr|Mrs|Ms|Dr)\.?\s+)?(?P<greeting>" + _NAME + r")"
     r"|\b(?:[Rr]egards|[Tt]hanks|[Tt]hank you|[Cc]heers|[Ss]incerely|[Bb]est)\s*,\s*(?P<signoff>" + _NAME + r"))")
 # Words that follow those cues without being a person: "this is Urgent", "Thanks, Support Team", "Hi All", and the
