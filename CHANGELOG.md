@@ -3,6 +3,8 @@
 ## [Unreleased]
 
 ### Security
+- pyarrow 26.0.1, the fixed release for GHSA-9v8h-qqgm-4m35 (a critical out-of-bounds write in the Brotli decoder it
+  ships). It is in the image through mlflow.
 - sqlparse 0.6.1 for GHSA-xmww-55xg-h3vc, which the dependency scan began to report on 25 December. It is in the
   lock through mlflow; the fixed release is from 1 November.
 - A signed model that names `Registered_Model_Meta`, in any case, as its model file is refused. On a file system
