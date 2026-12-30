@@ -18,12 +18,12 @@ from dataclasses import dataclass
 
 # Letters and digits of any script, as addresses may hold them (josé@example.com, an internationalised domain)
 EMAIL = re.compile(r"\b[\w.%+-]+@[\w-]+(?:\.[\w-]+)*\.[^\W\d_]{2,}\b")
-# +country code (or 00 and the country code, as Europe and India dial abroad: 0044 20 ...) and 7-14 more digits, the
-# trunk 0 in brackets allowed after it (+44 (0)20 ...) or the area code in them (+49 (30) 901820), or 10-11 digits
-# written as a phone number (with spaces, dots or dashes): 3-3-4 ((415)555-0134, 415.555.0134), or a national
-# number after its trunk 0 (020 7946 0958, 07700 900123, or the area code in brackets: (020) 7946 0958), whose digit
-# count is checked in scan
-PHONE = re.compile(r"(?<![\w#])(?:(?:\+\d{1,3}|00[1-9]\d{0,2}(?=[\s.-]))[\s.-]?(?:\(0\)[\s.-]?)?"
+# +country code (or 00 and the country code, as Europe and India dial abroad: 0044 20 ...; either one in brackets as
+# web forms print it: (+44) 20 ...) and 7-14 more digits, the trunk 0 in brackets allowed after it (+44 (0)20 ...) or
+# the area code in them (+49 (30) 901820), or 10-11 digits written as a phone number (with spaces, dots or
+# dashes): 3-3-4 ((415)555-0134, 415.555.0134), or a national number after its trunk 0 (020 7946 0958, 07700 900123, or
+# the area code in brackets: (020) 7946 0958), whose digit count is checked in scan
+PHONE = re.compile(r"(?<![\w#])(?:(?:\+\d{1,3}|00[1-9]\d{0,2}(?=[\s.-])|\((?:\+|00)[1-9]\d{0,2}\))[\s.-]?(?:\(0\)[\s.-]?)?"
                    r"(?:\d(?:[\s.-]?\d){6,13}|\(\d{1,5}\)[\s.-]?\d(?:[\s.-]?\d){4,11})"
                    r"|(?:\(\d{3}\)[\s.-]?|\(?\d{3}\)?[\s.-])\d{3}[\s.-]\d{4}"
                    r"|(?P<national>(?:\(0\d{1,5}\)[\s.-]?|0\d{1,5}[\s.-])\d{2,6}(?:[\s.-]\d{2,6}){0,2}))(?!\w)")

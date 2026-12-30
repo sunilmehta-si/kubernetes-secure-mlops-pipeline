@@ -233,6 +233,19 @@ class PiiTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(scan(text), [])
 
+    def test_an_international_number_with_its_country_code_in_brackets_is_a_phone(self):
+        # "(+44) 20 7946 0958" is how many web forms and signatures print a number; brackets were known around the trunk
+        # 0 and the area code only, so the number passed the gate unless what was left looked like a national one
+        for text, masked in (("call me on (+44) 20 7946 0958 after 5", "44********58"),
+                             ("my number is (+91)-98765-43210", "91********10"), ("(+49)30901820 is work", "49******20"),
+                             ("ring (0044) 20 7946 0958", "00**********58"),
+                             ("fax (+44) (0)20 7946 0958", "44*********58"), ("text (+1) (415) 555-0134", "14*******34")):
+            with self.subTest(text=text):
+                self.assertEqual([(f.kind, f.masked) for f in scan(text)], [("phone", masked)])
+        for text in ("a change of (+12) 345 points", "score (+3) 12 45", "error (0044) again", "ref (0012) 34"):
+            with self.subTest(text=text):
+                self.assertEqual(scan(text), [])
+
     def test_an_accent_written_as_a_combining_mark_reads_as_the_accented_letter(self):
         # text copied from a macOS file name or a PDF holds e and U+0301 for é. The mark is no letter to the patterns:
         # josé@example.com and Élodie Durand were missed in that form, and Zoë Brown was cut to "Zoe"
