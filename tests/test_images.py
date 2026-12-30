@@ -122,6 +122,32 @@ class VerifyImageTests(unittest.TestCase):
         cosign = self.cosign({"slsaprovenance1": [envelope(PREDICATE_TYPE, built)]})
         self.assertEqual(verify_image(SERVER, self.key, "server", cosign=cosign)["source"], "c" * 40)
 
+    def test_every_attestation_must_pass_as_admission_requires_not_only_the_first(self):
+        # `cosign attest` adds to an image's attestations, it does not replace them, and Kyverno holds every one of a
+        # type to the policy's conditions. Only the first of this repository's was read here, and any other ignored, so
+        # an image admission refuses was "verified" and its release rendered.
+        good, elsewhere = provenance("model"), provenance("model", build_type="https://example.com/other@v1")
+        no_commit, lone = provenance("model"), provenance("model")
+        no_commit["buildDefinition"]["resolvedDependencies"] = [{"uri": "smlops:x", "digest": {"sha256": "d" * 64}}] * 2
+        lone["buildDefinition"]["resolvedDependencies"] = lone["buildDefinition"]["resolvedDependencies"][:1]
+        boms = [envelope(BOM_TYPE, ml_bom())]
+
+        def verify(provenances, boms):
+            cosign = self.cosign({"slsaprovenance1": [envelope(PREDICATE_TYPE, p) for p in provenances],
+                                  "cyclonedx": boms})
+            return verify_image(MODEL, self.key, "model", model="ticket-router", version="4", cosign=cosign)
+        for name, bad, message in (("another build type", elsewhere, "not produced by this repository"),
+                                   ("no source commit", no_commit, "names no source commit"),
+                                   ("one dependency", lone, "fewer than two resolved dependencies"),
+                                   ("another version", provenance("model", version="3"), "expected ticket-router v4")):
+            for order in ([good, bad], [bad, good]):
+                with self.subTest(case=name, first=order[0] is good), self.assertRaisesRegex(ImageError, message):
+                    verify(order, boms)
+        application = envelope(BOM_TYPE, {"metadata": {"component": {"type": "application", "name": "ticket-router"}}})
+        with self.assertRaisesRegex(ImageError, "1 of its 2 CycloneDX attestations"):
+            verify([good], [*boms, application])
+        self.assertEqual(verify([good, good], boms * 2)["source"], "c" * 40)       # attested twice, the same: fine
+
     def test_a_cosign_that_cannot_be_run_is_an_image_error_not_a_traceback(self):
         # the CLI turns only ImageError into a message: a directory or a file without the execute bit was an OS
         # traceback from subprocess
