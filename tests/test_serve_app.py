@@ -10,6 +10,7 @@ from secure_mlops.serve.auth import digest
 from secure_mlops.serve.bundle import load_verified
 from secure_mlops.serve.feedback import PredictionLog
 from secure_mlops.serve.live_drift import LiveDrift
+from secure_mlops.serve.ratelimit import TicketLimiter
 from tests.test_serve_bundle import make_bundle
 
 KEY = "smk_test-key"
@@ -215,11 +216,31 @@ class MetricsTests(unittest.TestCase):
             text = client.get("/metrics").text
         self.assertIn('smlops_predict_requests_total{status="200"} 1.0', text)
         self.assertIn('smlops_predict_requests_total{status="422"} 1.0', text)
-        self.assertIn("smlops_predict_latency_seconds_count 2.0", text)
+        self.assertIn("smlops_predict_latency_seconds_count 1.0", text)               # the prediction, not the refusal
         self.assertRegex(text, r'smlops_tickets_routed_total\{team="\w+"\} 1\.0')
         self.assertIn(f'smlops_model_info{{digest="{served.digest}",name="ticket-router",version="4"}} 1.0', text)
         self.assertIn("smlops_live_window_tickets 1.0", text)
         self.assertNotIn("smlops_live_psi_predicted_team", text)       # one ticket is not a distribution
+
+    def test_refused_requests_are_not_in_the_latency_of_predictions(self):
+        # TicketRouterSlow and the load drill read p95 from this histogram. A client over its budget sends far more
+        # requests than are answered, each refused in a millisecond, and they pulled p95 under the objective however
+        # slow the predictions were.
+        with tempfile.TemporaryDirectory() as d:
+            _, public = make_bundle(Path(d, "b"), Path(d, "keys"))
+            client = TestClient(create_app(load_verified(Path(d, "b"), public), KEYS, TicketLimiter(per_minute=1, burst=2)),
+                                headers=AUTH)
+            one = {"instances": [{"text": "parcel never arrived"}]}
+            path = "/v1/models/ticket-router:predict"
+            statuses = [client.post(path, json=one).status_code for _ in range(6)]
+            statuses += [client.post(path, json={"instances": one["instances"] * 3}).status_code,
+                         client.post(path, json={}).status_code,
+                         client.post("/v1/models/other:predict", json=one).status_code]
+            text = client.get("/metrics").text
+        self.assertEqual(statuses, [200, 200, 429, 429, 429, 429, 413, 422, 404])
+        self.assertIn("smlops_predict_latency_seconds_count 2.0", text)
+        for status, n in (("200", 2), ("429", 4), ("413", 1), ("422", 1), ("404", 1)):       # still counted by status
+            self.assertIn(f'smlops_predict_requests_total{{status="{status}"}} {n}.0', text)
 
     def test_a_prediction_that_crashes_is_counted_as_a_500(self):
         # The error-rate alert divides 5xx by all predictions; a crash that escaped the counter kept it silent.

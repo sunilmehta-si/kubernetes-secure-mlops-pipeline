@@ -21,7 +21,7 @@ signature verification.
 | `smlops_live_new_word_rate` | Share of words the model's own vectorizer does not know |
 | `smlops_live_new_word_ratio` | That share as a multiple of the model's rate on held-out tickets (1.0 means as usual) |
 | `smlops_predict_requests_total{status}` | Requests by HTTP status, including 401 (no valid key) and 429 (over budget) |
-| `smlops_predict_latency_seconds` | Time to answer, as a histogram |
+| `smlops_predict_latency_seconds` | Time to answer a prediction, as a histogram; a refused request (4xx) is not in it |
 | `smlops_tickets_routed_total{team}` | Tickets routed per predicted team |
 | `smlops_model_info{name,version,digest}` | Which model is serving, by signed digest |
 | `smlops_live_labelled_tickets` | Tickets with an agent-confirmed team in the feedback window |

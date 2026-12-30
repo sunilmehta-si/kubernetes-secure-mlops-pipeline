@@ -148,7 +148,8 @@ def create_app(served: ServedModel, api_keys: dict[str, str], limiter: TicketLim
     metrics = CollectorRegistry()           # per app: what Prometheus scrapes from /metrics
     requests = Metric("smlops_predict_requests", "Prediction requests by HTTP status", ["status"], registry=metrics)
     tickets = Metric("smlops_tickets_routed", "Tickets routed, by predicted team", ["team"], registry=metrics)
-    latency = Histogram("smlops_predict_latency_seconds", "Time to answer a prediction request", registry=metrics,
+    latency = Histogram("smlops_predict_latency_seconds", "Time to answer a prediction, refused requests left out",
+                        registry=metrics,
                         buckets=(0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5))
     Gauge("smlops_model_info", "The model being served (always 1)", ["name", "version", "digest"],
           registry=metrics).labels(served.name, served.version, served.digest).set(1)
@@ -215,7 +216,10 @@ def create_app(served: ServedModel, api_keys: dict[str, str], limiter: TicketLim
             raise
         if predicting:
             requests.labels(str(response.status_code)).inc()
-            latency.observe(time.perf_counter() - started)
+            # A refusal (429, 422, 404) takes a millisecond: a client over its budget would otherwise fill the
+            # histogram with them, and hide slow predictions from the latency alert.
+            if not 400 <= response.status_code < 500:
+                latency.observe(time.perf_counter() - started)
         if response.status_code >= 400:
             audit_refusal(response.status_code)
         return response
