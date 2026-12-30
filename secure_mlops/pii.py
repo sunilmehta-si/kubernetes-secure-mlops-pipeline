@@ -16,8 +16,9 @@ import unicodedata
 from collections import Counter
 from dataclasses import dataclass
 
-# Letters and digits of any script, as addresses may hold them (josé@example.com, an internationalised domain)
-EMAIL = re.compile(r"\b[\w.%+-]+@[\w-]+(?:\.[\w-]+)*\.[^\W\d_]{2,}\b")
+# Letters and digits of any script, as addresses may hold them (josé@example.com, an internationalised domain). An
+# underscore after it is Markdown's closing one (_jane@example.com_), unless a word goes on (git@host.repo_name)
+EMAIL = re.compile(r"\b[\w.%+-]+@[\w-]+(?:\.[\w-]+)*\.[^\W\d_]{2,}(?!_*[^\W_])")
 # +country code (or 00 and the country code, as Europe and India dial abroad: 0044 20 ...; either one in brackets as
 # web forms print it: (+44) 20 ...) and 7-14 more digits, the trunk 0 in brackets allowed after it (+44 (0)20 ...) or
 # the area code in them (+49 (30) 901820), or 10-11 digits written as a phone number (with spaces, dots or

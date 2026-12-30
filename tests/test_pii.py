@@ -246,6 +246,16 @@ class PiiTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(scan(text), [])
 
+    def test_an_email_address_followed_by_an_underscore_is_found(self):
+        # Markdown and chat tools write italics as _text_: the closing underscore is a word character, so the address did
+        # not end at a word boundary and was missed
+        for text in ("write to _jane.doe@example.com_ today", "__jane.doe@example.com__", "mail jane.doe@example.com_."):
+            with self.subTest(text=text):
+                self.assertEqual([f.kind for f in scan(text)], ["email"])
+        for text in ("clone git@host.repo_name please", "tag user@build.v2_x"):
+            with self.subTest(text=text):
+                self.assertEqual(scan(text), [])
+
     def test_an_accent_written_as_a_combining_mark_reads_as_the_accented_letter(self):
         # text copied from a macOS file name or a PDF holds e and U+0301 for é. The mark is no letter to the patterns:
         # josé@example.com and Élodie Durand were missed in that form, and Zoë Brown was cut to "Zoe"
