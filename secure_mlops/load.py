@@ -5,9 +5,9 @@ The report gives p50/p95/p99 latency, throughput and the error rate, and the ver
 rate with the objectives. A run can be paced (`rate`, requests a second) to stay inside the client's ticket
 budget: a throttled request (429) means the run measured the rate limiter and not the server, so the verdict
 refuses it instead of passing it (the first cluster run of the drill was 77% 429s and still looked green). So does
-any other refusal, and a redirect: a wrong key, model name or address would otherwise pass as a fast, error-free
-server. Prometheus measures the same latencies from inside the server; the cluster drill checks that the two views
-agree, so neither the client nor the server can hide a slow path.
+any other refusal, a redirect, and a 200 that carries no predictions (a sign-in page): a wrong key, model name or
+address would otherwise pass as a fast, error-free server. Prometheus measures the same latencies from inside the
+server; the cluster drill checks that the two views agree, so neither the client nor the server can hide a slow path.
 """
 from __future__ import annotations
 
@@ -73,21 +73,34 @@ def percentile(ordered: list[float], p: float) -> float:
 
 
 def _one(session: requests.Session, url: str, headers: dict, body: dict, timeout: float) -> tuple[float, int]:
-    """(seconds, status); status 0 means no answer at all."""
+    """(seconds, status); status 0 means no answer at all. LoadError if the answer shows the URL is not a model's."""
     started = time.perf_counter()
     try:
         # a redirect is an answer, not followed: a 302 turns the POST into a GET, and the page it leads to is no model
         response = session.post(url, json=body, headers=headers, timeout=timeout, allow_redirects=False)
         status = response.status_code
     except requests.RequestException:
-        status = 0
-    return time.perf_counter() - started, status
+        return time.perf_counter() - started, 0
+    seconds = time.perf_counter() - started
+    if status == 200 and not _predicted(response, len(body["instances"])):
+        raise LoadError(f"{url} answered 200 without {len(body['instances'])} predictions: it is not the model's "
+                        "address; give the :predict URL of the server itself")
+    return seconds, status
+
+
+def _predicted(response: requests.Response, tickets: int) -> bool:
+    """Whether an answer is the server's: one prediction for each ticket."""
+    try:
+        predictions = response.json()["predictions"]
+    except (ValueError, KeyError, TypeError, RecursionError):      # not JSON, or JSON of another service
+        return False
+    return isinstance(predictions, list) and len(predictions) == tickets
 
 
 def run(url: str, api_key: str, requests_total: int, concurrency: int, tickets_per_request: int = 2,
         timeout: float = 10.0, rate: float | None = None) -> dict:
     """Send requests_total predictions with `concurrency` workers, at most `rate` a second if given; returns
-    the measurements."""
+    the measurements. A 200 that holds no predictions ends the run with a LoadError: something else answers there."""
     if requests_total < 1 or concurrency < 1 or not 1 <= tickets_per_request <= 64:
         raise LoadError("requests and concurrency must be positive, tickets per request between 1 and 64")
     if rate is not None and not (math.isfinite(rate) and rate > 0):
