@@ -121,7 +121,22 @@ tests:
           - exp_labels: {severity: critical, gate: G7}
             exp_annotations:
               summary: "The alert relay could not start retraining 1 times in 30 minutes"
-              runbook: "kubectl -n monitoring logs deploy/alert-relay; check the GitHub token and that GitHub is reachable."
+              runbook: "kubectl -n monitoring logs deploy/alert-relay; for a failed dispatch check the GitHub token and that GitHub is reachable, for a refused alert the token Alertmanager presents."
+
+  - name: a relay that refuses Alertmanager's token starts no retraining either, and is the same alert
+    interval: 1m
+    input_series:
+      - series: 'smlops_relay_retrain_requests_total{outcome="refused"}'
+        values: '0x10 1x20'
+    alert_rule_test:
+      - {eval_time: 9m, alertname: TicketRouterRetrainTriggerFailing, exp_alerts: []}
+      - eval_time: 15m
+        alertname: TicketRouterRetrainTriggerFailing
+        exp_alerts:
+          - exp_labels: {severity: critical, gate: G7}
+            exp_annotations:
+              summary: "The alert relay could not start retraining 1 times in 30 minutes"
+              runbook: "kubectl -n monitoring logs deploy/alert-relay; for a failed dispatch check the GitHub token and that GitHub is reachable, for a refused alert the token Alertmanager presents."
 
   - name: a relay Prometheus cannot scrape is an alert, as retraining starts only through it
     interval: 1m
