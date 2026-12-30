@@ -31,6 +31,10 @@
   admission policy looked: an unsigned image could put its files into a serving pod.
 - Admission wants a source commit in an image's provenance, as `smlops verify-image` does. Two datasets and no code
   were enough. The cluster workflow drills this and the image volume, twenty-seven checks in all.
+- `smlops verify-image` holds every provenance and ML-BOM attestation of an image to admission's rules, not the first
+  it finds. `cosign attest` adds attestations and never replaces one, so a bad one could sit beside a good one.
+- Personal-data scan: an email address in Markdown italics (`_jane.doe@example.com_`), a phone number with its country
+  code in brackets (`(+44) 20 ...`), and a name of two words or more in capitals on a form's `NAME:` line.
 
 ### Fixed
 - `smlops drift` counts words as the model and the live check read them: accents stripped, any script. A batch of
@@ -57,6 +61,14 @@
 - `smlops versions` flags a pin that is itself too new also when the latest release is not.
 - A settings file with an impossible date (`2027-02-30`) is named, not a bare Python error.
 - The runbook of TicketRouterAccuracyDropped reads the whole audit log, not the last ten lines of each pod.
+- An alert the relay refuses (a token it does not know, a body it cannot read) is counted as `refused` and logged, and
+  TicketRouterRetrainTriggerFailing fires for it. Alertmanager does not send an alert again after a 4xx answer, so a
+  token rotated on one side only ended retraining without a sign.
+- TicketRouterErrors is a share of the requests the server accepted. A flood of 401 or 429 answers in the total hid
+  that every prediction failed. For the same reason `smlops_predict_latency_seconds` leaves refused requests out:
+  their answers in a millisecond pulled the 95th percentile down.
+- `smlops load` ends with exit 2 when a 200 holds no prediction for each ticket. A sign-in page that answers 200
+  passed as a fast server without errors.
 
 ## [0.11.0] - 2026-12-22
 
