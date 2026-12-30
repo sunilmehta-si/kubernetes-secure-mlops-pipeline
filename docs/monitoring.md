@@ -82,7 +82,7 @@ thresholds are the ones in `configs/drift.yaml`, and a test keeps them equal, so
 | TicketRouterRetrainTriggerFailing | The alert relay failed to start retraining, or refused an alert (a token it does not know, a body it cannot read), at least once in 30 minutes | critical |
 | TicketRouterRetrainRelayDown | Prometheus has not reached the alert relay for 10 minutes, so retrain alerts start nothing | critical |
 | TicketRouterDown | No model reporting for 5 minutes (a server that cannot verify its model never starts) | critical |
-| TicketRouterErrors | Over 2% of requests fail for 10 minutes | critical |
+| TicketRouterErrors | Over 2% of the prediction requests the server accepted fail for 10 minutes; refused ones (4xx) are not in the share | critical |
 | TicketRouterSlow | 95th percentile latency above the 250 ms serving objective (`configs/serving.yaml`) for 10 minutes | warning |
 | TicketRouterMixedVersions | Two model digests serving together for 30 minutes: a stuck rollout | warning |
 | TicketRouterRejectedKeys | Over 10 predict or feedback requests a minute without a valid key (threat T9) | warning |

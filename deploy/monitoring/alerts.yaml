@@ -80,13 +80,15 @@ groups:
           summary: "No ticket router is reporting; a server that cannot verify its model does not start"
           runbook: "kubectl -n serving describe inferenceservice ticket-router; look for signature errors."
       - alert: TicketRouterErrors
+        # Of the requests the server was asked to answer: a refusal (4xx) is no prediction, and in the total a flood of
+        # them (keys being guessed, a client over its budget) hides that every prediction fails. smlops load agrees.
         expr: |
           sum(rate(smlops_predict_requests_total{status=~"5.."}[5m]))
-            / sum(rate(smlops_predict_requests_total[5m])) > 0.02
+            / sum(rate(smlops_predict_requests_total{status!~"4.."}[5m])) > 0.02
         for: 10m
         labels: {severity: critical}
         annotations:
-          summary: "{{ $value | humanizePercentage }} of prediction requests fail"
+          summary: "{{ $value | humanizePercentage }} of prediction requests the server accepted fail"
       - alert: TicketRouterSlow
         expr: histogram_quantile(0.95, sum by (le) (rate(smlops_predict_latency_seconds_bucket[5m]))) > 0.25
         for: 10m

@@ -221,7 +221,7 @@ tests:
         exp_alerts:
           - exp_labels: {severity: critical}
             exp_annotations:
-              summary: "4.58% of prediction requests fail"   # 30 of 655 a minute
+              summary: "4.762% of prediction requests the server accepted fail"   # 30 of 630 a minute
       - eval_time: 20m
         alertname: TicketRouterRejectedKeys
         exp_alerts:
@@ -230,6 +230,23 @@ tests:
               summary: "20 requests a minute present no valid API key"
               runbook: "A client lost its key or someone is guessing; the audit log names no client for these."
       - {eval_time: 20m, alertname: TicketRouterRateLimited, exp_alerts: []}   # 5 a minute is within budget noise
+
+  - name: a flood of refused requests does not hide that predictions fail
+    interval: 1m
+    input_series:
+      - series: 'smlops_predict_requests_total{status="200"}'
+        values: '0+60x30'
+      - series: 'smlops_predict_requests_total{status="500"}'
+        values: '0+20x30'
+      - series: 'smlops_predict_requests_total{status="401"}'
+        values: '0+3000x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: TicketRouterErrors
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations:
+              summary: "25% of prediction requests the server accepted fail"   # 20 of 80 a minute, 0.65% of all 3080
 
   - name: guessing keys against feedback alone raises the rejected keys alert
     interval: 1m
