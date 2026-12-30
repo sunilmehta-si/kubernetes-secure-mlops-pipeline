@@ -11,8 +11,9 @@ drift-alert. Everything else is acknowledged and dropped.
   Alertmanager repeats, does not start a run each time, and neither does a second retrain alert in the window,
   since one run retrains on all recent tickets and so answers both.
 - The dispatcher is injected: GitHub in production, a log line on the CI cluster, where no token exists.
-- /metrics counts what happened to every retrain request (dispatched, suppressed, failed), so a relay that cannot
-  reach GitHub is itself an alert rather than silence.
+- /metrics counts what happened to every retrain request (dispatched, suppressed, failed, or refused before it was
+  read), so a relay that cannot reach GitHub, or no longer knows Alertmanager's token, is itself an alert rather
+  than silence.
 """
 from __future__ import annotations
 
@@ -117,8 +118,15 @@ def create_relay(dispatch: Dispatch, api_keys: dict[str, str], cooldown_seconds:
     metrics = CollectorRegistry()
     outcomes = Counter("smlops_relay_retrain_requests", "Retrain requests from Alertmanager, by outcome", ["outcome"],
                        registry=metrics)
-    for outcome in ("dispatched", "suppressed", "failed"):
+    for outcome in ("dispatched", "suppressed", "failed", "refused"):
         outcomes.labels(outcome)                     # exported as 0 from the start, so increase() works at once
+
+    def refuse(status: int, detail: str, headers: dict | None = None) -> HTTPException:
+        """The refusal to raise, counted and logged: Alertmanager does not repeat a notification after a 4xx answer, so
+        a drift alert refused here (one side's token rotated without the other's) starts no retraining at all."""
+        outcomes.labels("refused").inc()
+        LOG.warning(json.dumps({"event": "alert-refused", "status": status, "detail": detail}))
+        return HTTPException(status_code=status, detail=detail, headers=headers)
 
     @app.get("/healthz")
     def healthz() -> dict:
@@ -133,16 +141,15 @@ def create_relay(dispatch: Dispatch, api_keys: dict[str, str], cooldown_seconds:
         header = request.headers.get("authorization", "")
         presented = header[7:].strip() if header[:7].lower() == "bearer " else ""
         if authenticate(api_keys, presented) is None:
-            raise HTTPException(status_code=401, detail="a valid token is required",
-                                headers={"WWW-Authenticate": "Bearer"})
+            raise refuse(401, "a valid token is required", {"WWW-Authenticate": "Bearer"})
         declared = request.headers.get("content-length")
         if declared is not None and (not declared.isdigit() or int(declared) > MAX_BODY_BYTES):
-            raise HTTPException(status_code=413, detail=f"request body over {MAX_BODY_BYTES} bytes")
+            raise refuse(413, f"request body over {MAX_BODY_BYTES} bytes")
         body, size = [], 0
         async for chunk in request.stream():          # a chunked body is cut off at the limit, not read in full
             size += len(chunk)
             if size > MAX_BODY_BYTES:
-                raise HTTPException(status_code=413, detail=f"request body over {MAX_BODY_BYTES} bytes")
+                raise refuse(413, f"request body over {MAX_BODY_BYTES} bytes")
             body.append(chunk)
         try:
             payload = json.loads(b"".join(body))
@@ -150,9 +157,9 @@ def create_relay(dispatch: Dispatch, api_keys: dict[str, str], cooldown_seconds:
                 raise ValueError("not a JSON object")
             alerts = forwarded(payload)
         except RecursionError:                        # from json.loads, or str() of a label: not a ValueError
-            raise HTTPException(status_code=400, detail="not an Alertmanager payload: nested too deeply") from None
+            raise refuse(400, "not an Alertmanager payload: nested too deeply") from None
         except (ValueError, AttributeError) as exc:
-            raise HTTPException(status_code=400, detail=f"not an Alertmanager payload: {exc}") from None
+            raise refuse(400, f"not an Alertmanager payload: {exc}") from None
         if not alerts:
             return {"retrain": False, "dispatched": False}
         reasons = retrain_reasons({"alerts": alerts})

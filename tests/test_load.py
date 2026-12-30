@@ -122,6 +122,31 @@ class LoadTests(unittest.TestCase):
         with self.assertRaisesRegex(LoadError, r"6 of 6 requests were redirected \(6x 302\)"):
             judge(report, ServingObjectives(min_requests=5))
 
+    def test_a_200_that_is_no_prediction_is_refused_not_timed_as_one(self):
+        # A wrong address does not always refuse or redirect: a gateway's sign-in page or another service answers 200 to
+        # any POST, and the run passed as a fast, error-free model that was never asked anything
+        class Page(FakeEndpoint):
+            body = b""
+
+            def do_POST(self):                           # noqa: N802
+                self.rfile.read(int(self.headers["Content-Length"]))
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(Page.body)))
+                self.end_headers()
+                self.wfile.write(Page.body)
+        server = RoomyServer(("127.0.0.1", 0), Page)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        url = f"http://127.0.0.1:{server.server_port}/predict"
+        for body in (b"<html>please sign in</html>", b"", b"[]", b'{"status": "ok"}', b'{"predictions": null}',
+                     b'{"predictions": [{"team": "billing"}]}', b"[" * 200_000, b"\xff\xfe"):        # one for two tickets
+            Page.body = body
+            with self.subTest(body=body[:30]), self.assertRaisesRegex(LoadError, "200 without 2 predictions"):
+                run(url, "smk_test", requests_total=6, concurrency=2)
+        Page.body = b'{"predictions": [{"team": "billing"}, {"team": "shipping"}]}'
+        self.assertEqual(run(url, "smk_test", requests_total=6, concurrency=2)["status_counts"], {"200": 6})
+
     def test_a_key_no_header_can_carry_is_refused_before_any_request(self):
         # a key pasted with a curly quote ended the run in a UnicodeEncodeError traceback from http.client
         for key in ("smk_\u2018test", "smk_te\u015bt"):

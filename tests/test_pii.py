@@ -233,6 +233,44 @@ class PiiTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(scan(text), [])
 
+    def test_an_international_number_with_its_country_code_in_brackets_is_a_phone(self):
+        # "(+44) 20 7946 0958" is how many web forms and signatures print a number; brackets were known around the trunk
+        # 0 and the area code only, so the number passed the gate unless what was left looked like a national one
+        for text, masked in (("call me on (+44) 20 7946 0958 after 5", "44********58"),
+                             ("my number is (+91)-98765-43210", "91********10"), ("(+49)30901820 is work", "49******20"),
+                             ("ring (0044) 20 7946 0958", "00**********58"),
+                             ("fax (+44) (0)20 7946 0958", "44*********58"), ("text (+1) (415) 555-0134", "14*******34")):
+            with self.subTest(text=text):
+                self.assertEqual([(f.kind, f.masked) for f in scan(text)], [("phone", masked)])
+        for text in ("a change of (+12) 345 points", "score (+3) 12 45", "error (0044) again", "ref (0012) 34"):
+            with self.subTest(text=text):
+                self.assertEqual(scan(text), [])
+
+    def test_an_email_address_followed_by_an_underscore_is_found(self):
+        # Markdown and chat tools write italics as _text_: the closing underscore is a word character, so the address did
+        # not end at a word boundary and was missed
+        for text in ("write to _jane.doe@example.com_ today", "__jane.doe@example.com__", "mail jane.doe@example.com_."):
+            with self.subTest(text=text):
+                self.assertEqual([f.kind for f in scan(text)], ["email"])
+        for text in ("clone git@host.repo_name please", "tag user@build.v2_x"):
+            with self.subTest(text=text):
+                self.assertEqual(scan(text), [])
+
+    def test_a_name_field_filled_in_capitals_is_found(self):
+        # forms print "NAME: PRIYA SHAH" as often as "Name: Priya Shah"; only the second was read as a name
+        for text, name in (("NAME: PRIYA SHAH\nORDER NEVER ARRIVED", "PRIYA SHAH"), ("Name: SEAN O'BRIEN", "SEAN O'BRIEN"),
+                           ("order late\nCustomer Name: JAN DE VRIES", "JAN DE VRIES"), ("FULL NAME: Tom Brown", "Tom Brown"),
+                           ("Name: \u00c9LODIE DURAND", "\u00c9LODIE DURAND")):
+            with self.subTest(text=text):
+                letters = name.replace(" ", "")
+                self.assertEqual([(f.kind, f.masked) for f in scan(text)],
+                                 [("name", letters[0] + "*" * (len(letters) - 2) + letters[-1])])
+        # one word in capitals is as often an answer or a product as a person
+        for text in ("Name: TBD", "NAME: N/A", "Name: NOT GIVEN", "NAME: SUPPORT TEAM", "Product name: USB HUB fails",
+                     "USERNAME: PRIYA SHAH", "Name: ERROR E404"):
+            with self.subTest(text=text):
+                self.assertEqual(scan(text), [])
+
     def test_an_accent_written_as_a_combining_mark_reads_as_the_accented_letter(self):
         # text copied from a macOS file name or a PDF holds e and U+0301 for é. The mark is no letter to the patterns:
         # josé@example.com and Élodie Durand were missed in that form, and Zoë Brown was cut to "Zoe"

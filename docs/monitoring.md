@@ -21,7 +21,7 @@ signature verification.
 | `smlops_live_new_word_rate` | Share of words the model's own vectorizer does not know |
 | `smlops_live_new_word_ratio` | That share as a multiple of the model's rate on held-out tickets (1.0 means as usual) |
 | `smlops_predict_requests_total{status}` | Requests by HTTP status, including 401 (no valid key) and 429 (over budget) |
-| `smlops_predict_latency_seconds` | Time to answer, as a histogram |
+| `smlops_predict_latency_seconds` | Time to answer a prediction, as a histogram; a refused request (4xx) is not in it |
 | `smlops_tickets_routed_total{team}` | Tickets routed per predicted team |
 | `smlops_model_info{name,version,digest}` | Which model is serving, by signed digest |
 | `smlops_live_labelled_tickets` | Tickets with an agent-confirmed team in the feedback window |
@@ -79,10 +79,10 @@ thresholds are the ones in `configs/drift.yaml`, and a test keeps them equal, so
 | TicketRouterNewVocabularyRising, TicketRouterNewVocabulary | Unknown-word ratio above 1.15 for 30 minutes / above 1.30 for 15 | warning / **critical, retrain** |
 | TicketRouterAccuracyDropped | Live accuracy from agents' feedback more than 0.03 below the model's held-out accuracy for 30 minutes | **critical, retrain** |
 | TicketRouterNoFeedback | No agent feedback counted for a day, so live accuracy is blind | warning |
-| TicketRouterRetrainTriggerFailing | The alert relay failed to start retraining at least once in 30 minutes | critical |
+| TicketRouterRetrainTriggerFailing | The alert relay failed to start retraining, or refused an alert (a token it does not know, a body it cannot read), at least once in 30 minutes | critical |
 | TicketRouterRetrainRelayDown | Prometheus has not reached the alert relay for 10 minutes, so retrain alerts start nothing | critical |
 | TicketRouterDown | No model reporting for 5 minutes (a server that cannot verify its model never starts) | critical |
-| TicketRouterErrors | Over 2% of requests fail for 10 minutes | critical |
+| TicketRouterErrors | Over 2% of the prediction requests the server accepted fail for 10 minutes; refused ones (4xx) are not in the share | critical |
 | TicketRouterSlow | 95th percentile latency above the 250 ms serving objective (`configs/serving.yaml`) for 10 minutes | warning |
 | TicketRouterMixedVersions | Two model digests serving together for 30 minutes: a stuck rollout | warning |
 | TicketRouterRejectedKeys | Over 10 predict or feedback requests a minute without a valid key (threat T9) | warning |
@@ -173,8 +173,9 @@ The relay, `smlops alert-relay` ([`relay.py`](../secure_mlops/relay.py)), is the
   repeats, does not start a run each time, and neither does a second retrain alert inside the hour. One run
   retrains on all recent tickets, so it already answers both. A failed dispatch answers 502, so Alertmanager
   retries, and does not start the cooldown.
-- `/metrics` counts dispatched, suppressed and failed requests; TicketRouterRetrainTriggerFailing fires when one
-  fails, and the dashboard shows all three.
+- `/metrics` counts dispatched, suppressed, failed and refused requests; TicketRouterRetrainTriggerFailing fires
+  when one fails or is refused, since Alertmanager does not send an alert again after a 401 or another 4xx answer.
+  The dashboard shows all four.
 - The GitHub token, a fine-grained token for this repository with Contents: write and nothing more, is read from a
   mounted Secret at every dispatch. [`relay-github-patch.yaml`](../deploy/monitoring/relay-github-patch.yaml) is
   the production configuration; the CI cluster has no token and runs the relay with `--dry-run`, which logs what

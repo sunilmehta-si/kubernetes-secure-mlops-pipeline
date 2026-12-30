@@ -83,6 +83,30 @@ def _predicates(output: str, predicate_type: str) -> list[dict]:
     return found
 
 
+def _provenance(ref: str, predicate: dict, kind: str, model: str | None, version: str | None) -> tuple[dict, str]:
+    """(external parameters, source commit) of one attested provenance, held to what admission requires of each."""
+    build = _dict(predicate.get("buildDefinition"))
+    if build.get("buildType") != BUILD_TYPE:
+        raise ImageError(f"{ref}: provenance was not produced by this repository's publish step")
+    dependencies = build.get("resolvedDependencies")
+    dependencies = [d for d in dependencies if isinstance(d, dict)] if isinstance(dependencies, list) else []
+    if len(dependencies) < 2:                                                       # as the admission policy requires
+        raise ImageError(f"{ref}: provenance names fewer than two resolved dependencies (the source and what the "
+                         "image was built from)")
+    commits = [_dict(d.get("digest")).get("gitCommit") for d in dependencies]
+    source = next((c for c in commits if isinstance(c, str) and COMMIT.fullmatch(c)), None)
+    if source is None:                          # two dependencies that are both datasets say nothing of the code
+        raise ImageError(f"{ref}: provenance names no source commit among its resolved dependencies")
+    params = _dict(build.get("externalParameters"))
+    if params.get("kind") != kind:
+        raise ImageError(f"{ref}: provenance says this is a {params.get('kind')!r} image, expected {kind}")
+    if kind == "model" and ((model and params.get("model") != model)
+                            or (version and str(params.get("version")) != str(version))):
+        raise ImageError(f"{ref}: provenance is for {params.get('model')} v{params.get('version')}, "
+                         f"expected {model} v{version}")
+    return params, source
+
+
 def verify_image(ref: str, public_key: str | Path, kind: str, model: str | None = None,
                  version: str | None = None, plain_http: bool = False, cosign: str = "cosign") -> dict:
     """Verify one image; returns what was checked. kind is "model" or "server"; a model image must name the
@@ -101,32 +125,19 @@ def verify_image(ref: str, public_key: str | Path, kind: str, model: str | None 
                              PREDICATE_TYPE)
     if not provenance:
         raise ImageError(f"{ref} has no SLSA provenance attestation signed with this key")
-    ours = [_dict(p.get("buildDefinition")) for p in provenance]
-    ours = [b for b in ours if b.get("buildType") == BUILD_TYPE]
-    if not ours:
-        raise ImageError(f"{ref}: provenance was not produced by this repository's publish step")
-    dependencies = ours[0].get("resolvedDependencies")
-    dependencies = [d for d in dependencies if isinstance(d, dict)] if isinstance(dependencies, list) else []
-    if len(dependencies) < 2:                                                       # as the admission policy requires
-        raise ImageError(f"{ref}: provenance names fewer than two resolved dependencies (the source and what the "
-                         "image was built from)")
-    commits = [_dict(d.get("digest")).get("gitCommit") for d in dependencies]
-    source = next((c for c in commits if isinstance(c, str) and COMMIT.fullmatch(c)), None)
-    if source is None:                          # two dependencies that are both datasets say nothing of the code
-        raise ImageError(f"{ref}: provenance names no source commit among its resolved dependencies")
-    params = _dict(ours[0].get("externalParameters"))
-    if params.get("kind") != kind:
-        raise ImageError(f"{ref}: provenance says this is a {params.get('kind')!r} image, expected {kind}")
+    # `cosign attest` adds an attestation, it never replaces one, and Kyverno holds every one of a type to the policy's
+    # conditions: one that fails refuses the pod, whatever the others say, so each is checked here too.
+    params, source = [_provenance(ref, p, kind, model, version) for p in provenance][0]
     checked = {"ref": ref, "kind": kind, "signature": True, "provenance": True, "source": source}
     if kind == "model":
-        if (model and params.get("model") != model) or (version and str(params.get("version")) != str(version)):
-            raise ImageError(f"{ref}: provenance is for {params.get('model')} v{params.get('version')}, "
-                             f"expected {model} v{version}")
         boms = _predicates(_cosign(["verify-attestation", "--type", "cyclonedx", *flags, ref], cosign), BOM_TYPE)
         models = [c for c in (_dict(_dict(b.get("metadata")).get("component")) for b in boms)
                   if c.get("type") == "machine-learning-model"]
         if not models:
             raise ImageError(f"{ref} has no ML-BOM attestation describing a machine-learning model")
+        if len(models) < len(boms):                                                    # each, as admission requires
+            raise ImageError(f"{ref}: {len(boms) - len(models)} of its {len(boms)} CycloneDX attestations describe no "
+                             "machine-learning model, and admission refuses an image with such a one")
         # the image's own ML-BOM: of the model and version its provenance names, not another release's
         if not any(c.get("name") == params.get("model") and str(c.get("version")) == str(params.get("version"))
                    for c in models):

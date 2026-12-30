@@ -97,8 +97,9 @@ def dashboard() -> dict:
             ('sum by (outcome) (increase(smlops_relay_retrain_requests_total[1h]))', "{{outcome}}")],
                (0, 29, 24, 6), unit="short",
                description="What the alert relay did with drift alerts in the past hour: dispatched starts a "
-                           "retraining run, suppressed falls inside its cooldown, failed means retraining did not "
-                           "start and TicketRouterRetrainTriggerFailing fires."),
+                           "retraining run, suppressed falls inside its cooldown, failed (GitHub) and refused "
+                           "(Alertmanager's token or payload) mean retraining did not start and "
+                           "TicketRouterRetrainTriggerFailing fires."),
         _row("Is it still routing tickets correctly", 35),
         _panel("timeseries", "Live accuracy below the held-out bar", [
             ("max(smlops_live_accuracy_drop)", "drop")], (0, 36, 16, 7), unit="percentunit",

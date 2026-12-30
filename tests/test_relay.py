@@ -175,6 +175,28 @@ class RelayTests(unittest.TestCase):
         self.assertIn('smlops_relay_retrain_requests_total{outcome="failed"} 1.0', client.get("/metrics").text)
 
 
+class RefusedAlertTests(unittest.TestCase):
+    def test_an_alert_the_relay_turns_away_is_counted_and_logged(self):
+        # Alertmanager does not send a notification again after a 4xx answer. With a token the relay does not know (one of
+        # the two Secrets rotated) every drift alert was answered 401, retraining never started, and the metrics stayed
+        # at 0 with the relay up: neither relay alert could fire.
+        client = TestClient(create_relay(lambda e, p: None, KEYS))
+        counted = 'smlops_relay_retrain_requests_total{outcome="refused"}'
+        self.assertIn(f"{counted} 0.0", client.get("/metrics").text)       # from the start, so increase() works
+        from secure_mlops.relay import MAX_BODY_BYTES
+        cases = (({"Authorization": "Bearer old"}, b"{}", 401), (AUTH, b"not json", 400),
+                 (AUTH, b"[" * 200_000 + b"]" * 200_000, 400), (AUTH, b"x" * (MAX_BODY_BYTES + 1), 413),
+                 (AUTH, iter([b"x" * (MAX_BODY_BYTES + 1)]), 413))
+        for n, (headers, body, status) in enumerate(cases, 1):
+            with self.subTest(status=status, n=n), self.assertLogs("smlops.relay", "WARNING") as logs:
+                self.assertEqual(client.post("/alerts", content=body, headers=headers).status_code, status)
+                self.assertIn(f"{counted} {n}.0", client.get("/metrics").text)
+                self.assertIn(f'"status": {status}', logs.output[0])
+        for harmless in ({"alerts": []}, {"alerts": [alert("TicketRouterSlow", severity="warning")]}):
+            self.assertEqual(client.post("/alerts", json=harmless, headers=AUTH).status_code, 200)
+        self.assertIn(f"{counted} {len(cases)}.0", client.get("/metrics").text)
+
+
 class SlowDispatchTests(unittest.TestCase):
     def test_the_relay_answers_its_probe_and_scrape_while_a_dispatch_waits_for_github(self):
         # The dispatch, up to 10 seconds of waiting, ran on the server's only event loop: meanwhile /healthz and

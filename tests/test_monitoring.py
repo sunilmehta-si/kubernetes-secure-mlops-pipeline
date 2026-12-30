@@ -68,6 +68,33 @@ class AlertRuleTests(unittest.TestCase):
         for command in by_label:
             self.assertIn("--tail=-1", command)
 
+    def test_an_alert_the_relay_refuses_raises_the_trigger_alert_too(self):
+        # a 401 from the relay (a token rotated on one side only) starts no retraining, exactly as a failed dispatch does
+        expr = RULES["TicketRouterRetrainTriggerFailing"]["expr"]
+        outcomes = re.search(r'outcome=~"([a-z|]+)"', expr)
+        self.assertIsNotNone(outcomes, expr)
+        self.assertEqual(set(outcomes.group(1).split("|")), {"failed", "refused"})
+        cases = yaml.safe_load((ROOT / "deploy/monitoring/tests/alerts-test.yaml").read_text())["tests"]
+        self.assertTrue(any([s["series"] for s in case["input_series"]]
+                            == ['smlops_relay_retrain_requests_total{outcome="refused"}'] for case in cases),
+                        "no promtool case where refused alerts alone raise it")
+
+    def test_refused_requests_do_not_hide_failing_predictions(self):
+        # 5xx were divided by every request, 401s and 429s included: with half the predictions failing, someone guessing
+        # keys 50 times as often as clients ask brought the share under 2% and the alert stayed silent
+        failing, asked = RULES["TicketRouterErrors"]["expr"].split("/")
+        self.assertIn('status=~"5.."', failing)
+        self.assertIn('smlops_predict_requests_total{status!~"4.."}', asked)
+        cases = yaml.safe_load((ROOT / "deploy/monitoring/tests/alerts-test.yaml").read_text())["tests"]
+
+        def a_minute(case, status):
+            return sum(int(re.fullmatch(r"0\+(\d+)x\d+", s["values"]).group(1)) for s in case["input_series"]
+                       if s["series"].startswith("smlops_predict_requests_total")
+                       and re.search(rf'status="{status}"', s["series"]))
+        flooded = [c for c in cases if a_minute(c, "5..") and a_minute(c, "5..") < 0.02 * a_minute(c, "...")
+                   and any(t["alertname"] == "TicketRouterErrors" and t.get("exp_alerts") for t in c["alert_rule_test"])]
+        self.assertTrue(flooded, "no promtool case where refusals outnumber the failures 50 to 1")
+
     def test_a_relay_prometheus_cannot_scrape_is_an_alert(self):
         # Retraining starts only through the alert relay, and its one alert (failed dispatches) is read from the
         # relay's own metrics: with the relay down, every retrain alert went nowhere and nothing said so.

@@ -432,7 +432,7 @@
     {
       "type": "timeseries",
       "title": "Retraining requests from alerts",
-      "description": "What the alert relay did with drift alerts in the past hour: dispatched starts a retraining run, suppressed falls inside its cooldown, failed means retraining did not start and TicketRouterRetrainTriggerFailing fires.",
+      "description": "What the alert relay did with drift alerts in the past hour: dispatched starts a retraining run, suppressed falls inside its cooldown, failed (GitHub) and refused (Alertmanager's token or payload) mean retraining did not start and TicketRouterRetrainTriggerFailing fires.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
