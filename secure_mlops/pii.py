@@ -23,13 +23,15 @@ EMAIL = re.compile(r"\b[\w.%+-]+@[\w-]+(?:\.[\w-]+)*\.[^\W\d_]{2,}(?!_*[^\W_])")
 # web forms print it: (+44) 20 ...) and 7-14 more digits, the trunk 0 in brackets allowed after it (+44 (0)20 ...) or
 # the area code in them (+49 (30) 901820), or 10-11 digits written as a phone number (with spaces, dots or
 # dashes): 3-3-4 ((415)555-0134, 415.555.0134), or a national number after its trunk 0 (020 7946 0958, 07700 900123, or
-# the area code in brackets: (020) 7946 0958), whose digit count is checked in scan. A date (05.11.2026, 09-30-2026)
-# is not the start of one: with the hour written after it, it has as many digits
+# the area code in brackets: (020) 7946 0958, or a French number's five pairs: 06 12 34 56 78), whose digit count is
+# checked in scan. A date (05.11.2026, 09-30-2026) is not the start of one: with the hour written after it, it has as
+# many digits
 PHONE = re.compile(r"(?<![\w#])(?:(?:\+\d{1,3}|00[1-9]\d{0,2}(?=[\s.-])|\((?:\+|00)[1-9]\d{0,2}\))[\s.-]?(?:\(0\)[\s.-]?)?"
                    r"(?:\d(?:[\s.-]?\d){6,13}|\(\d{1,5}\)[\s.-]?\d(?:[\s.-]?\d){4,11})"
                    r"|(?:\(\d{3}\)[\s.-]?|\(?\d{3}\)?[\s.-])\d{3}[\s.-]\d{4}"
                    r"|(?P<national>(?!0\d[\s.-][0-3]?\d[\s.-](?:19|20)\d\d(?!\d))"
-                   r"(?:\(0\d{1,5}\)[\s.-]?|0\d{1,5}[\s.-])\d{2,6}(?:[\s.-]\d{2,6}){0,2}))(?!\w)")
+                   r"(?:0[1-9](?P<between>[\s.-])\d\d(?:(?P=between)\d\d){3}(?![\s.-]?\d)"
+                   r"|(?:\(0\d{1,5}\)[\s.-]?|0\d{1,5}[\s.-])\d{2,6}(?:[\s.-]\d{2,6}){0,2})))(?!\w)")
 # The spaces and dashes a web page, a PDF or a banking app sets inside a number to keep it on one line: no-break,
 # figure, thin and narrow no-break spaces, and the hyphen, non-breaking hyphen, figure dash and en dash. scan reads
 # each as the plain space or hyphen these patterns know, one character for one, so nothing else in the text moves.

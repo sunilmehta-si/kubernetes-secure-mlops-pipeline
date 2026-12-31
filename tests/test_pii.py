@@ -80,6 +80,15 @@ class PiiTests(unittest.TestCase):
         self.assertEqual([f.kind for f in scan("IBAN GB48 WEST 1234 0123 4567 89")], ["IBAN"])
         self.assertEqual([f.kind for f in scan("amex 3782 000002 10005 ok")], ["payment card"])
 
+    def test_a_national_number_written_in_pairs_is_a_phone(self):
+        # French numbers are five pairs, and only four groups after the trunk 0 were not looked for: all three passed
+        for text in ("appelez le 06 12 34 56 78 svp", "tel 01.23.45.67.89", "mobile 07-12-34-56-78"):
+            with self.subTest(text=text):
+                self.assertEqual([f.kind for f in scan(text)], ["phone"])
+        for text in ("on 05.11.26 14.30 it failed", "steps 01 02 03 04", "row 01 22 33 44 55 66", "at 05.11.2026 10.22"):
+            with self.subTest(text=text):
+                self.assertEqual(scan(text), [])
+
     def test_a_date_with_a_time_after_it_is_not_a_phone(self):
         # the day's 0 read as a trunk 0, and the date with the hour after it has a phone's ten digits: one such
         # ticket failed the data contract as personal data
