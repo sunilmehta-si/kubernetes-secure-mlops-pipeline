@@ -47,6 +47,25 @@ class PiiTests(unittest.TestCase):
                 self.assertTrue(finding.masked.startswith(name[0]) and finding.masked.endswith(name[-1]))
                 self.assertNotIn(name, finding.masked)
 
+    def test_a_name_on_the_line_under_a_sign_off_is_found_without_a_comma(self):
+        # most mail programs' signatures: the sign-off was only read with a comma after it, and "best wishes" and
+        # "yours faithfully" not at all, so the same letter passed or failed by its punctuation
+        for text, name in (("The parcel is lost.\nBest regards\nPriya Shah", "Priya Shah"),
+                           ("Please help\nKind regards\n\nJan de Vries\n12 High St", "Jan de Vries"),
+                           ("It broke again.\r\nThanks\r\nTom\r\n", "Tom"), ("bye\nCheers!\nZoë", "Zoë"),
+                           ("Yours faithfully, Tom Baker", "Tom Baker"), ("Best wishes,\nPriya", "Priya"),
+                           ("Many thanks\nRegards\nTom", "Tom"), ("It is broken. Thanks\nTom", "Tom"),
+                           ("Thanks, regards\nTom", "Tom"), ("Thanks,\nKind regards\nTom", "Tom")):
+            with self.subTest(text=text):
+                (finding,) = scan(text)
+                self.assertEqual(finding.kind, "name")
+                self.assertTrue(finding.masked.startswith(name[0]) and finding.masked.endswith(name[-1]))
+        for text in ("Thanks\nSupport Team", "Many thanks\nThe app works now", "My regards\nto the team",
+                     "Thanks\nIt works", "I want the best\nPremium plan", "thanks\nOrder 1234",
+                     "Thanks\nRegards", "Best\nRegards", "Thanks,\nYours Sincerely", "Thanks\nHello"):
+            with self.subTest(text=text):
+                self.assertEqual(scan(text), [])
+
     def test_cue_words_without_a_person_are_not_names(self):
         for text in ("this is Urgent, the app crashes", "Thanks, Support Team", "Hi All, the site is down",
                      "I am Unable to log in", "this is the third time", "Hello there", "Regards, Billing",
