@@ -50,6 +50,27 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(list(registry.load(v1).predict(SPLITS.test[["text"]].head(1))), [registry.load(v3).predict(
             SPLITS.test[["text"]].head(1))[0]])
 
+    def test_a_model_whose_file_cannot_be_opened_is_refused_not_a_crash(self):
+        # skops' BadZipFile passed what verify, drift and train catch: a cut-off champion ended each in a traceback,
+        # and train's exit 1 for it reads as a gate failure
+        from pathlib import Path
+
+        from mlflow import MlflowClient
+
+        from secure_mlops.safeload import UnsafeModelError
+        from secure_mlops.signing import generate_keys
+        private, public = generate_keys(Path(self.dir.name, "keys"))
+        uri = logged_model()
+        stored = MlflowClient().get_logged_model(uri.rsplit("/", 1)[-1])
+        file = Path(stored.artifact_location.removeprefix("file://")) / "model.skops"
+        file.write_bytes(file.read_bytes()[:2000])
+        signature = registry.sign_stored_model(uri, stored.source_run_id, private)      # signed as it is, cut off
+        version = registry.register(uri, "router", {"signature": signature})
+        for key in (None, public):
+            with self.subTest(key=key), self.assertRaisesRegex(
+                    UnsafeModelError, r"router v1 cannot be loaded \(BadZipFile: File is not a zip file\)"):
+                registry.load(version, key)
+
     def test_retiring_removes_every_release_alias_and_blocks_promotion(self):
         v1 = registry.register(logged_model(), "router", {})
         registry.promote(v1, {"passed": True})
