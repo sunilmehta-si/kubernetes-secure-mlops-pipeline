@@ -54,6 +54,12 @@ class AuditSummaryTests(unittest.TestCase):
         self.assertIn("| chat-bot | 1 | 1 | 0 | - | 1 |", markdown(s))
         self.assertNotIn("were skipped", markdown(s))
 
+    def test_a_line_nested_too_deeply_is_skipped_not_a_crash(self):
+        # json raises RecursionError for it, which is no ValueError: one such line lost the whole summary
+        deep = '{"event": "predict", "client": "a", "tickets": 1, "extra": ' + "[" * 200_000 + "]" * 200_000 + "}"
+        s = summarize([deep, event("predict", "a", 2, digest="sha256:aa")])
+        self.assertEqual((s["clients"]["a"]["tickets"], s["skipped"]), (2, 1))
+
 
 class MissingCorrectTests(unittest.TestCase):
     def test_feedback_without_a_correct_count_is_skipped_not_counted_as_all_wrong(self):
