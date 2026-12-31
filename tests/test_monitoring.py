@@ -191,6 +191,11 @@ class MonitoringDocTests(unittest.TestCase):
         warn = re.search(r"so warnings start at ([\d.]+)", text)
         self.assertEqual(float(warn[1]), policy.live_new_word_ratio_warn)
         self.assertEqual(ratio(0.5) >= policy.live_new_word_ratio_warn, "half-shifted traffic warns" in text)
+        # the thresholds' own file kept the old figures (about 6%; 1.04, 1.12, 1.21, 1.51) when the page was corrected
+        comment = " ".join((ROOT / "configs/drift.yaml").read_text().replace("#", " ").split())
+        self.assertIn(f"held-out tickets score about {share[1]}%;", comment)
+        fresh, some, half, full = said.groups()
+        self.assertIn(f"fresh {fresh}, 30% shifted {some}, 50% shifted {half}, fully shifted {full}.", comment)
 
 
 if __name__ == "__main__":
