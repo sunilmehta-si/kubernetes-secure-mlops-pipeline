@@ -1,5 +1,6 @@
 import datetime as dt
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -31,6 +32,21 @@ class RiskTests(unittest.TestCase):
             e.check_current(e.review_by + dt.timedelta(days=1))
         with tempfile.TemporaryDirectory() as d, self.assertRaisesRegex(RiskError, "no risk register entry"):
             load("other-model", d)
+
+    def test_today_is_the_utc_date_whatever_the_machine_s_time_zone(self):
+        # registry.retire and the version report date by UTC; the register took the machine's own date, so the same
+        # entry was overdue on one machine and current on another
+        from unittest import mock
+        now = dt.datetime.now(dt.timezone.utc)
+        other_day = "UTC-14" if now.hour >= 10 else "UTC+12"                # POSIX signs: a zone where it is another day
+        self.addCleanup(time.tzset)                                     # once the patch below is undone
+        with mock.patch.dict("os.environ", {"TZ": other_day}):
+            time.tzset()
+            self.assertNotEqual(dt.date.today(), now.date())
+            entry = {**ENTRY, "reviewed": now.date() - dt.timedelta(days=30)}
+            parse({**entry, "review_by": now.date()}).check_current()
+            with self.assertRaisesRegex(RiskError, "review was due"):
+                parse({**entry, "review_by": now.date() - dt.timedelta(days=1)}).check_current()
 
     def test_a_retired_model_is_never_trained_or_promoted_again(self):
         e = parse({**ENTRY, "retired": dt.date(2026, 11, 1), "retired_reason": "replaced by a vendor router"})

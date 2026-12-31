@@ -40,7 +40,7 @@ class RiskEntry:
     retired_reason: str = ""
 
     def check_current(self, today: dt.date | None = None) -> None:
-        today = today or dt.date.today()
+        today = today or dt.datetime.now(dt.timezone.utc).date()     # UTC, as retire records it: one answer everywhere
         if self.retired is not None and today >= self.retired:
             raise RiskError(f"{self.name} was retired on {self.retired} ({self.retired_reason}); nothing is trained "
                             f"or promoted for it")
