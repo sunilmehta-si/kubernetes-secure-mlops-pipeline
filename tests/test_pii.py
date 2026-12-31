@@ -80,6 +80,17 @@ class PiiTests(unittest.TestCase):
         self.assertEqual([f.kind for f in scan("IBAN GB48 WEST 1234 0123 4567 89")], ["IBAN"])
         self.assertEqual([f.kind for f in scan("amex 3782 000002 10005 ok")], ["payment card"])
 
+    def test_a_date_with_a_time_after_it_is_not_a_phone(self):
+        # the day's 0 read as a trunk 0, and the date with the hour after it has a phone's ten digits: one such
+        # ticket failed the data contract as personal data
+        for text in ("failed on 01-02-2026 10:22 again", "down since 05.11.2026 14:30", "05 11 2026 14:30:22 crash",
+                     "charged 09-30-2026 08:15", "05-11-2026 14.30"):
+            with self.subTest(text=text):
+                self.assertEqual(scan(text), [])
+        for text in ("ring 01 2220 3456", "01274 20 26 10", "on 05.11.2026 020 7946 0958 rang"):
+            with self.subTest(text=text):                               # still phones, and a phone after a date
+                self.assertEqual([f.kind for f in scan(text)], ["phone"])
+
     def test_a_greeting_typed_in_lower_case_still_names_the_person(self):
         for text, name in (("hi Priya, the app crashes on login", "Priya"), ("hello Sam my parcel is late", "Sam"),
                            ("dear Mr Okafor, the refund never came", "Okafor")):
