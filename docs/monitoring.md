@@ -56,6 +56,10 @@ Feedback is the input to the next training run, so it is guarded like one:
 - The audit line records the count and how many were correct, never the teams or the ticket text. Refused feedback
   leaves a line too, with the client and the status: a run of 403s names who confirms tickets it never sent.
 
+That log is in the memory of one server, and so are the window below and the client's ticket budget. With more than one
+replica, as in prod, feedback that reaches another replica than the one that predicted is refused (404), and so is
+feedback after a restart: the audit log shows those 404s, and live accuracy counts only what reached the right one.
+
 The server keeps a window of 500 confirmed tickets and reports accuracy once it holds 100, with the drop below the
 model's own held-out accuracy (signed into the model with its reference profile) and recall per team, since one
 team's regression can hide inside an average that looks fine. TicketRouterAccuracyDropped fires, and starts
