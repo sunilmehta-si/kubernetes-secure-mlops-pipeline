@@ -85,6 +85,12 @@ class SafeLoadTests(unittest.TestCase):
                     with self.assertRaises(UnsafeModelError):
                         load(d)
 
+    def test_an_mlmodel_file_nested_too_deeply_is_refused_not_a_crash(self):
+        with tempfile.TemporaryDirectory() as d:        # PyYAML raises RecursionError for it, which is no YAMLError
+            Path(d, "MLmodel").write_text("flavors: " + "[" * 5000 + "]" * 5000)
+            with self.assertRaisesRegex(UnsafeModelError, "MLmodel is nested too deeply; refusing to load it"):
+                load(d)
+
     def test_a_remote_model_is_loaded_from_the_copy_that_was_checked(self):
         from sklearn.dummy import DummyClassifier
         pickled = DummyClassifier(strategy="constant", constant="security").fit([[0]], ["security"])

@@ -45,6 +45,8 @@ def read_profile(model_dir: str | Path) -> dict | None:
         data = yaml.safe_load(meta.read_text()) or {}
     except yaml.YAMLError as exc:
         raise ValueError(f"{meta} is not valid YAML: {' '.join(str(exc).split())}") from None
+    except RecursionError:
+        raise ValueError(f"{meta} is nested too deeply") from None
     if not isinstance(data, dict):
         raise ValueError(f"{meta} is not a mapping")
     metadata = data.get("metadata") or {}

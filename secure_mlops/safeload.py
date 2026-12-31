@@ -38,6 +38,8 @@ def _local_flavors(path: Path) -> dict:
         data = yaml.safe_load(text) or {}
     except yaml.YAMLError as exc:
         raise UnsafeModelError(f"{meta} is not valid YAML; refusing to load it") from exc
+    except RecursionError:
+        raise UnsafeModelError(f"{meta} is nested too deeply; refusing to load it") from None
     if not isinstance(data, dict):
         raise UnsafeModelError(f"{meta} is not a mapping; refusing to load it")
     return data.get("flavors") or {}
