@@ -31,6 +31,8 @@ def _read(run: Path, name: str, keys: tuple[str, ...], numbers: tuple[str, ...] 
         raise PromotionError(f"{run} is not a finished training run: missing {name}") from exc
     except ValueError as exc:
         raise PromotionError(f"{path} is not valid JSON ({exc})") from exc
+    except RecursionError:
+        raise PromotionError(f"{path} is nested too deeply to be what a training run writes") from None
     if not isinstance(data, dict) or any(k not in data for k in keys) or \
             not all(_number(data[k]) for k in numbers):
         raise PromotionError(f"{path} is not what a training run writes: it needs {', '.join(keys)}")
