@@ -8,6 +8,8 @@
 # from this repository's publish step (scripts/publish-model.sh, smlops provenance). A signature says who published
 # an image; the attestation says what it was built from, and an image signed by hand without it is rejected.
 # Model images also need their CycloneDX ML-BOM attested: what the model contains, with its datasets by fingerprint.
+# A model image is known here only by its name, ticket-router*: under another name it needs no ML-BOM, which is why
+# smlops render-release takes model images from that repository only.
 # Still a kyverno.io/v1 ClusterPolicy, on Kyverno v1.19.2: Kyverno v1.20 runs only the CEL policy types, and its
 # ImageValidatingPolicy cannot check these attestations. Its cosign verifier accepts a signature made without a
 # transparency log when ctlog.insecureIgnoreTlog is set, but refuses every such attestation ("cosign bundle
