@@ -144,7 +144,10 @@ def publish(model, config: TrainConfig, data_dir: str | Path, fingerprints: dict
     train_frame, test_frame = read(data_dir, "train"), read(data_dir, "test")
     logged = log_run(model, config, train_frame, test_frame, fingerprints, evaluation, decision, experiment=model_name)
     key = signing_key(private_key)
-    signature = registry.sign_stored_model(logged.model_uri, logged.run_id, key) if key else ""
+    try:
+        signature = registry.sign_stored_model(logged.model_uri, logged.run_id, key) if key else ""
+    except SignatureError as exc:
+        raise StepError(f"cannot sign {model_name}: {exc}") from exc
     version = registry.register(logged.model_uri, model_name, {"params_hash": config.params_hash(),
                                                                 "data.test": fingerprints["test"],
                                                                 "run_id": logged.run_id,

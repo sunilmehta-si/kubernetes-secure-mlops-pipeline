@@ -93,6 +93,25 @@ class SigningTests(unittest.TestCase):
         with self.assertRaisesRegex(SignatureError, "not a valid model signature"):
             verify(self.model, bad, self.public)
 
+    def test_a_private_key_that_cannot_sign_is_named_not_a_crash(self):
+        # an encrypted key raised cryptography's TypeError and an RSA or Ed25519 one an AttributeError about "curve";
+        # neither, nor the ValueError for a file that is no private key, said which file was wrong
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric import ec, ed25519, rsa
+
+        def pem(key, encryption=serialization.NoEncryption()):
+            return key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, encryption)
+        locked = serialization.BestAvailableEncryption(b"x" * 8)
+        for name, content in (("encrypted", pem(ec.generate_private_key(ec.SECP256R1()), locked)),
+                              ("rsa", pem(rsa.generate_private_key(65537, 2048))),
+                              ("ed25519", pem(ed25519.Ed25519PrivateKey.generate())),
+                              ("public", self.public.read_bytes()), ("text", b"not a key")):
+            key = self.root / f"{name}.pem"
+            key.write_bytes(content)
+            with self.subTest(key=name), self.assertRaisesRegex(
+                    SignatureError, f"{name}.pem is not an unencrypted NIST P-256, P-384 or P-521 private key"):
+                sign(self.model, self.root / f"{name}.sig.json", key)
+
     def test_a_wrong_key_or_a_corrupt_signature_is_not_reported_as_a_changed_model(self):
         sig = sign(self.model, self.root / "model.sig.json", self.private)
         _, other = generate_keys(self.root / "other")

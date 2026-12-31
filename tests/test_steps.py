@@ -114,6 +114,18 @@ class StepsTests(unittest.TestCase):
         sig = mlflow.artifacts.download_artifacts(artifact_uri=sig_uri, dst_path=str(self.root / "sig"))
         verify(local, sig, public)                                  # the stored files are what was signed
 
+    def test_a_key_that_cannot_sign_stops_the_run_with_a_reason(self):
+        # `smlops train` ended in a traceback whose exit 1 reads as a gate failure
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric import ec
+        key = self.root / "locked.pem"
+        key.write_bytes(ec.generate_private_key(ec.SECP256R1()).private_bytes(
+            serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+            serialization.BestAvailableEncryption(b"x" * 8)))
+        with self.assertRaisesRegex(StepError, "cannot sign router: .*locked.pem is not an unencrypted"):
+            train_and_gate(self.root / "data", TrainConfig(), GatePolicy(), "router", self.root / "out", key)
+        self.assertIsNone(registry.by_alias("router", registry.CHALLENGER))         # nothing was registered
+
     def test_drill_a_tampered_champion_stops_the_next_run(self):
         from mlflow import MlflowClient
 
