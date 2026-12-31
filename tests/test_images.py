@@ -200,6 +200,15 @@ class VerifyImageTests(unittest.TestCase):
             verify_image(MODEL, self.key, "model", cosign=cosign)
 
 
+    def test_an_attestation_nested_too_deeply_is_an_image_error(self):
+        # json raises RecursionError for it, which is no ValueError: a traceback in place of NOT VERIFIED
+        deep = "[" * 200_000 + "]" * 200_000
+        for name, line in (("envelope", '{"payload": ' + deep + "}"),
+                           ("statement", json.dumps({"payload": base64.b64encode(deep.encode()).decode()}))):
+            cosign = self.cosign({"slsaprovenance1": [line]})
+            with self.subTest(nested=name), self.assertRaisesRegex(ImageError, "not a DSSE envelope"):
+                verify_image(SERVER, self.key, "server", cosign=cosign)
+
     def test_the_ml_bom_must_describe_the_model_the_provenance_names(self):
         # any ML-BOM of type machine-learning-model was accepted: an image whose provenance is ticket-router v4 passed
         # with the BOM of v3, or of another model, attested next to it

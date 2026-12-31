@@ -87,6 +87,12 @@ class SigningTests(unittest.TestCase):
         with self.assertRaisesRegex(SignatureError, "has no signature"):
             verify(self.model, self.root / "keys", self.public)         # a directory is not a signature file
 
+    def test_a_signature_file_nested_too_deeply_is_refused_not_a_crash(self):
+        bad = self.root / "deep.sig.json"               # its RecursionError passed every caller's SignatureError
+        bad.write_text("[" * 200_000 + "]" * 200_000)
+        with self.assertRaisesRegex(SignatureError, "not a valid model signature"):
+            verify(self.model, bad, self.public)
+
     def test_a_wrong_key_or_a_corrupt_signature_is_not_reported_as_a_changed_model(self):
         sig = sign(self.model, self.root / "model.sig.json", self.private)
         _, other = generate_keys(self.root / "other")

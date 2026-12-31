@@ -83,7 +83,7 @@ def verify(model_dir: str | Path, signature: str | Path, public_key: str | Path)
     try:
         (model_signing.verifying.Config().use_elliptic_key_verifier(public_key=str(public_key))
          .set_hashing_config(_hashing()).verify(model_dir, signature))
-    except (KeyError, IndexError, TypeError, AttributeError, InvalidSignature) as exc:   # JSON, but no valid bundle
+    except (KeyError, IndexError, TypeError, AttributeError, RecursionError, InvalidSignature) as exc:   # JSON, but no valid bundle
         raise SignatureError(f"{signature} is not a valid model signature; refusing to trust {model_dir}") from exc
     except ValueError as exc:
         detail = str(exc)
