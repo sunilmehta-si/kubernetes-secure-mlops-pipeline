@@ -112,6 +112,27 @@ class SigningTests(unittest.TestCase):
                     SignatureError, f"{name}.pem is not an unencrypted NIST P-256, P-384 or P-521 private key"):
                 sign(self.model, self.root / f"{name}.sig.json", key)
 
+    def test_a_public_key_that_cannot_verify_is_named_not_the_signature(self):
+        # an RSA or Ed25519 public key has no curve, and its AttributeError was reported as "model.sig.json is not a
+        # valid model signature": whoever read it went looking for a forged signature, not for the wrong key file
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric import ec, ed25519, rsa
+
+        def pem(key):
+            return key.public_key().public_bytes(serialization.Encoding.PEM,
+                                                 serialization.PublicFormat.SubjectPublicKeyInfo)
+        sig = sign(self.model, self.root / "model.sig.json", self.private)
+        for name, content in (("rsa", pem(rsa.generate_private_key(65537, 2048))),
+                              ("ed25519", pem(ed25519.Ed25519PrivateKey.generate())),
+                              ("secp256k1", pem(ec.generate_private_key(ec.SECP256K1()))),
+                              ("private", self.private.read_bytes()), ("text", b"not a key")):
+            key = self.root / f"{name}.pub.pem"
+            key.write_bytes(content)
+            with self.subTest(key=name), self.assertRaisesRegex(
+                    SignatureError, f"{name}.pub.pem is not a NIST P-256, P-384 or P-521 public key") as caught:
+                verify(self.model, sig, key)
+            self.assertNotIn("model.sig.json", str(caught.exception))
+
     def test_a_wrong_key_or_a_corrupt_signature_is_not_reported_as_a_changed_model(self):
         sig = sign(self.model, self.root / "model.sig.json", self.private)
         _, other = generate_keys(self.root / "other")
