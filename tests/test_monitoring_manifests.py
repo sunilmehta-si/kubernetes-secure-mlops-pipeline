@@ -112,12 +112,23 @@ class RejectedKeysAlertTests(unittest.TestCase):
         rule = next(r for g in yaml.safe_load((ROOT / "deploy/monitoring/alerts.yaml").read_text())["groups"]
                     for r in g["rules"] if r.get("alert") == "TicketRouterRateLimited")
         self.assertIn('smlops_predict_requests_total{status=~"413|429"}', rule["expr"])
-        self.assertIn('smlops_feedback_requests_total{outcome="rate-limited"}', rule["expr"])
+        self.assertIn('smlops_feedback_requests_total{outcome=~"rate-limited|too-large"}', rule["expr"])
         cases = yaml.safe_load((ROOT / "deploy/monitoring/tests/alerts-test.yaml").read_text())["tests"]
         self.assertTrue(any(all("smlops_predict_requests_total" not in s["series"] for s in case["input_series"])
                             and any(t["alertname"] == "TicketRouterRateLimited" and t.get("exp_alerts")
                                     for t in case["alert_rule_test"]) for case in cases),
                         "no promtool case where feedback alone raises the alert")
+
+    def test_the_rate_limited_alert_says_a_413_may_be_a_body_that_is_too_large(self):
+        # a predict 413 is a batch over the burst or a body over 256 KB, which no budget lets through: the alert called
+        # every one over budget and said to raise it. Feedback counts its oversized bodies as too-large, which it missed
+        app = (ROOT / "secure_mlops/serve/app.py").read_text()
+        self.assertIn('413: "too-large"', app)
+        rule = next(r for g in yaml.safe_load((ROOT / "deploy/monitoring/alerts.yaml").read_text())["groups"]
+                    for r in g["rules"] if r.get("alert") == "TicketRouterRateLimited")
+        self.assertIn("too-large", rule["expr"])
+        self.assertIn("ticket budget or too large", rule["annotations"]["summary"])
+        self.assertIn("413 is a batch or body too large", rule["annotations"]["runbook"])
 
 
 if __name__ == "__main__":

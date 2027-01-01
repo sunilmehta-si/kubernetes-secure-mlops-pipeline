@@ -85,6 +85,10 @@
 - The docs say what they had left out: feedback and the ticket budget are kept per replica, so in prod feedback that
   reaches another replica gets a 404; and admission asks for an ML-BOM only of images named `ticket-router*`. A model
   image under another name is stopped by `smlops render-release`, not by the cluster.
+- `TicketRouterRateLimited` no longer calls every 413 over budget: a body over the size limit is one too. The text
+  names both, and feedback bodies that are too large count as those of predict do, so the alert is slightly broader.
+- A public key that cannot verify (RSA, Ed25519, a private key) is named as such; the signature file was blamed.
+  `smlops drift` names the model version that has no `run_id` tag; it printed only `'run_id'`.
 
 ### Changed
 
