@@ -429,7 +429,10 @@ def _cmd_drift(args: argparse.Namespace) -> int:
     try:
         model = registry.load(champion, args.public_key)
         reference, current = _read_tickets(args.reference), _read_tickets(args.current)
-        run_id = mlflow.MlflowClient().get_model_version(args.model_name, champion.version).tags["run_id"]
+        run_id = mlflow.MlflowClient().get_model_version(args.model_name, champion.version).tags.get("run_id")
+        if not run_id:                                # registered by hand, not by smlops train
+            raise ValueError(f"{args.model_name} v{champion.version} has no run_id tag, which smlops train gives every "
+                             "version; its test accuracy cannot be looked up")
         baseline = mlflow.get_run(run_id).data.metrics.get("accuracy")      # the champion's own test accuracy
         report = check(model, reference, current, load_policy(args.policy), baseline)
     except (SignatureError, UnsafeModelError, OSError, ValueError, KeyError) as exc:

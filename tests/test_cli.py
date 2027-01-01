@@ -1104,6 +1104,27 @@ class DriftUnreadableFileCliTests(unittest.TestCase):
                     self.assertIn(message, err.getvalue())
 
 
+class DriftWithoutRunCliTests(unittest.TestCase):
+    def test_a_champion_without_a_run_id_tag_is_named_not_a_bare_key(self):
+        # a version registered by hand has no run_id tag, and smlops drift said only "smlops: 'run_id'"
+        import tempfile
+        from contextlib import redirect_stderr
+        from pathlib import Path
+        from unittest import mock
+
+        from secure_mlops import registry
+        with tempfile.TemporaryDirectory() as d, redirect_stderr(io.StringIO()) as err, \
+                mock.patch("mlflow.MlflowClient") as client, mock.patch("mlflow.get_run") as get_run, \
+                mock.patch.object(registry, "by_alias", return_value=registry.Version("ticket-router", "7")), \
+                mock.patch.object(registry, "load"):
+            client.return_value.get_model_version.return_value.tags = {"signature": "unsigned"}
+            batch = Path(d, "batch.csv")
+            batch.write_text("ticket_id,text,channel,tier,label\n")
+            self.assertEqual(main(["drift", "--reference", str(batch), "--current", str(batch)]), 2)
+        self.assertIn("ticket-router v7 has no run_id tag", err.getvalue())
+        get_run.assert_not_called()
+
+
 class TrainEmptyKeyCliTests(unittest.TestCase):
     def test_an_empty_signing_or_public_key_is_refused_not_read_as_not_set(self):
         # an empty --signing-key registered an unsigned model and an empty --public-key compared against a champion
