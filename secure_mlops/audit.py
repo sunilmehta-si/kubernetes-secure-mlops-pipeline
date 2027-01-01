@@ -30,7 +30,7 @@ def summarize(lines) -> dict:
             kind, client = event["event"], str(event["client"])
             tickets = 0 if kind == "refused" else event["tickets"]        # the server does not say what it did not read
             correct = event["correct"] if kind == "feedback" else 0      # the server writes it on every feedback
-        except (ValueError, KeyError, TypeError):
+        except (ValueError, KeyError, TypeError, RecursionError):     # RecursionError: nested too deeply
             skipped += 1
             continue
         if not (_count(tickets) and _count(correct) and correct <= tickets):    # the server writes whole counts

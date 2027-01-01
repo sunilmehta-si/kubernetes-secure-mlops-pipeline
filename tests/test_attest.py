@@ -127,6 +127,14 @@ class ProvenanceTests(unittest.TestCase):
             with self.assertRaisesRegex(ProvenanceError, "release.json is not valid JSON"):
                 predicate("model", COMMIT, root, env={}, now=NOW)
 
+    def test_a_bundle_file_nested_too_deeply_is_refused_by_name_not_a_traceback(self):
+        for name in ("release.json", "mlbom.cdx.json"):   # json raises RecursionError for it, which is no ValueError
+            with tempfile.TemporaryDirectory() as d, self.subTest(name=name):
+                root = bundle(d)
+                (root / name).write_text("[" * 200_000 + "]" * 200_000)
+                with self.assertRaisesRegex(ProvenanceError, f"{name} is nested too deeply"):
+                    predicate("model", COMMIT, root, env={}, now=NOW)
+
     def test_release_json_is_held_to_the_types_the_server_accepts(self):
         # the server refuses a bundle whose name is not text, whose version is a boolean or a float, or whose run_id
         # is not text (serve/bundle.py), but provenance was written for it anyway: version 4.0 became "4.0", which

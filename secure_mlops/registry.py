@@ -18,7 +18,7 @@ import mlflow
 from mlflow import MlflowClient
 from mlflow.exceptions import MlflowException
 
-from .safeload import load as safe_load
+from .safeload import UnsafeModelError, load as safe_load
 
 CHAMPION, CHALLENGER, PREVIOUS = "champion", "challenger", "previous"
 
@@ -81,12 +81,24 @@ def verify_key(explicit: str | Path | None = None) -> Path | None:
     return Path(value) if value else None
 
 
+def _open(uri: str, version: Version):
+    """safe_load, with whatever skops or zipfile raises on a broken model file as the refusal its callers report.
+    A store that cannot be read stays the MlflowException or OSError it is."""
+    try:
+        return safe_load(uri)
+    except (UnsafeModelError, MlflowException, OSError):
+        raise
+    except Exception as exc:
+        raise UnsafeModelError(f"{version.name} v{version.version} cannot be loaded ({type(exc).__name__}: {exc})") \
+            from exc
+
+
 def load(version: Version, public_key: str | Path | None = None):
     """Load a registered version. With a verification key, the stored files must match the version's signature
     first (an unsigned version is refused); in every case only the safe format is opened."""
     key = verify_key(public_key)
     if key is None:
-        return safe_load(version.uri)
+        return _open(version.uri, version)
     import tempfile
 
     from .signing import SignatureError, verify
@@ -98,7 +110,7 @@ def load(version: Version, public_key: str | Path | None = None):
         local = mlflow.artifacts.download_artifacts(artifact_uri=version.uri, dst_path=f"{d}/model")
         sig = mlflow.artifacts.download_artifacts(artifact_uri=signature, dst_path=f"{d}/sig")
         verify(local, sig, key)
-        return safe_load(local)                       # load the verified copy, not a second download
+        return _open(local, version)                  # load the verified copy, not a second download
 
 
 def retired(name: str) -> dict | None:

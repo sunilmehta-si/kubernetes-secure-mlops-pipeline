@@ -35,6 +35,12 @@ class ProfileTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "MLmodel"):
                     read_profile(d)
 
+    def test_an_mlmodel_file_nested_too_deeply_is_refused_by_name_not_a_crash(self):
+        with tempfile.TemporaryDirectory() as d:        # PyYAML raises RecursionError for it, which is no YAMLError
+            Path(d, "MLmodel").write_text("metadata: " + "[" * 5000 + "]" * 5000)
+            with self.assertRaisesRegex(ValueError, "MLmodel is nested too deeply"):
+                read_profile(d)
+
     def test_a_full_profile_reads_back(self):
         with tempfile.TemporaryDirectory() as d:
             Path(d, "MLmodel").write_text("metadata:\n  smlops_reference:\n    tickets: 4\n    teams: {billing: 1}\n"

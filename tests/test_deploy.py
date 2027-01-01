@@ -160,6 +160,10 @@ class SignaturePolicyTests(unittest.TestCase):
         publish = (ROOT / "scripts/publish-model.sh").read_text()
         self.assertIn('"${REGISTRY}/ticket-router:v${version}"', publish)          # where model images are pushed
         self.assertEqual(models["imageReferences"], [f"{registry}/ticket-router*"])
+        # admission tells a model image by that name alone; the page promised the ML-BOM of every model image
+        page = " ".join((ROOT / "docs/serving.md").read_text().split())
+        self.assertIn(f"model images, those named `{models['imageReferences'][0]}`, also with their ML-BOM", page)
+        self.assertIn("A model image pushed under another name is admitted without its ML-BOM", page)
         (bom,) = models["attestations"]
         self.assertEqual(bom["type"], "https://cyclonedx.org/bom")
         self.assertEqual(bom["attestors"], everything["attestors"])

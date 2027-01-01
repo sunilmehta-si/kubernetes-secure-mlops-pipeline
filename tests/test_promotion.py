@@ -35,6 +35,11 @@ class PromotionRequestTests(unittest.TestCase):
                 with self.assertRaisesRegex(PromotionError, f"{name} is not"):
                     promotion_request(run_dir(d, **{name.replace(".", "_"): text}))
 
+    def test_a_run_file_nested_too_deeply_is_refused_by_name_not_a_traceback(self):
+        with tempfile.TemporaryDirectory() as d:        # json raises RecursionError for it, which is no ValueError
+            with self.assertRaisesRegex(PromotionError, "gate.json is nested too deeply"):
+                promotion_request(run_dir(d, gate_json="[" * 200_000 + "]" * 200_000))
+
     def test_only_a_gate_that_says_passed_true_gets_a_request(self):
         # passed was read for truth, so "false", "no" or 1 in gate.json wrote a promotion request for a model the
         # gate never passed; the gate writes a JSON boolean

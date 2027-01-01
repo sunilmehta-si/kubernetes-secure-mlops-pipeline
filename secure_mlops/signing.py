@@ -11,7 +11,7 @@ import os
 from pathlib import Path
 
 import model_signing
-from cryptography.exceptions import InvalidSignature
+from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
@@ -69,8 +69,12 @@ def sign(model_dir: str | Path, signature: str | Path, private_key: str | Path) 
     _only_bookkeeping_files(model_dir)
     if Path(signature).resolve().is_relative_to(Path(model_dir).resolve()):
         raise SignatureError("the signature must be stored outside the model directory it signs")
-    (model_signing.signing.Config().use_elliptic_key_signer(private_key=str(private_key))
-     .set_hashing_config(_hashing()).sign(model_dir, signature))
+    try:
+        config = model_signing.signing.Config().use_elliptic_key_signer(private_key=str(private_key))
+    except (ValueError, TypeError, AttributeError, UnsupportedAlgorithm) as exc:    # no key, an encrypted one, RSA
+        raise SignatureError(f"{private_key} is not an unencrypted NIST P-256, P-384 or P-521 private key in PEM "
+                             "format, which `smlops keys generate` writes; nothing was signed") from exc
+    config.set_hashing_config(_hashing()).sign(model_dir, signature)
     return Path(signature)
 
 
@@ -83,7 +87,7 @@ def verify(model_dir: str | Path, signature: str | Path, public_key: str | Path)
     try:
         (model_signing.verifying.Config().use_elliptic_key_verifier(public_key=str(public_key))
          .set_hashing_config(_hashing()).verify(model_dir, signature))
-    except (KeyError, IndexError, TypeError, AttributeError, InvalidSignature) as exc:   # JSON, but no valid bundle
+    except (KeyError, IndexError, TypeError, AttributeError, RecursionError, InvalidSignature) as exc:   # JSON, but no valid bundle
         raise SignatureError(f"{signature} is not a valid model signature; refusing to trust {model_dir}") from exc
     except ValueError as exc:
         detail = str(exc)

@@ -37,6 +37,8 @@
   it finds. `cosign attest` adds attestations and never replaces one, so a bad one could sit beside a good one.
 - Personal-data scan: an email address in Markdown italics (`_jane.doe@example.com_`), a phone number with its country
   code in brackets (`(+44) 20 ...`), and a name of two words or more in capitals on a form's `NAME:` line.
+- Personal-data scan: a name signed on the line under a sign-off with no comma ("Best regards", then "Priya Shah"),
+  "Yours faithfully" and "Best wishes", and a French phone number written in five pairs (`06 12 34 56 78`).
 
 ### Fixed
 - `smlops drift` counts words as the model and the live check read them: accents stripped, any script. A batch of
@@ -71,6 +73,23 @@
   their answers in a millisecond pulled the 95th percentile down.
 - `smlops load` ends with exit 2 when a 200 holds no prediction for each ticket. A sign-in page that answers 200
   passed as a fast server without errors.
+- Personal-data scan: a date with a time after it (`05.11.2026 14:30`) was read as a phone number, and one such ticket
+  blocked training.
+- A signing key that is encrypted, RSA or Ed25519 is refused by its file name, and `smlops train` stops with exit 2.
+  It was a traceback with exit 1, which reads as a blocked gate.
+- A registered model whose file is cut off is refused by name and version in `smlops verify`, `drift` and `train`.
+- A run file, bundle file, MLmodel file, signature or attestation nested too deeply is refused by name in place of a
+  traceback, and `smlops audit-summary` skips such a line and counts the others.
+- The risk register judges a review date by the UTC date, as retirements are dated. The same entry could be overdue on
+  one machine and current on another.
+- The docs say what they had left out: feedback and the ticket budget are kept per replica, so in prod feedback that
+  reaches another replica gets a 404; and admission asks for an ML-BOM only of images named `ticket-router*`. A model
+  image under another name is stopped by `smlops render-release`, not by the cluster.
+
+### Changed
+
+- `configs/drift.yaml` states today's new-word ratios beside its thresholds (0.94, 1.06, 1.14 and 1.36). It still gave
+  an older generator's, by which half-shifted traffic would warn. The thresholds are the same.
 
 ## [0.11.0] - 2026-12-22
 

@@ -52,6 +52,8 @@ def _release(path: Path) -> tuple[str, str, str]:
         release = json.loads(data.decode("utf-8"))
     except ValueError as exc:                   # not UTF-8, or not JSON
         raise BundleError(f"{path} is not valid JSON: {exc}") from None
+    except RecursionError:
+        raise BundleError(f"{path} is nested too deeply to be what smlops package writes") from None
     if not isinstance(release, dict):
         raise BundleError(f"{path} must be a JSON object with name and version")
     name, version, run_id = release.get("name"), release.get("version"), release.get("run_id", "")

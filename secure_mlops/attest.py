@@ -46,6 +46,8 @@ def _json(path: Path) -> object:
         return json.loads(path.read_text())
     except ValueError as exc:
         raise ProvenanceError(f"{path} is not valid JSON ({exc})") from None
+    except RecursionError:
+        raise ProvenanceError(f"{path} is nested too deeply to be what smlops package writes") from None
 
 
 def _release_ok(release: object) -> bool:

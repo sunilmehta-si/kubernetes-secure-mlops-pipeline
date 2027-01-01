@@ -59,7 +59,7 @@ The bundle layout is what KServe mounts at `/mnt/models` from the model image:
 | Loads only the skops format | [`safeload.py`](../secure_mlops/safeload.py) |
 | 1-64 tickets per request, 1-2000 characters each, no extra fields, bodies up to 256 KB, cut off there when sent without a length; a caller without a key is refused before any of its body is read | [`serve/app.py`](../secure_mlops/serve/app.py) |
 | Every prediction needs an API key; keys are stored only as SHA-256 hashes and compared in constant time; 401 otherwise. Health and metrics stay open for the platform | [`serve/auth.py`](../secure_mlops/serve/auth.py) |
-| Per-client ticket budget (600 a minute, bursts of 120 by default): 429 with Retry-After, or 413 for a batch over the burst | [`serve/ratelimit.py`](../secure_mlops/serve/ratelimit.py) |
+| Per-client ticket budget (600 a minute, bursts of 120 by default): 429 with Retry-After, or 413 for a batch over the burst; each replica keeps its own, so two allow up to twice that | [`serve/ratelimit.py`](../secure_mlops/serve/ratelimit.py) |
 | Live drift of its own traffic against the training profile signed into the model ([monitoring](monitoring.md)) | [`serve/live_drift.py`](../secure_mlops/serve/live_drift.py) |
 | Feedback: agents' confirmed teams, only from the client that asked, once each, within its ticket budget; live accuracy and recall per team against the signed held-out accuracy | [`serve/feedback.py`](../secure_mlops/serve/feedback.py) |
 | Every response and audit line names the model version and the digest of its signature | [`serve/app.py`](../secure_mlops/serve/app.py) |
@@ -87,9 +87,13 @@ image and the one signed without provenance.
 |---|---|
 | Pod Security "restricted" in `serving`; service account without an API token | [`deploy/serving/namespace.yaml`](../deploy/serving/namespace.yaml), [`serviceaccount.yaml`](../charts/ticket-router/templates/serviceaccount.yaml) |
 | Non-root, read-only root filesystem, no capabilities, seccomp, CPU and memory limits | [`servingruntime.yaml`](../charts/ticket-router/templates/servingruntime.yaml), tested in every environment |
-| Every image in `serving` signed by the pipeline's cosign key, with signed SLSA provenance from this repository's publish step; model images also with their ML-BOM | [`deploy/policy/verify-signatures.yaml`](../deploy/policy/verify-signatures.yaml) |
+| Every image in `serving` signed by the pipeline's cosign key, with signed SLSA provenance from this repository's publish step; model images, those named `kind-registry:5000/ticket-router*`, also with their ML-BOM | [`deploy/policy/verify-signatures.yaml`](../deploy/policy/verify-signatures.yaml) |
 | Every image from the cluster registry and pinned by digest; no image mounted as a volume, whose signature would go unchecked | [`deploy/policy/require-digests.yaml`](../deploy/policy/require-digests.yaml) |
 | Deny all traffic by default; only labelled client namespaces reach port 8080; no egress | [`networkpolicy.yaml`](../charts/ticket-router/templates/networkpolicy.yaml) |
+
+Admission tells a model image by its name. A model image pushed under another name is admitted without its ML-BOM, on
+its signature and provenance alone, so the path above checks before it: `smlops render-release` refuses a model image
+from any other repository, and `smlops verify-image --model-image` asks for the ML-BOM whatever the image is called.
 
 ## On a local cluster
 

@@ -381,6 +381,24 @@ class FeedbackTests(unittest.TestCase):
         self.assertEqual(r.json()["counted"], 2)
         self.assertEqual(self.send({"request_id": "fb-1", "teams": ["shipping", "billing"]}).status_code, 409)
 
+    def test_feedback_is_known_only_to_the_replica_that_predicted_and_the_pages_say_so(self):
+        # prod runs two replicas or more and nothing sends a client back to the same one; the pages promised a log of
+        # a week and one budget per client, as if there were one server
+        from pathlib import Path
+
+        import yaml
+        root = Path(__file__).resolve().parents[1]
+        prod = yaml.safe_load((root / "deploy/gitops/envs/prod/values.yaml").read_text())
+        self.assertGreater(prod["replicas"]["min"], 1)
+        other = TestClient(create_app(self.served, KEYS), headers=AUTH)             # the same bundle, another pod
+        body = {"request_id": "fb-1", "teams": ["shipping", "billing"]}
+        self.assertEqual(other.post("/v1/models/ticket-router:feedback", json=body).status_code, 404)
+        self.assertEqual(self.send(body).status_code, 200)
+        monitoring, serving = (" ".join((root / f"docs/{page}.md").read_text().split())
+                               for page in ("monitoring", "serving"))
+        self.assertIn("feedback that reaches another replica than the one that predicted is refused (404)", monitoring)
+        self.assertIn("each replica keeps its own", serving)
+
     def test_feedback_that_cannot_be_trusted_is_refused(self):
         body = {"request_id": "fb-1", "teams": ["shipping", "billing"]}
         for case, response, status in (

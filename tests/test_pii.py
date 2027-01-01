@@ -47,6 +47,25 @@ class PiiTests(unittest.TestCase):
                 self.assertTrue(finding.masked.startswith(name[0]) and finding.masked.endswith(name[-1]))
                 self.assertNotIn(name, finding.masked)
 
+    def test_a_name_on_the_line_under_a_sign_off_is_found_without_a_comma(self):
+        # most mail programs' signatures: the sign-off was only read with a comma after it, and "best wishes" and
+        # "yours faithfully" not at all, so the same letter passed or failed by its punctuation
+        for text, name in (("The parcel is lost.\nBest regards\nPriya Shah", "Priya Shah"),
+                           ("Please help\nKind regards\n\nJan de Vries\n12 High St", "Jan de Vries"),
+                           ("It broke again.\r\nThanks\r\nTom\r\n", "Tom"), ("bye\nCheers!\nZoë", "Zoë"),
+                           ("Yours faithfully, Tom Baker", "Tom Baker"), ("Best wishes,\nPriya", "Priya"),
+                           ("Many thanks\nRegards\nTom", "Tom"), ("It is broken. Thanks\nTom", "Tom"),
+                           ("Thanks, regards\nTom", "Tom"), ("Thanks,\nKind regards\nTom", "Tom")):
+            with self.subTest(text=text):
+                (finding,) = scan(text)
+                self.assertEqual(finding.kind, "name")
+                self.assertTrue(finding.masked.startswith(name[0]) and finding.masked.endswith(name[-1]))
+        for text in ("Thanks\nSupport Team", "Many thanks\nThe app works now", "My regards\nto the team",
+                     "Thanks\nIt works", "I want the best\nPremium plan", "thanks\nOrder 1234",
+                     "Thanks\nRegards", "Best\nRegards", "Thanks,\nYours Sincerely", "Thanks\nHello"):
+            with self.subTest(text=text):
+                self.assertEqual(scan(text), [])
+
     def test_cue_words_without_a_person_are_not_names(self):
         for text in ("this is Urgent, the app crashes", "Thanks, Support Team", "Hi All, the site is down",
                      "I am Unable to log in", "this is the third time", "Hello there", "Regards, Billing",
@@ -79,6 +98,26 @@ class PiiTests(unittest.TestCase):
                 self.assertEqual(scan(text), [])
         self.assertEqual([f.kind for f in scan("IBAN GB48 WEST 1234 0123 4567 89")], ["IBAN"])
         self.assertEqual([f.kind for f in scan("amex 3782 000002 10005 ok")], ["payment card"])
+
+    def test_a_national_number_written_in_pairs_is_a_phone(self):
+        # French numbers are five pairs, and only four groups after the trunk 0 were not looked for: all three passed
+        for text in ("appelez le 06 12 34 56 78 svp", "tel 01.23.45.67.89", "mobile 07-12-34-56-78"):
+            with self.subTest(text=text):
+                self.assertEqual([f.kind for f in scan(text)], ["phone"])
+        for text in ("on 05.11.26 14.30 it failed", "steps 01 02 03 04", "row 01 22 33 44 55 66", "at 05.11.2026 10.22"):
+            with self.subTest(text=text):
+                self.assertEqual(scan(text), [])
+
+    def test_a_date_with_a_time_after_it_is_not_a_phone(self):
+        # the day's 0 read as a trunk 0, and the date with the hour after it has a phone's ten digits: one such
+        # ticket failed the data contract as personal data
+        for text in ("failed on 01-02-2026 10:22 again", "down since 05.11.2026 14:30", "05 11 2026 14:30:22 crash",
+                     "charged 09-30-2026 08:15", "05-11-2026 14.30"):
+            with self.subTest(text=text):
+                self.assertEqual(scan(text), [])
+        for text in ("ring 01 2220 3456", "01274 20 26 10", "on 05.11.2026 020 7946 0958 rang"):
+            with self.subTest(text=text):                               # still phones, and a phone after a date
+                self.assertEqual([f.kind for f in scan(text)], ["phone"])
 
     def test_a_greeting_typed_in_lower_case_still_names_the_person(self):
         for text, name in (("hi Priya, the app crashes on login", "Priya"), ("hello Sam my parcel is late", "Sam"),

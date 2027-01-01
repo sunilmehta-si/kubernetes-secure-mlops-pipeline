@@ -73,7 +73,7 @@ def _predicates(output: str, predicate_type: str) -> list[dict]:
         try:
             envelope = json.loads(line)
             statement = json.loads(base64.b64decode(envelope["payload"]))
-        except (ValueError, KeyError, TypeError) as exc:      # binascii.Error and JSONDecodeError are ValueErrors
+        except (ValueError, KeyError, TypeError, RecursionError) as exc:      # binascii.Error and JSONDecodeError are ValueErrors
             raise ImageError(f"cosign printed an attestation that is not a DSSE envelope of an in-toto statement "
                              f"({type(exc).__name__}: {str(exc)[:80]})") from None
         if not isinstance(statement, dict):
